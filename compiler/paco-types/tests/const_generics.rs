@@ -168,7 +168,9 @@ fn provably_different_dimensions_are_incompatible() {
 
 #[test]
 fn a_parameter_is_inferred_from_an_offset() {
-    accepts("fn shrink<const N: int>(g: Tensor<i64, N + 1>) -> Tensor<i64, N> { Tensor { data: slice_of_zeros<i64>(N), dyn_dims: slice_of_zeros<i64>(0) } } fn main(t: Tensor<i64, 8>) { let s: Tensor<i64, 7> = shrink(t); }");
+    accepts(
+        "fn shrink<const N: int>(g: Tensor<i64, N + 1>) -> Tensor<i64, N> { Tensor { data: slice_of_zeros<i64>(N), dyn_dims: slice_of_zeros<i64>(0) } } fn main(t: Tensor<i64, 8>) { let s: Tensor<i64, 7> = shrink(t); }",
+    );
 }
 
 #[test]
@@ -200,7 +202,9 @@ fn main(a: Tensor<i64, 384>) { let b: Tensor<i64, 768> = double(&a); }
 
 #[test]
 fn dyn_dimensions_type_check_regardless_of_runtime_value() {
-    accepts("fn f(a: &Tensor<i64, Dyn, 768>, b: &Tensor<i64, Dyn, 768>) {} fn main(x: Tensor<i64, Dyn, 768>, y: Tensor<i64, Dyn, 768>) { f(&x, &y) }");
+    accepts(
+        "fn f(a: &Tensor<i64, Dyn, 768>, b: &Tensor<i64, Dyn, 768>) {} fn main(x: Tensor<i64, Dyn, 768>, y: Tensor<i64, Dyn, 768>) { f(&x, &y) }",
+    );
 }
 
 #[test]
@@ -223,13 +227,17 @@ fn main(a: Tensor<i64, 4, Dyn>, b: Tensor<i64, Dyn, 3>) { let c = matmul(&a, &b)
     );
     assert!(error.contains("PACO-E0342"), "{error}");
     assert!(!error.contains("PACO-E0336"), "{error}");
-    let error = rejects("fn same<const N: int>(a: &Tensor<i64, N>, b: &Tensor<i64, N>) {} fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { same(&x, &y) }");
+    let error = rejects(
+        "fn same<const N: int>(a: &Tensor<i64, N>, b: &Tensor<i64, N>) {} fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { same(&x, &y) }",
+    );
     assert!(error.contains("PACO-E0342"), "{error}");
 }
 
 #[test]
 fn an_expression_over_a_generic_bound_to_dyn_is_not_proved() {
-    let error = rejects("fn f<const N: int>(a: &Tensor<i64, N>, b: &Tensor<i64, N * 2>) {} fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { f(&x, &y) }");
+    let error = rejects(
+        "fn f<const N: int>(a: &Tensor<i64, N>, b: &Tensor<i64, N * 2>) {} fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { f(&x, &y) }",
+    );
     assert!(error.contains("PACO-E0342"), "{error}");
 }
 
@@ -256,7 +264,9 @@ fn main(x: Tensor<i64, Dyn, 3>, y: Tensor<i64, Dyn, 3>) { let n = x.stack(&y); }
 
 #[test]
 fn a_type_parameter_holding_a_dyn_type_needs_no_dimension_equality() {
-    accepts("fn pick<T>(a: T, b: T) -> T { a } fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { let z = pick(x, y); }");
+    accepts(
+        "fn pick<T>(a: T, b: T) -> T { a } fn main(x: Tensor<i64, Dyn>, y: Tensor<i64, Dyn>) { let z = pick(x, y); }",
+    );
 }
 
 #[test]
@@ -362,9 +372,8 @@ fn bounded_type_params_allow_their_operators_in_generic_bodies() {
 
 #[test]
 fn a_call_whose_argument_violates_a_bound_is_rejected() {
-    let error = rejects(
-        "fn sum<T: Add>(a: T, b: T) -> T { a + b }\nfn main() { let a: f8e4m3 = 1.0;\n let x = sum(a, a); }",
-    );
+    let error =
+        rejects("fn sum<T: Add>(a: T, b: T) -> T { a + b }\nfn main() { let a: f8e4m3 = 1.0;\n let x = sum(a, a); }");
     assert!(error.contains("PACO-E0340"), "{error}");
     assert!(error.contains("`f8e4m3` does not satisfy `Add`"), "{error}");
 }
@@ -412,7 +421,9 @@ methods<T: Numeric + Add, const D: int...> Tensor<T, D...> {
 
 #[test]
 fn elementwise_arithmetic_on_an_fp8_tensor_is_rejected() {
-    let error = rejects(&format!("{TENSOR_OPS}\nfn main(a: Tensor<f8e4m3, 128>, b: Tensor<f8e4m3, 128>) {{ let c = a + &b; }}"));
+    let error = rejects(&format!(
+        "{TENSOR_OPS}\nfn main(a: Tensor<f8e4m3, 128>, b: Tensor<f8e4m3, 128>) {{ let c = a + &b; }}"
+    ));
     assert!(error.contains("PACO-E0340"), "{error}");
     assert!(error.contains("`f8e4m3` does not satisfy `Add`"), "{error}");
     accepts(&format!("{TENSOR_OPS}\nfn main(a: Tensor<bf16, 128>, b: Tensor<bf16, 128>) {{ let c = a + &b; }}"));
@@ -420,7 +431,8 @@ fn elementwise_arithmetic_on_an_fp8_tensor_is_rejected() {
 
 #[test]
 fn mixed_element_type_operations_require_an_explicit_conversion() {
-    let error = rejects(&format!("{TENSOR_OPS}\nfn main(a: Tensor<bf16, 128>, b: Tensor<f32, 128>) {{ let c = a + &b; }}"));
+    let error =
+        rejects(&format!("{TENSOR_OPS}\nfn main(a: Tensor<bf16, 128>, b: Tensor<f32, 128>) {{ let c = a + &b; }}"));
     assert!(error.contains("expects &Tensor<bf16, 128>, found &Tensor<f32, 128>"), "{error}");
 }
 
@@ -451,4 +463,3 @@ fn main() {}
 ",
     );
 }
-

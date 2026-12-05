@@ -20,10 +20,7 @@ fn type_checker_reports_a_type_error_inside_a_comptime_expression() {
             return_ty: None,
             body: Block {
                 stmts: Vec::new(),
-                tail: Some(Box::new(Expr::Comptime {
-                    expr: Box::new(Expr::Ident("value".to_string(), span)),
-                    span,
-                })),
+                tail: Some(Box::new(Expr::Comptime { expr: Box::new(Expr::Ident("value".to_string(), span)), span })),
                 span,
             },
             is_pub: false,
@@ -55,11 +52,7 @@ fn type_checker_reports_unknown_path_types() {
             generics: Vec::new(),
             params: Vec::new(),
             return_ty: Some(Ty::Path(vec!["User".to_string()], span)),
-            body: Block {
-                stmts: Vec::new(),
-                tail: None,
-                span,
-            },
+            body: Block { stmts: Vec::new(), tail: None, span },
             is_pub: false,
             is_unsafe: false,
             is_iter: false,

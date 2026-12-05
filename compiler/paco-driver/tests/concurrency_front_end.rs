@@ -40,13 +40,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -163,13 +157,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -207,13 +195,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -255,13 +237,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -301,13 +277,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -343,13 +313,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: "10\n".to_string(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: "10\n".to_string(), stderr: String::new() });
 }
 
 #[test]
@@ -369,10 +333,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput { stdout: "7\n".to_string(), stderr: String::new() }
-    );
+    assert_eq!(output, DriverOutput { stdout: "7\n".to_string(), stderr: String::new() });
 }
 
 #[test]
@@ -391,10 +352,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput { stdout: "99\n".to_string(), stderr: String::new() }
-    );
+    assert_eq!(output, DriverOutput { stdout: "99\n".to_string(), stderr: String::new() });
 }
 
 #[test]
@@ -430,13 +388,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n".to_string(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n".to_string(), stderr: String::new() });
 }
 
 fn check_source(name: &str, source: &str) -> Result<DriverOutput, String> {
@@ -559,19 +511,11 @@ fn check_rejects_an_unannotated_closure_parameter_that_is_never_called() {
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_concurrency_front_end_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_concurrency_front_end_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

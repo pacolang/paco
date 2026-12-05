@@ -9,11 +9,7 @@ fn discovers_and_skips_tests_above_current_feature_level() {
     fs::create_dir_all(&test_dir).unwrap();
     fs::write(test_dir.join("input.paco"), "fn main() {}\n").unwrap();
     fs::write(test_dir.join("expected.stdout"), "").unwrap();
-    fs::write(
-        test_dir.join("flags.toml"),
-        "kind = \"run\"\nfeature_min = 2\n",
-    )
-    .unwrap();
+    fs::write(test_dir.join("flags.toml"), "kind = \"run\"\nfeature_min = 2\n").unwrap();
 
     let tests = discover_golden_tests(temp.path(), 1).unwrap();
 

@@ -30,7 +30,12 @@ impl Symbols {
         let macho = file.format() == object::BinaryFormat::MachO;
         let sizeless = macho || file.format() == object::BinaryFormat::Pe;
         let anchor = crate::paco_rt_panic as *const () as usize as u64;
-        let bias = file.symbols().find(|symbol| symbol_name(symbol, macho) == Some("paco_rt_panic"))?.address().wrapping_neg().wrapping_add(anchor);
+        let bias = file
+            .symbols()
+            .find(|symbol| symbol_name(symbol, macho) == Some("paco_rt_panic"))?
+            .address()
+            .wrapping_neg()
+            .wrapping_add(anchor);
         let endian = if file.is_little_endian() { gimli::RunTimeEndian::Little } else { gimli::RunTimeEndian::Big };
         let section = |id: gimli::SectionId| -> Result<Reader<'_>, gimli::Error> {
             let data = file.section_by_name(id.name()).and_then(|section| section.data().ok()).unwrap_or(&[]);
@@ -131,7 +136,10 @@ fn file_name(
     entry: &gimli::FileEntry<Reader<'_>>,
 ) -> String {
     let text = |value| {
-        dwarf.attr_string(unit, value).map(|name| String::from_utf8_lossy(name.slice()).into_owned()).unwrap_or_default()
+        dwarf
+            .attr_string(unit, value)
+            .map(|name| String::from_utf8_lossy(name.slice()).into_owned())
+            .unwrap_or_default()
     };
     let name = text(entry.path_name());
     let directory = entry.directory(header).map(text).unwrap_or_default();

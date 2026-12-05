@@ -24,8 +24,5 @@ pub extern "C" fn paco_rt_monotonic_ns() -> u64 {
 /// Nanoseconds of wall-clock time since the Unix epoch.
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_rt_wall_ns() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock is set before the Unix epoch")
-        .as_nanos() as u64
+    SystemTime::now().duration_since(UNIX_EPOCH).expect("system clock is set before the Unix epoch").as_nanos() as u64
 }

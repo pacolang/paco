@@ -53,11 +53,8 @@ impl GoldenTest {
     /// `expected.release.stdout`/`expected.release.stderr` when present.
     pub fn expected_run(&self, release: bool) -> ExpectedRun {
         let read = |name: &str| fs::read_to_string(self.path.join(name)).ok().map(|text| text.replace("\r\n", "\n"));
-        let (release_stdout, release_stderr) = if release {
-            (read("expected.release.stdout"), read("expected.release.stderr"))
-        } else {
-            (None, None)
-        };
+        let (release_stdout, release_stderr) =
+            if release { (read("expected.release.stdout"), read("expected.release.stderr")) } else { (None, None) };
         ExpectedRun {
             stdout: release_stdout.or_else(|| read("expected.stdout")).unwrap_or_default(),
             stderr: release_stderr.or_else(|| read("expected.stderr")),
@@ -66,10 +63,7 @@ impl GoldenTest {
     }
 }
 
-pub fn discover_golden_tests(
-    root: impl AsRef<Path>,
-    current_feature_level: u32,
-) -> HarnessResult<Vec<GoldenTest>> {
+pub fn discover_golden_tests(root: impl AsRef<Path>, current_feature_level: u32) -> HarnessResult<Vec<GoldenTest>> {
     let root = root.as_ref();
     if !root.exists() {
         return Ok(Vec::new());
@@ -88,9 +82,7 @@ pub fn discover_golden_tests(
 }
 
 fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessResult<GoldenTest> {
-    let dir = flags_path
-        .parent()
-        .ok_or_else(|| format!("flags file has no parent: {}", flags_path.display()))?;
+    let dir = flags_path.parent().ok_or_else(|| format!("flags file has no parent: {}", flags_path.display()))?;
     let flags = fs::read_to_string(flags_path)?;
     let flags: toml::Value = flags.parse()?;
     let kind = match flags.get("kind").and_then(toml::Value::as_str) {
@@ -99,11 +91,7 @@ fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessRes
         Some(other) => return Err(format!("unknown golden test kind `{other}`").into()),
         None => return Err("golden test flags.toml is missing `kind`".into()),
     };
-    let feature_min = flags
-        .get("feature_min")
-        .and_then(toml::Value::as_integer)
-        .unwrap_or(0)
-        .try_into()?;
+    let feature_min = flags.get("feature_min").and_then(toml::Value::as_integer).unwrap_or(0).try_into()?;
 
     let build = flags.get("build").and_then(toml::Value::as_bool).unwrap_or(false);
     let exit: i32 = flags.get("exit").and_then(toml::Value::as_integer).unwrap_or(0).try_into()?;
@@ -113,11 +101,8 @@ fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessRes
         TestKind::Fail => dir.join("expected.stderr"),
         TestKind::Run => dir.join("expected.stdout"),
     };
-    let status = if feature_min > current_feature_level {
-        GoldenStatus::Skipped { feature_min }
-    } else {
-        GoldenStatus::Active
-    };
+    let status =
+        if feature_min > current_feature_level { GoldenStatus::Skipped { feature_min } } else { GoldenStatus::Active };
 
     Ok(GoldenTest {
         path: dir.to_path_buf(),
@@ -143,7 +128,8 @@ pub const FINITE_DIFFERENCES: [(&str, f64, f64); 4] =
     [("f64", 0.000001, 0.000001), ("f32", 0.001, 0.001), ("f16", 0.1, 0.05), ("bf16", 0.25, 0.1)];
 
 pub fn finite_difference_agrees(width: &str, gradient: f64, difference: f64) -> bool {
-    let (_, _, tolerance) = FINITE_DIFFERENCES.iter().find(|(name, ..)| *name == width).copied().unwrap_or(FINITE_DIFFERENCES[0]);
+    let (_, _, tolerance) =
+        FINITE_DIFFERENCES.iter().find(|(name, ..)| *name == width).copied().unwrap_or(FINITE_DIFFERENCES[0]);
     (gradient - difference).abs() <= tolerance * (1.0 + difference.abs())
 }
 
@@ -161,7 +147,9 @@ pub fn differential(legs: &[(&str, String)]) -> Result<(), String> {
         return Ok(());
     };
     match legs.iter().find(|(_, output)| output != expected) {
-        Some((leg, output)) => Err(format!("`{leg}` disagrees with `{reference}`:\n{reference}: {expected:?}\n{leg}: {output:?}")),
+        Some((leg, output)) => {
+            Err(format!("`{leg}` disagrees with `{reference}`:\n{reference}: {expected:?}\n{leg}: {output:?}"))
+        }
         None => Ok(()),
     }
 }
@@ -239,7 +227,9 @@ fn run_for_target_with_path(binary: &Path, target: &str, sysroot: Option<&Path>,
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             result => {
-                return TargetRun::Ran(result.unwrap_or_else(|error| panic!("failed to run {}: {error}", binary.display())));
+                return TargetRun::Ran(
+                    result.unwrap_or_else(|error| panic!("failed to run {}: {error}", binary.display())),
+                );
             }
         }
     }
@@ -260,7 +250,8 @@ mod target_run_tests {
     #[test]
     fn runs_host_binaries_natively() {
         let program = if cfg!(windows) { "C:/Windows/System32/hostname.exe" } else { "/usr/bin/true" };
-        let TargetRun::Ran(output) = run_for_target_with_path(Path::new(program), &host_target(), None, "".as_ref()) else {
+        let TargetRun::Ran(output) = run_for_target_with_path(Path::new(program), &host_target(), None, "".as_ref())
+        else {
             panic!("a host binary must run natively");
         };
         assert!(output.status.success());
@@ -276,7 +267,9 @@ mod target_run_tests {
     fn skips_linux_binaries_on_other_hosts() {
         let target = format!("{}-unknown-linux-musl", std::env::consts::ARCH);
         let run = run_for_target_with_path(Path::new("/prog"), &target, None, "".as_ref());
-        let TargetRun::Skipped(message) = run else { panic!("a Linux binary must not run on {}", std::env::consts::OS) };
+        let TargetRun::Skipped(message) = run else {
+            panic!("a Linux binary must not run on {}", std::env::consts::OS)
+        };
         assert!(message.contains(&target), "{message}");
     }
 
@@ -289,7 +282,8 @@ mod target_run_tests {
         fs::write(&qemu, "#!/bin/sh\necho \"$QEMU_LD_PREFIX $1\"\n").unwrap();
         fs::set_permissions(&qemu, fs::Permissions::from_mode(0o755)).unwrap();
         let target = format!("{}-unknown-linux-gnu", foreign_arch());
-        let run = run_for_target_with_path(Path::new("/prog"), &target, Some(Path::new("/root")), dir.path().as_os_str());
+        let run =
+            run_for_target_with_path(Path::new("/prog"), &target, Some(Path::new("/root")), dir.path().as_os_str());
         let TargetRun::Ran(output) = run else { panic!("qemu on PATH must be used") };
         assert_eq!(String::from_utf8_lossy(&output.stdout), "/root /prog\n");
     }

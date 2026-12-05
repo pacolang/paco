@@ -12,26 +12,17 @@ pub struct ConstructorSet {
 
 impl ConstructorSet {
     pub fn closed(constructors: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        Self {
-            constructors: constructors.into_iter().map(Into::into).collect(),
-            fallback_witness: None,
-        }
+        Self { constructors: constructors.into_iter().map(Into::into).collect(), fallback_witness: None }
     }
 
     pub fn open(witness: impl Into<String>) -> Self {
-        Self {
-            constructors: Vec::new(),
-            fallback_witness: Some(witness.into()),
-        }
+        Self { constructors: Vec::new(), fallback_witness: Some(witness.into()) }
     }
 
     fn is_exhausted_by(&self, covered: &CoveredPatterns) -> bool {
         self.fallback_witness.is_none()
             && !self.constructors.is_empty()
-            && self
-                .constructors
-                .iter()
-                .all(|constructor| covered.contains_key(constructor))
+            && self.constructors.iter().all(|constructor| covered.contains_key(constructor))
     }
 }
 
@@ -56,17 +47,11 @@ pub fn analyze_match(arms: &[MatchArm], constructors: ConstructorSet) -> Usefuln
     for (index, arm) in arms.iter().enumerate() {
         let coverage = pattern_coverage(&arm.pattern);
         if catch_all {
-            unreachable_arms.push(UnreachableArm {
-                index,
-                witness: catch_all_witness.clone(),
-            });
+            unreachable_arms.push(UnreachableArm { index, witness: catch_all_witness.clone() });
             continue;
         }
         if let Some(witness) = coverage.covered_witness(&covered) {
-            unreachable_arms.push(UnreachableArm {
-                index,
-                witness: Some(witness),
-            });
+            unreachable_arms.push(UnreachableArm { index, witness: Some(witness) });
             continue;
         }
         if arm.guard.is_some() {
@@ -97,10 +82,7 @@ pub fn analyze_match(arms: &[MatchArm], constructors: ConstructorSet) -> Usefuln
             .or(constructors.fallback_witness)
     };
 
-    UsefulnessReport {
-        unreachable_arms,
-        missing_witness,
-    }
+    UsefulnessReport { unreachable_arms, missing_witness }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -127,24 +109,16 @@ struct CoveredPatterns {
 
 impl CoveredPatterns {
     fn key(key: String) -> Self {
-        Self {
-            keys: HashSet::from([key]),
-            int_ranges: Vec::new(),
-        }
+        Self { keys: HashSet::from([key]), int_ranges: Vec::new() }
     }
 
     fn int_range(range: IntRange) -> Self {
-        Self {
-            keys: HashSet::new(),
-            int_ranges: vec![range],
-        }
+        Self { keys: HashSet::new(), int_ranges: vec![range] }
     }
 
     fn contains_key(&self, key: &str) -> bool {
         self.keys.contains(key)
-            || key
-                .parse::<i64>()
-                .is_ok_and(|value| self.int_ranges.iter().any(|range| range.contains(value)))
+            || key.parse::<i64>().is_ok_and(|value| self.int_ranges.iter().any(|range| range.contains(value)))
     }
 
     fn extend(&mut self, other: Self) {
@@ -157,20 +131,14 @@ impl CoveredPatterns {
         if first_uncovered_key.is_some() {
             return None;
         }
-        let first_uncovered_range = self.int_ranges.iter().find(|range| {
-            !covered
-                .int_ranges
-                .iter()
-                .any(|covered_range| covered_range.contains_range(range))
-        });
+        let first_uncovered_range = self
+            .int_ranges
+            .iter()
+            .find(|range| !covered.int_ranges.iter().any(|covered_range| covered_range.contains_range(range)));
         if first_uncovered_range.is_some() {
             return None;
         }
-        self.keys
-            .iter()
-            .next()
-            .cloned()
-            .or_else(|| self.int_ranges.first().map(IntRange::display))
+        self.keys.iter().next().cloned().or_else(|| self.int_ranges.first().map(IntRange::display))
     }
 }
 
@@ -200,19 +168,11 @@ impl IntRange {
     }
 
     fn inclusive_end(self) -> Option<i64> {
-        if self.inclusive {
-            Some(self.end)
-        } else {
-            self.end.checked_sub(1)
-        }
+        if self.inclusive { Some(self.end) } else { self.end.checked_sub(1) }
     }
 
     fn display(&self) -> String {
-        if self.inclusive {
-            format!("{}..={}", self.start, self.end)
-        } else {
-            format!("{}..{}", self.start, self.end)
-        }
+        if self.inclusive { format!("{}..={}", self.start, self.end) } else { format!("{}..{}", self.start, self.end) }
     }
 }
 
@@ -220,24 +180,11 @@ fn pattern_coverage(pattern: &Pat) -> PatternCoverage {
     match pattern {
         Pat::Wildcard(_) | Pat::Ident(_, _) => PatternCoverage::CatchAll,
         Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => pattern_coverage(pattern),
-        Pat::Literal(literal, _) => {
-            PatternCoverage::Covered(CoveredPatterns::key(literal_key(literal)))
+        Pat::Literal(literal, _) => PatternCoverage::Covered(CoveredPatterns::key(literal_key(literal))),
+        Pat::Enum { path, fields, .. } if path.len() >= 2 && fields.iter().all(is_irrefutable_pattern) => {
+            PatternCoverage::Covered(CoveredPatterns::key(format!("{}::{}", path[0], path.last().unwrap())))
         }
-        Pat::Enum { path, fields, .. }
-            if path.len() >= 2 && fields.iter().all(is_irrefutable_pattern) =>
-        {
-            PatternCoverage::Covered(CoveredPatterns::key(format!(
-                "{}::{}",
-                path[0],
-                path.last().unwrap()
-            )))
-        }
-        Pat::Range {
-            start,
-            end,
-            inclusive,
-            ..
-        } => match int_range(start, end, *inclusive) {
+        Pat::Range { start, end, inclusive, .. } => match int_range(start, end, *inclusive) {
             Some(range) => PatternCoverage::Covered(CoveredPatterns::int_range(range)),
             None => PatternCoverage::Opaque,
         },
@@ -248,11 +195,7 @@ fn pattern_coverage(pattern: &Pat) -> PatternCoverage {
 }
 
 fn int_range(start: &Pat, end: &Pat, inclusive: bool) -> Option<IntRange> {
-    Some(IntRange {
-        start: int_literal(start)?,
-        end: int_literal(end)?,
-        inclusive,
-    })
+    Some(IntRange { start: int_literal(start)?, end: int_literal(end)?, inclusive })
 }
 
 fn int_literal(pattern: &Pat) -> Option<i64> {
@@ -268,10 +211,7 @@ fn is_irrefutable_pattern(pattern: &Pat) -> bool {
         Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => is_irrefutable_pattern(pattern),
         Pat::Or(patterns, _) => patterns.iter().any(is_irrefutable_pattern),
         Pat::Struct { fields, .. } => fields.iter().all(|(_, pattern)| is_irrefutable_pattern(pattern)),
-        Pat::Literal(_, _)
-        | Pat::Tuple(_, _)
-        | Pat::Enum { .. }
-        | Pat::Range { .. } => false,
+        Pat::Literal(_, _) | Pat::Tuple(_, _) | Pat::Enum { .. } | Pat::Range { .. } => false,
     }
 }
 

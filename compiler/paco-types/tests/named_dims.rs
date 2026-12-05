@@ -86,7 +86,9 @@ fn main() {}
 
 #[test]
 fn a_witness_on_a_static_axis_is_the_constant() {
-    accepts("fn main(x: Grid<f32, Dyn, 784>) { let f = x.dim(1); let g: Grid<f32, 3, f> = Grid<f32, 3, 784>::zeros(); }");
+    accepts(
+        "fn main(x: Grid<f32, Dyn, 784>) { let f = x.dim(1); let g: Grid<f32, 3, f> = Grid<f32, 3, 784>::zeros(); }",
+    );
 }
 
 #[test]
@@ -97,7 +99,8 @@ fn witnesses_are_scoped_to_their_block() {
 
 #[test]
 fn dim_rejects_mutable_bindings_computed_axes_out_of_range_axes_and_unshaped_types() {
-    let error = rejects("fn main(x: Grid<f32, Dyn>) { let mut n = x.dim(0); let g: Grid<f32, n> = Grid<f32, 3>::zeros(); }");
+    let error =
+        rejects("fn main(x: Grid<f32, Dyn>) { let mut n = x.dim(0); let g: Grid<f32, n> = Grid<f32, 3>::zeros(); }");
     assert!(error.contains("PACO-E0345") && error.contains("let mut"), "{error}");
     let error = rejects("fn main(x: Grid<f32, Dyn>, i: i64) { let n = x.dim(i); }");
     assert!(error.contains("PACO-E0345") && error.contains("integer literal"), "{error}");
@@ -109,15 +112,20 @@ fn dim_rejects_mutable_bindings_computed_axes_out_of_range_axes_and_unshaped_typ
 
 #[test]
 fn with_dims_needs_a_target_and_keeps_static_and_dynamic_positions_apart() {
-    let error = rejects("fn main(x: Grid<f32, Dyn>) -> Result<i64, DimError> { let y = x.with_dims()?; Result::Ok(0) }");
+    let error =
+        rejects("fn main(x: Grid<f32, Dyn>) -> Result<i64, DimError> { let y = x.with_dims()?; Result::Ok(0) }");
     assert!(error.contains("PACO-E0348") && error.contains("target"), "{error}");
-    let error = rejects("fn main(x: Grid<f32, Dyn>) -> Result<i64, DimError> { let y: Grid<f32, 4> = x.with_dims()?; Result::Ok(0) }");
+    let error = rejects(
+        "fn main(x: Grid<f32, Dyn>) -> Result<i64, DimError> { let y: Grid<f32, 4> = x.with_dims()?; Result::Ok(0) }",
+    );
     assert!(error.contains("PACO-E0348"), "{error}");
     let error = rejects(
         "fn main(x: Grid<f32, 4>) -> Result<i64, DimError> { let n = x.dim(0); let y: Grid<f32, Dyn> = x.with_dims()?; Result::Ok(0) }",
     );
     assert!(error.contains("PACO-E0348"), "{error}");
-    let error = rejects("fn main(x: Grid<f32, 4>) -> Result<i64, DimError> { let y: Grid<f32, 5> = x.with_dims()?; Result::Ok(0) }");
+    let error = rejects(
+        "fn main(x: Grid<f32, 4>) -> Result<i64, DimError> { let y: Grid<f32, 5> = x.with_dims()?; Result::Ok(0) }",
+    );
     assert!(error.contains("PACO-E0336"), "{error}");
 }
 
@@ -138,9 +146,13 @@ fn main() {}
 
 #[test]
 fn assume_dims_is_unsafe() {
-    let error = rejects("fn main(x: Grid<f32, Dyn>, y: Grid<f32, Dyn>) { let n = x.dim(0); let z: Grid<f32, n> = y.assume_dims(); }");
+    let error = rejects(
+        "fn main(x: Grid<f32, Dyn>, y: Grid<f32, Dyn>) { let n = x.dim(0); let z: Grid<f32, n> = y.assume_dims(); }",
+    );
     assert!(error.contains("PACO-E0355") || error.contains("unsafe"), "{error}");
-    accepts("fn main(x: Grid<f32, Dyn>, y: Grid<f32, Dyn>) { let n = x.dim(0); let z: Grid<f32, n> = unsafe { y.assume_dims() }; }");
+    accepts(
+        "fn main(x: Grid<f32, Dyn>, y: Grid<f32, Dyn>) { let n = x.dim(0); let z: Grid<f32, n> = unsafe { y.assume_dims() }; }",
+    );
 }
 
 #[test]
@@ -166,7 +178,9 @@ fn a_dim_parameter_is_rigid_in_its_body() {
 
 #[test]
 fn a_const_parameter_rejects_a_named_dimension_with_the_dim_fix() {
-    let error = rejects("fn f<const N: int>(g: &Grid<f32, N, 4>) {} fn main(x: Grid<f32, Dyn, 4>) { let n = x.dim(0); let y: Grid<f32, n, 4> = Grid<f32, 3, 4>::zeros(); f(&x); }");
+    let error = rejects(
+        "fn f<const N: int>(g: &Grid<f32, N, 4>) {} fn main(x: Grid<f32, Dyn, 4>) { let n = x.dim(0); let y: Grid<f32, n, 4> = Grid<f32, 3, 4>::zeros(); f(&x); }",
+    );
     assert!(error.contains("PACO-E0347"), "{error}");
     assert!(error.contains("fix 1: declare it `dim N`"), "{error}");
     accepts("fn f<const N: int>(g: &Grid<f32, N, 4>) {} fn main(x: Grid<f32, Dyn, 4>) { f(&x); }");
@@ -174,7 +188,9 @@ fn a_const_parameter_rejects_a_named_dimension_with_the_dim_fix() {
 
 #[test]
 fn inference_needs_a_lone_or_offset_parameter() {
-    accepts("fn shrink<const N: int>(g: Grid<f32, N + 1>) -> Grid<f32, N> { Grid<f32, N>::zeros() } fn main() { let g: Grid<f32, 7> = shrink(Grid<f32, 8>::zeros()); }");
+    accepts(
+        "fn shrink<const N: int>(g: Grid<f32, N + 1>) -> Grid<f32, N> { Grid<f32, N>::zeros() } fn main() { let g: Grid<f32, 7> = shrink(Grid<f32, 8>::zeros()); }",
+    );
 }
 
 #[test]
@@ -336,7 +352,9 @@ methods<T: Numeric + Add, const R: int...> Grid<T, Dyn, R...> {
     fn push_row(self, row: &Grid<T, R...>) -> Grid<T, ?m, R...> { Grid<T, Dyn, R...>::zeros() }
 }
 ";
-    accepts(&format!("{source}\nfn main(x: Grid<f32, Dyn, 4>, r: Grid<f32, 4>) {{ let y = x.push_row(&r); let z = y + &y; }}"));
+    accepts(&format!(
+        "{source}\nfn main(x: Grid<f32, Dyn, 4>, r: Grid<f32, 4>) {{ let y = x.push_row(&r); let z = y + &y; }}"
+    ));
     let error = rejects(&format!(
         "{source}\nfn main(x: Grid<f32, Dyn, 4>, r: Grid<f32, 4>) {{ let n = x.dim(0); let y = x.push_row(&r); let z: Grid<f32, n, 4> = y; }}"
     ));
@@ -355,7 +373,8 @@ fn main(x: Grid<f32, Dyn, 784>) -> Result<i64, DimError> {
 }
 ",
     );
-    let error = rejects("fn count(g: &Grid<f32, Dyn, 784>) -> i64 { 0 } fn main(x: Grid<f32, 4, 784>) { let c = count(&x); }");
+    let error =
+        rejects("fn count(g: &Grid<f32, Dyn, 784>) -> i64 { 0 } fn main(x: Grid<f32, 4, 784>) { let c = count(&x); }");
     assert!(error.contains("PACO-E0336"), "{error}");
 }
 

@@ -18,10 +18,14 @@ fn parse() -> Module {
 }
 
 fn function<'m>(module: &'m Module, name: &str) -> &'m FnDecl {
-    module.items.iter().find_map(|item| match item {
-        Item::Fn(function) if function.name == name => Some(function),
-        _ => None,
-    }).unwrap()
+    module
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Fn(function) if function.name == name => Some(function),
+            _ => None,
+        })
+        .unwrap()
 }
 
 fn quotes(body: &Body) -> usize {
@@ -54,8 +58,16 @@ fn comptime_blocks_are_outlined_then_replaced_by_their_values() {
     let empty = HashMap::new();
 
     let outlining = InstantiationRegistry::new();
-    let (body, outlined) =
-        paco_mir::lower_function_with_substitutions(main, &typed, &registry, &drops, &layouts, Profile::Debug, &empty, &outlining);
+    let (body, outlined) = paco_mir::lower_function_with_substitutions(
+        main,
+        &typed,
+        &registry,
+        &drops,
+        &layouts,
+        Profile::Debug,
+        &empty,
+        &outlining,
+    );
     let sites = outlining.take_comptime_sites();
     assert_eq!(sites.len(), 2);
     assert!(sites.iter().all(|site| calls(&body).contains(&site.name.as_str())), "{:?}", calls(&body));
@@ -72,8 +84,16 @@ fn comptime_blocks_are_outlined_then_replaced_by_their_values() {
     ]);
     let embedding = InstantiationRegistry::new();
     embedding.set_comptime_values(values);
-    let (body, outlined) =
-        paco_mir::lower_function_with_substitutions(main, &typed, &registry, &drops, &layouts, Profile::Release, &empty, &embedding);
+    let (body, outlined) = paco_mir::lower_function_with_substitutions(
+        main,
+        &typed,
+        &registry,
+        &drops,
+        &layouts,
+        Profile::Release,
+        &empty,
+        &embedding,
+    );
     assert!(outlined.is_empty());
     assert!(!embedding.has_comptime_sites());
     assert_eq!(quotes(&body), 0);
@@ -88,9 +108,6 @@ fn comptime_blocks_are_outlined_then_replaced_by_their_values() {
         .collect();
     assert_eq!(
         constants,
-        [
-            &Operand::Constant(Constant::Int(42, IntWidth::I64)),
-            &Operand::Constant(Constant::Str("User".to_string()))
-        ]
+        [&Operand::Constant(Constant::Int(42, IntWidth::I64)), &Operand::Constant(Constant::Str("User".to_string()))]
     );
 }

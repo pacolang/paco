@@ -32,10 +32,7 @@ pub struct Label {
 
 impl Label {
     pub fn new(span: Span, message: impl Into<String>) -> Self {
-        Self {
-            span,
-            message: message.into(),
-        }
+        Self { span, message: message.into() }
     }
 }
 
@@ -48,11 +45,7 @@ pub struct Suggestion {
 
 impl Suggestion {
     pub fn new(span: Span, replacement: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            span,
-            replacement: replacement.into(),
-            message: message.into(),
-        }
+        Self { span, replacement: replacement.into(), message: message.into() }
     }
 }
 
@@ -90,12 +83,7 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    pub fn new(
-        code: impl Into<String>,
-        severity: Severity,
-        span: Span,
-        message: impl Into<String>,
-    ) -> Self {
+    pub fn new(code: impl Into<String>, severity: Severity, span: Span, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             severity,
@@ -189,9 +177,7 @@ impl Reporter {
     }
 
     pub fn has_errors(&self) -> bool {
-        self.diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.severity == Severity::Error)
+        self.diagnostics.iter().any(|diagnostic| diagnostic.severity == Severity::Error)
     }
 
     pub fn emit_to_string(&self, sources: &SourceMap) -> String {
@@ -264,12 +250,9 @@ fn render_json(output: &mut String, sources: &SourceMap, diagnostic: &Diagnostic
         .iter()
         .map(|label| format!("{{\"message\":{},{}}}", json_string(&label.message), json_location(sources, label.span)))
         .collect();
-    notes.extend(
-        diagnostic
-            .notes
-            .iter()
-            .map(|note| format!("{{\"message\":{},{}}}", json_string(note), json_location(sources, diagnostic.primary.span))),
-    );
+    notes.extend(diagnostic.notes.iter().map(|note| {
+        format!("{{\"message\":{},{}}}", json_string(note), json_location(sources, diagnostic.primary.span))
+    }));
     let fixes: Vec<String> = diagnostic
         .fixes
         .iter()
@@ -305,19 +288,10 @@ fn render_json(output: &mut String, sources: &SourceMap, diagnostic: &Diagnostic
 
 fn render_diagnostic(output: &mut String, sources: &SourceMap, diagnostic: &Diagnostic) {
     let location = sources.location(diagnostic.primary.span).ok();
-    let _ = write!(
-        output,
-        "{}[{}]",
-        diagnostic.severity.as_str(),
-        diagnostic.code
-    );
+    let _ = write!(output, "{}[{}]", diagnostic.severity.as_str(), diagnostic.code);
 
     if let Some(location) = location {
-        let _ = write!(
-            output,
-            " {}:{}:{}",
-            location.file_name, location.start.line, location.start.column
-        );
+        let _ = write!(output, " {}:{}:{}", location.file_name, location.start.line, location.start.column);
     }
 
     let _ = writeln!(output, ": {}", diagnostic.primary.message);
@@ -337,11 +311,7 @@ fn render_diagnostic(output: &mut String, sources: &SourceMap, diagnostic: &Diag
     }
 
     if let Some(suggestion) = &diagnostic.suggestion {
-        let _ = writeln!(
-            output,
-            "  help: {} -> `{}`",
-            suggestion.message, suggestion.replacement
-        );
+        let _ = writeln!(output, "  help: {} -> `{}`", suggestion.message, suggestion.replacement);
     }
 
     for (index, fix) in diagnostic.fixes.iter().enumerate() {

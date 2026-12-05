@@ -12,19 +12,12 @@ use paco_types::infer_module;
 
 fn temp_path(name: &str, extension: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_link_{name}_{}_{}.{extension}",
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_link_{name}_{}_{}.{extension}", std::process::id(), monotonic_suffix()));
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }
 
 fn run_and_get_exit_code(binary: &PathBuf) -> i32 {
@@ -41,8 +34,7 @@ fn compile_program_object(source: &str) -> PathBuf {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
     let layouts = TypeLayouts::from_module(&module);
 
@@ -53,11 +45,8 @@ fn compile_program_object(source: &str) -> PathBuf {
             Item::Fn(function) => {
                 let (body, outlined) =
                     paco_mir::lower_function(function, &typed, &registry, &drops, &layouts, Profile::Debug);
-                let name = if function.name == "main" {
-                    paco_mir::ENTRY_SYMBOL.to_string()
-                } else {
-                    function.name.clone()
-                };
+                let name =
+                    if function.name == "main" { paco_mir::ENTRY_SYMBOL.to_string() } else { function.name.clone() };
                 let mut result = vec![(name, body)];
                 result.extend(outlined);
                 result
@@ -108,10 +97,7 @@ fn assert_native_link(exe_path: &std::path::Path) {
 
 #[cfg(target_os = "linux")]
 fn assert_native_link(exe_path: &std::path::Path) {
-    let ldd_output = Command::new("ldd")
-        .arg(exe_path)
-        .output()
-        .expect("ldd should run");
+    let ldd_output = Command::new("ldd").arg(exe_path).output().expect("ldd should run");
     let ldd_report = String::from_utf8_lossy(&ldd_output.stdout);
     assert!(
         ldd_report.contains("not a dynamic executable") || !ldd_output.status.success(),

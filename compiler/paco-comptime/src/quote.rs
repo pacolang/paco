@@ -39,7 +39,9 @@ pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -
                     let span = *span;
                     match self.value(span) {
                         Some(Splice::Type(value)) => *ty = type_to_ty(&value, span),
-                        Some(_) => self.error = Some("a type-position splice must evaluate to a type value".to_string()),
+                        Some(_) => {
+                            self.error = Some("a type-position splice must evaluate to a type value".to_string())
+                        }
                         None => {}
                     }
                 }
@@ -51,7 +53,14 @@ pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -
                         self.ty(return_ty);
                     }
                 }
-                Ty::Path(..) | Ty::Dyn { .. } | Ty::Infer(_) | Ty::Never(_) | Ty::Const(..) | Ty::DynDim(_) | Ty::Expand(..) | Ty::Existential(..) => {}
+                Ty::Path(..)
+                | Ty::Dyn { .. }
+                | Ty::Infer(_)
+                | Ty::Never(_)
+                | Ty::Const(..)
+                | Ty::DynDim(_)
+                | Ty::Expand(..)
+                | Ty::Existential(..) => {}
             }
         }
 
@@ -127,7 +136,9 @@ pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -
                     self.visit_expr_mut(&mut base);
                     match self.value(span) {
                         Some(Splice::String(field)) => *expr = Expr::Field { base: Box::new(base), field, span },
-                        Some(_) => self.error = Some("an identifier-position splice must evaluate to a string".to_string()),
+                        Some(_) => {
+                            self.error = Some("an identifier-position splice must evaluate to a string".to_string())
+                        }
                         None => {}
                     }
                     return;
@@ -265,8 +276,12 @@ pub(crate) fn type_to_ty(ty: &Type, span: Span) -> Ty {
                 Ty::Generic { path, args: args.iter().map(|arg| type_to_ty(arg, span)).collect(), span }
             }
         }
-        Type::Borrow { mutable, ty } => Ty::Borrow { mutable: *mutable, lifetime: None, ty: Box::new(type_to_ty(ty, span)), span },
-        Type::RawPointer { mutable, ty } => Ty::RawPointer { mutable: *mutable, ty: Box::new(type_to_ty(ty, span)), span },
+        Type::Borrow { mutable, ty } => {
+            Ty::Borrow { mutable: *mutable, lifetime: None, ty: Box::new(type_to_ty(ty, span)), span }
+        }
+        Type::RawPointer { mutable, ty } => {
+            Ty::RawPointer { mutable: *mutable, ty: Box::new(type_to_ty(ty, span)), span }
+        }
         Type::Slice(ty) => Ty::Slice(Box::new(type_to_ty(ty, span)), span),
         Type::Tuple(items) => Ty::Tuple(items.iter().map(|item| type_to_ty(item, span)).collect(), span),
         Type::Fn(params, ret, extern_abi, is_unsafe) => Ty::Fn {
@@ -305,7 +320,9 @@ pub(crate) fn resolve_ty(ty: &Ty, enums: &HashSet<String>) -> Type {
             name => Type::Struct(name.to_string(), Vec::new()),
         },
         Ty::Borrow { mutable, ty, .. } => Type::Borrow { mutable: *mutable, ty: Box::new(resolve_ty(ty, enums)) },
-        Ty::RawPointer { mutable, ty, .. } => Type::RawPointer { mutable: *mutable, ty: Box::new(resolve_ty(ty, enums)) },
+        Ty::RawPointer { mutable, ty, .. } => {
+            Type::RawPointer { mutable: *mutable, ty: Box::new(resolve_ty(ty, enums)) }
+        }
         Ty::Slice(ty, _) => Type::Slice(Box::new(resolve_ty(ty, enums))),
         _ => Type::Unknown,
     }

@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use paco_span::Span;
 
 use paco_diag::{Diagnostic, Reporter};
-use paco_syntax::ast::{Block, Expr, FnDecl, GenericParam, Item, LetStmt, Module, Pat, QuoteBody, Stmt, Visit, walk_expr};
+use paco_syntax::ast::{
+    Block, Expr, FnDecl, GenericParam, Item, LetStmt, Module, Pat, QuoteBody, Stmt, Visit, walk_expr,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ResolveError;
@@ -97,13 +99,10 @@ pub fn resolve_module_with_imports(
     functions.extend(imported_names.iter().cloned());
 
     let mut locals = Locals::default();
-    Resolver { functions: &functions, reporter: Some(reporter), locals: &mut locals, scopes: Vec::new() }.module(module);
+    Resolver { functions: &functions, reporter: Some(reporter), locals: &mut locals, scopes: Vec::new() }
+        .module(module);
 
-    if reporter.has_errors() {
-        Err(ResolveError)
-    } else {
-        Ok(())
-    }
+    if reporter.has_errors() { Err(ResolveError) } else { Ok(()) }
 }
 
 /// A binding introduced by a `let`, parameter, pattern, closure parameter or
@@ -208,7 +207,8 @@ impl Resolver<'_, '_> {
     }
 
     fn function(&mut self, function: &FnDecl, owner_params: &[GenericParam]) {
-        let const_params = owner_params.iter().chain(&function.generics).filter(|param| param.is_const() || param.is_dim());
+        let const_params =
+            owner_params.iter().chain(&function.generics).filter(|param| param.is_const() || param.is_dim());
         self.scopes = vec![const_params.map(|param| (param.name.clone(), None)).collect()];
         for param in &function.params {
             self.bind_pattern(&param.pattern, None, &mut HashMap::new());
@@ -354,7 +354,12 @@ impl Resolver<'_, '_> {
 
     /// Binds every name `pattern` introduces. Each alternative of an
     /// or-pattern after the first reuses the first alternative's ids.
-    fn bind_pattern(&mut self, pattern: &Pat, alias: Option<&HashMap<String, LocalId>>, bound: &mut HashMap<String, LocalId>) {
+    fn bind_pattern(
+        &mut self,
+        pattern: &Pat,
+        alias: Option<&HashMap<String, LocalId>>,
+        bound: &mut HashMap<String, LocalId>,
+    ) {
         match pattern {
             Pat::Ident(name, span) => self.bind(name, *span, alias, bound),
             Pat::Binding { name, pattern, span } => {
@@ -385,7 +390,13 @@ impl Resolver<'_, '_> {
         }
     }
 
-    fn bind(&mut self, name: &str, span: Span, alias: Option<&HashMap<String, LocalId>>, bound: &mut HashMap<String, LocalId>) {
+    fn bind(
+        &mut self,
+        name: &str,
+        span: Span,
+        alias: Option<&HashMap<String, LocalId>>,
+        bound: &mut HashMap<String, LocalId>,
+    ) {
         let id = match alias.and_then(|alias| alias.get(name)) {
             Some(id) => {
                 self.locals.record(name, span, *id);

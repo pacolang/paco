@@ -84,7 +84,8 @@ fn the_manifest_lists_every_module_and_prelude_file_the_build_read() {
     let canonical = |name: &str| fs::canonicalize(project.path(name)).unwrap().display().to_string();
     assert!(manifest.contains(&canonical("main.paco")), "{manifest}");
     assert!(manifest.contains(&canonical("helper.paco")), "{manifest}");
-    let std_core_sep = format!("{}stdlib{}core{}", std::path::MAIN_SEPARATOR, std::path::MAIN_SEPARATOR, std::path::MAIN_SEPARATOR);
+    let std_core_sep =
+        format!("{}stdlib{}core{}", std::path::MAIN_SEPARATOR, std::path::MAIN_SEPARATOR, std::path::MAIN_SEPARATOR);
     assert!(manifest.lines().any(|line| line.contains(&std_core_sep) && line.ends_with(".paco")), "{manifest}");
     assert_eq!(fs::read_dir(cache.root().join("tmp")).unwrap().count(), 0, "no staged files are left behind");
 }
@@ -158,7 +159,8 @@ fn pruning_removes_the_least_recently_used_entries_first() {
         size(&build_cached(&project.path("one.paco"), &cache, "test").unwrap().binary)
             + size(&build_cached(&project.path("two.paco"), &cache, "test").unwrap().binary)
     };
-    let policy = Policy { max_size: two_entries + two_entries / 10, prune_interval: Duration::ZERO, ..Policy::default() };
+    let policy =
+        Policy { max_size: two_entries + two_entries / 10, prune_interval: Duration::ZERO, ..Policy::default() };
     let (_dir, cache) = fresh_cache(policy);
     let one = build_cached(&project.path("one.paco"), &cache, "test").unwrap().binary;
     let two = build_cached(&project.path("two.paco"), &cache, "test").unwrap().binary;
@@ -176,7 +178,10 @@ fn pruning_removes_the_least_recently_used_entries_first() {
 
 #[test]
 fn pruning_removes_entries_unused_for_longer_than_the_age_limit() {
-    let project = Project::new(&[("old.paco", "fn main() {\n    print(1);\n}\n"), ("new.paco", "fn main() {\n    print(2);\n}\n")]);
+    let project = Project::new(&[
+        ("old.paco", "fn main() {\n    print(1);\n}\n"),
+        ("new.paco", "fn main() {\n    print(2);\n}\n"),
+    ]);
     let policy = Policy { max_age: Duration::from_secs(60 * 60), prune_interval: Duration::ZERO, ..Policy::default() };
     let (_dir, cache) = fresh_cache(policy);
     let old = build_cached(&project.path("old.paco"), &cache, "test").unwrap().binary;
@@ -193,7 +198,8 @@ fn clean_empties_the_cache_and_removes_build_outputs() {
     let (dir, cache) = fresh_cache(Policy::default());
     build_cached(&project.path("main.paco"), &cache, "test").unwrap();
     let paco = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_paco")).args(args).env("PACO_CACHE", cache.root()).output().unwrap();
+        let output =
+            Command::new(env!("CARGO_BIN_EXE_paco")).args(args).env("PACO_CACHE", cache.root()).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     };
     paco(&["clean", "--cache"]);

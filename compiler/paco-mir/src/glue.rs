@@ -92,7 +92,8 @@ impl<V> Analysis<'_, '_, V> {
             _ if unresolved(ty) => false,
             Type::Struct(name, _) if !self.layouts.has_struct(name) => false,
             Type::Struct(..) | Type::Enum(..) | Type::Tuple(_) => {
-                self.user_drops.contains_key(ty) || children(ty, self.layouts).iter().any(|child| self.needs_drop(child))
+                self.user_drops.contains_key(ty)
+                    || children(ty, self.layouts).iter().any(|child| self.needs_drop(child))
             }
             _ => false,
         };
@@ -154,14 +155,20 @@ fn body_types(body: &Body, out: &mut Vec<Type>) {
 fn place_types(place: &Place, out: &mut Vec<Type>) {
     match place {
         Place::Local(_) => {}
-        Place::Field { base, .. } | Place::VariantField { base, .. } | Place::Index { base, .. } => place_types(base, out),
+        Place::Field { base, .. } | Place::VariantField { base, .. } | Place::Index { base, .. } => {
+            place_types(base, out)
+        }
         Place::Deref { ty, .. } => out.push(ty.clone()),
     }
 }
 
 /// Every type reachable from `bodies` that owns heap storage or runs a user
 /// destructor, i.e. every type that needs drop and clone glue.
-pub fn owning_types<V>(bodies: &[(String, Body)], layouts: &TypeLayouts<'_>, user_drops: &HashMap<Type, V>) -> Vec<Type> {
+pub fn owning_types<V>(
+    bodies: &[(String, Body)],
+    layouts: &TypeLayouts<'_>,
+    user_drops: &HashMap<Type, V>,
+) -> Vec<Type> {
     let mut pending = vec![Type::String];
     for (_, body) in bodies {
         body_types(body, &mut pending);

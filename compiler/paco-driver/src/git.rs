@@ -20,7 +20,10 @@ pub fn ensure_available() -> Result<(), String> {
 /// returns the resolved commit `dest`'s checkout is at.
 pub fn clone_at_tag(url: &str, tag: &str, dest: &Path) -> Result<String, String> {
     ensure_available()?;
-    run(no_autocrlf(Command::new("git")).args(["clone", "--quiet", "--branch", tag, "--depth", "1"]).arg(url).arg(dest), "git clone")?;
+    run(
+        no_autocrlf(Command::new("git")).args(["clone", "--quiet", "--branch", tag, "--depth", "1"]).arg(url).arg(dest),
+        "git clone",
+    )?;
     resolve_ref(dest, "HEAD")
 }
 
@@ -31,7 +34,10 @@ pub fn clone_at_tag(url: &str, tag: &str, dest: &Path) -> Result<String, String>
 pub fn clone_and_checkout_commit(url: &str, commit: &str, dest: &Path) -> Result<String, String> {
     ensure_available()?;
     run(no_autocrlf(Command::new("git")).args(["clone", "--quiet"]).arg(url).arg(dest), "git clone")?;
-    run(no_autocrlf(Command::new("git")).arg("-C").arg(dest).args(["checkout", "--quiet", "--detach", commit]), "git checkout")?;
+    run(
+        no_autocrlf(Command::new("git")).arg("-C").arg(dest).args(["checkout", "--quiet", "--detach", commit]),
+        "git checkout",
+    )?;
     resolve_ref(dest, "HEAD")
 }
 
@@ -43,8 +49,14 @@ pub fn clone_and_checkout_commit(url: &str, commit: &str, dest: &Path) -> Result
 /// that exact commit, not the tag").
 pub fn fetch_and_checkout_commit(repo_dir: &Path, commit: &str) -> Result<(), String> {
     ensure_available()?;
-    run(Command::new("git").arg("-C").arg(repo_dir).args(["fetch", "--quiet", "--depth", "1", "origin", commit]), "git fetch")?;
-    run(no_autocrlf(Command::new("git")).arg("-C").arg(repo_dir).args(["checkout", "--quiet", "--detach", commit]), "git checkout")?;
+    run(
+        Command::new("git").arg("-C").arg(repo_dir).args(["fetch", "--quiet", "--depth", "1", "origin", commit]),
+        "git fetch",
+    )?;
+    run(
+        no_autocrlf(Command::new("git")).arg("-C").arg(repo_dir).args(["checkout", "--quiet", "--detach", commit]),
+        "git checkout",
+    )?;
     Ok(())
 }
 
@@ -68,7 +80,11 @@ pub fn resolve_ref(repo_dir: &Path, reference: &str) -> Result<String, String> {
         .output()
         .map_err(|error| format!("failed to invoke `git`: {error}"))?;
     if !output.status.success() {
-        return Err(format!("`git rev-parse {reference}` in `{}` failed: {}", repo_dir.display(), String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!(
+            "`git rev-parse {reference}` in `{}` failed: {}",
+            repo_dir.display(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
@@ -94,7 +110,8 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) {
-        let output = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
+        let output =
+            Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
         assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 

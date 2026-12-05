@@ -20,8 +20,7 @@ use drop::Glue;
 use paco_mir::glue::{CELL_COUNT_OFFSET, CELL_LOCK_OFFSET, CELL_VALUE_OFFSET, SLICE_DATA_OFFSET, SLICE_LEN_OFFSET};
 
 use paco_mir::{
-    BasicBlockId, BinOp, Body, MathOp, Operand, Place, Profile, Rvalue, Statement, Terminator, TypeLayouts,
-    UnOp,
+    BasicBlockId, BinOp, Body, MathOp, Operand, Place, Profile, Rvalue, Statement, Terminator, TypeLayouts, UnOp,
 };
 use paco_types::{FloatWidth, IntWidth, Type};
 
@@ -36,9 +35,7 @@ pub fn target_isa(triple: Option<&str>) -> Result<Arc<dyn TargetIsa>, String> {
 
 fn target_isa_with(triple: Option<&str>, frame_pointers: bool) -> Result<Arc<dyn TargetIsa>, String> {
     let mut flag_builder = settings::builder();
-    flag_builder
-        .set("is_pic", "true")
-        .map_err(|error| error.to_string())?;
+    flag_builder.set("is_pic", "true").map_err(|error| error.to_string())?;
     if frame_pointers {
         flag_builder.set("preserve_frame_pointers", "true").map_err(|error| error.to_string())?;
     }
@@ -47,12 +44,11 @@ fn target_isa_with(triple: Option<&str>, frame_pointers: bool) -> Result<Arc<dyn
         Some(name) => {
             let triple: target_lexicon::Triple =
                 name.parse().map_err(|error| format!("unsupported target triple `{name}`: {error}"))?;
-            cranelift_codegen::isa::lookup(triple).map_err(|error| format!("unsupported target triple `{name}`: {error}"))?
+            cranelift_codegen::isa::lookup(triple)
+                .map_err(|error| format!("unsupported target triple `{name}`: {error}"))?
         }
     };
-    isa_builder
-        .finish(settings::Flags::new(flag_builder))
-        .map_err(|error| error.to_string())
+    isa_builder.finish(settings::Flags::new(flag_builder)).map_err(|error| error.to_string())
 }
 
 /// Buffers bodies, then declares and defines them all in one object file.
@@ -245,7 +241,9 @@ fn define_all<M: Module>(
     let params: HashMap<String, Vec<Type>> = bodies
         .iter()
         .chain(imports)
-        .map(|(name, body)| (name.clone(), body.locals[..body.param_count].iter().map(|local| local.ty.clone()).collect()))
+        .map(|(name, body)| {
+            (name.clone(), body.locals[..body.param_count].iter().map(|local| local.ty.clone()).collect())
+        })
         .collect();
     let all_bodies: Vec<(String, Body)> = bodies.iter().chain(imports).cloned().collect();
     let user_drops: HashMap<Type, FuncId> =
@@ -258,10 +256,19 @@ fn define_all<M: Module>(
         let func_id = func_ids[name];
         ctx.func.signature = make_signature(module, body, layouts);
         ctx.func.name = UserFuncName::user(0, func_id.as_u32());
-        compile_function_with(module, &mut ctx, &mut fb_ctx, body, &func_ids, layouts, &glue, &params, panic_data, Some(func_id));
-        module
-            .define_function(func_id, &mut ctx)
-            .map_err(|error| format!("failed to define `{name}`: {error}"))?;
+        compile_function_with(
+            module,
+            &mut ctx,
+            &mut fb_ctx,
+            body,
+            &func_ids,
+            layouts,
+            &glue,
+            &params,
+            panic_data,
+            Some(func_id),
+        );
+        module.define_function(func_id, &mut ctx).map_err(|error| format!("failed to define `{name}`: {error}"))?;
         if panic_data.debug
             && let Some(code) = ctx.compiled_code()
         {
@@ -369,14 +376,26 @@ fn f64_to_float<M: Module>(module: &mut M, builder: &mut FunctionBuilder, value:
         FloatWidth::F32 => builder.ins().fdemote(types::F32, value),
         small => {
             let code = builder.ins().iconst(types::I32, small_float_code(small).expect("small format"));
-            let bits =
-                call_runtime(module, builder, "paco_float_from_f64", &[types::F64, types::I32], types::I32, &[value, code]);
+            let bits = call_runtime(
+                module,
+                builder,
+                "paco_float_from_f64",
+                &[types::F64, types::I32],
+                types::I32,
+                &[value, code],
+            );
             builder.ins().ireduce(float_storage_type(small), bits)
         }
     }
 }
 
-fn compile_math<M: Module>(module: &mut M, builder: &mut FunctionBuilder, op: MathOp, values: &[Value], width: FloatWidth) -> Value {
+fn compile_math<M: Module>(
+    module: &mut M,
+    builder: &mut FunctionBuilder,
+    op: MathOp,
+    values: &[Value],
+    width: FloatWidth,
+) -> Value {
     if small_float_code(width).is_some() {
         let wide: Vec<Value> = values.iter().map(|value| float_to_f64(module, builder, *value, width)).collect();
         let result = compile_math(module, builder, op, &wide, FloatWidth::F64);
@@ -554,7 +573,9 @@ impl PanicData<'_> {
             .unwrap_or_else(|error| panic!("failed to declare a string constant: {error}"));
         let mut description = DataDescription::new();
         description.define(text.bytes().chain([0]).collect());
-        module.define_data(data_id, &description).unwrap_or_else(|error| panic!("failed to define a string constant: {error}"));
+        module
+            .define_data(data_id, &description)
+            .unwrap_or_else(|error| panic!("failed to define a string constant: {error}"));
         data_id
     }
 
@@ -618,7 +639,8 @@ impl PanicData<'_> {
             .iter()
             .enumerate()
             .map(|(block, data)| {
-                let statements = (0..data.statements.len()).map(|index| locate(body.statement_span(block, index))).collect();
+                let statements =
+                    (0..data.statements.len()).map(|index| locate(body.statement_span(block, index))).collect();
                 (statements, locate(body.terminator_span(block)))
             })
             .collect();
@@ -658,8 +680,11 @@ impl PanicSites {
         };
         let line = builder.ins().iconst(types::I32, i64::from(line));
         let column = builder.ins().iconst(types::I32, i64::from(column));
-        let frame =
-            if self.frame_pointers { builder.ins().get_frame_pointer(types::I64) } else { builder.ins().iconst(types::I64, 0) };
+        let frame = if self.frame_pointers {
+            builder.ins().get_frame_pointer(types::I64)
+        } else {
+            builder.ins().iconst(types::I64, 0)
+        };
         let function = match self.function {
             Some(own) => builder.ins().func_addr(types::I64, own),
             None => builder.ins().iconst(types::I64, 0),
@@ -677,7 +702,12 @@ impl PanicSites {
         });
     }
 
-    fn check_with(&self, builder: &mut FunctionBuilder, condition: Value, fail: impl FnOnce(&Self, &mut FunctionBuilder)) {
+    fn check_with(
+        &self,
+        builder: &mut FunctionBuilder,
+        condition: Value,
+        fail: impl FnOnce(&Self, &mut FunctionBuilder),
+    ) {
         let failed = builder.create_block();
         let passed = builder.create_block();
         builder.set_cold_block(failed);
@@ -750,11 +780,8 @@ fn compile_function_with<M: Module>(
             .unwrap_or_else(|error| panic!("failed to define a string constant: {error}"));
         strings.insert(text.to_string(), module.declare_data_in_func(data_id, builder.func));
     }
-    let flags: Vec<Option<Variable>> = body
-        .locals
-        .iter()
-        .map(|local| glue.needs_drop(&local.ty).then(|| builder.declare_var(types::I8)))
-        .collect();
+    let flags: Vec<Option<Variable>> =
+        body.locals.iter().map(|local| glue.needs_drop(&local.ty).then(|| builder.declare_var(types::I8))).collect();
     let glue_refs = glue
         .all()
         .map(|(ty, (drop_id, clone_id))| {
@@ -763,18 +790,8 @@ fn compile_function_with<M: Module>(
             (ty.clone(), (drop_ref, clone_ref))
         })
         .collect();
-    let mut cx = Ctx {
-        locals: &locals,
-        body,
-        layouts,
-        strings,
-        sret_addr: None,
-        glue,
-        glue_refs,
-        flags,
-        params,
-        panics,
-    };
+    let mut cx =
+        Ctx { locals: &locals, body, layouts, strings, sret_addr: None, glue, glue_refs, flags, params, panics };
 
     for (index, clif_block) in clif_blocks.iter().enumerate() {
         builder.switch_to_block(*clif_block);
@@ -935,9 +952,7 @@ fn compile_rvalue<M: Module>(
             let values: Vec<Value> = args.iter().map(|arg| compile_operand(builder, arg, cx)).collect();
             compile_math(module, builder, *op, &values, width)
         }
-        Rvalue::Aggregate { ty, variant, fields } => {
-            compile_aggregate(builder, ty, variant.as_deref(), fields, cx)
-        }
+        Rvalue::Aggregate { ty, variant, fields } => compile_aggregate(builder, ty, variant.as_deref(), fields, cx),
         Rvalue::SliceLen(place) => {
             let descriptor = read_place(builder, place, cx);
             builder.ins().load(types::I64, MemFlagsData::trusted(), descriptor, SLICE_LEN_OFFSET)
@@ -955,9 +970,7 @@ fn compile_rvalue<M: Module>(
         Rvalue::Ref { place, .. } => place_address(builder, place, cx).0,
         Rvalue::Quote { .. } => panic!("`quote` is evaluated at compile time"),
         Rvalue::FuncAddr(name) => {
-            let func_id = *func_ids
-                .get(name)
-                .unwrap_or_else(|| panic!("undeclared function `{name}`"));
+            let func_id = *func_ids.get(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
             let func_ref = module.declare_func_in_func(func_id, builder.func);
             builder.ins().func_addr(types::I64, func_ref)
         }
@@ -1078,11 +1091,7 @@ fn store_field(
 }
 
 fn copy_bytes(builder: &mut FunctionBuilder, src_addr: Value, dest_addr: Value, dest_offset: i32, size: u64) {
-    let dest = if dest_offset == 0 {
-        dest_addr
-    } else {
-        builder.ins().iadd_imm_s(dest_addr, i64::from(dest_offset))
-    };
+    let dest = if dest_offset == 0 { dest_addr } else { builder.ins().iadd_imm_s(dest_addr, i64::from(dest_offset)) };
     for i in 0..size {
         let byte = builder.ins().load(types::I8, MemFlagsData::trusted(), src_addr, i as i32);
         builder.ins().store(MemFlagsData::trusted(), byte, dest, i as i32);
@@ -1277,7 +1286,9 @@ fn compile_slice_element_address(
     let len = builder.ins().load(types::I64, MemFlagsData::trusted(), base_addr, SLICE_LEN_OFFSET);
     let index_value = compile_operand(builder, index, cx);
     let out_of_bounds = builder.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, index_value, len);
-    cx.panics.check_with(builder, out_of_bounds, |sites, builder| sites.call(builder, sites.panic_bounds, &[index_value, len]));
+    cx.panics.check_with(builder, out_of_bounds, |sites, builder| {
+        sites.call(builder, sites.panic_bounds, &[index_value, len])
+    });
     let byte_offset = builder.ins().imul_imm_s(index_value, elem_size as i64);
     builder.ins().iadd(data_ptr, byte_offset)
 }
@@ -1288,9 +1299,11 @@ fn element_size(elem_ty: &Type, cx: &Ctx) -> u64 {
         Type::Struct(..) => 8,
         Type::Enum(name, args) => cx.layouts.enum_layout(name, args).size,
         Type::Tuple(items) => cx.layouts.tuple_layout(items).size,
-        _ => paco_mir::scalar_layout(elem_ty)
-            .unwrap_or_else(|| panic!("cannot compute a slice element's size: {elem_ty:?}"))
-            .size,
+        _ => {
+            paco_mir::scalar_layout(elem_ty)
+                .unwrap_or_else(|| panic!("cannot compute a slice element's size: {elem_ty:?}"))
+                .size
+        }
     }
 }
 
@@ -1363,8 +1376,7 @@ fn read_place(builder: &mut FunctionBuilder, place: &Place, cx: &Ctx) -> Value {
                 Type::Struct(ref name, _) if cx.layouts.has_struct(name) => addr,
                 Type::Enum(_, _) | Type::Tuple(_) | Type::Slice(_) | Type::String => addr,
                 _ => {
-                    let clif_ty = clif_type(&ty)
-                        .unwrap_or_else(|| panic!("cannot load a unit-typed field: {ty:?}"));
+                    let clif_ty = clif_type(&ty).unwrap_or_else(|| panic!("cannot load a unit-typed field: {ty:?}"));
                     builder.ins().load(clif_ty, MemFlagsData::trusted(), addr, 0)
                 }
             }
@@ -1418,7 +1430,6 @@ fn write_place_unowned(builder: &mut FunctionBuilder, place: &Place, value: Valu
     }
 }
 
-
 fn slice_elem_of(ty: &Type) -> Type {
     match ty {
         Type::Slice(elem) => elem.as_ref().clone(),
@@ -1430,9 +1441,9 @@ fn slice_elem_of(ty: &Type) -> Type {
 fn field_of(base_ty: &Type, field: &str, cx: &Ctx) -> (Type, u64) {
     match base_ty {
         Type::Borrow { ty, .. } => field_of(ty, field, cx),
-        Type::Tuple(items) => {
-            cx.layouts.tuple_field(items, field.parse().unwrap_or_else(|_| panic!("tuple field `{field}` is not an index")))
-        }
+        Type::Tuple(items) => cx
+            .layouts
+            .tuple_field(items, field.parse().unwrap_or_else(|_| panic!("tuple field `{field}` is not an index"))),
         _ => {
             let (struct_name, args) = struct_name_of(base_ty);
             cx.layouts.struct_field(&struct_name, &args, field)
@@ -1485,7 +1496,14 @@ fn compile_operand(builder: &mut FunctionBuilder, operand: &Operand, cx: &Ctx) -
     }
 }
 
-fn compile_unary(builder: &mut FunctionBuilder, op: UnOp, value: Value, operand_ty: &Type, cx: &Ctx, profile: Profile) -> Value {
+fn compile_unary(
+    builder: &mut FunctionBuilder,
+    op: UnOp,
+    value: Value,
+    operand_ty: &Type,
+    cx: &Ctx,
+    profile: Profile,
+) -> Value {
     if let (UnOp::Neg, Type::Int(width), Profile::Debug) = (op, operand_ty, profile)
         && width.is_signed()
     {
@@ -1582,22 +1600,14 @@ fn compile_binary(
                 }
                 BinOp::Rem => {
                     check_divisor(builder, right, "remainder by zero", cx);
-                    if signed {
-                        builder.ins().srem(left, right)
-                    } else {
-                        builder.ins().urem(left, right)
-                    }
+                    if signed { builder.ins().srem(left, right) } else { builder.ins().urem(left, right) }
                 }
                 BinOp::Eq => builder.ins().icmp(IntCC::Equal, left, right),
                 BinOp::Ne => builder.ins().icmp(IntCC::NotEqual, left, right),
                 BinOp::Lt => builder.ins().icmp(signed_cc(IntCC::SignedLessThan, signed), left, right),
-                BinOp::Le => {
-                    builder.ins().icmp(signed_cc(IntCC::SignedLessThanOrEqual, signed), left, right)
-                }
+                BinOp::Le => builder.ins().icmp(signed_cc(IntCC::SignedLessThanOrEqual, signed), left, right),
                 BinOp::Gt => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThan, signed), left, right),
-                BinOp::Ge => {
-                    builder.ins().icmp(signed_cc(IntCC::SignedGreaterThanOrEqual, signed), left, right)
-                }
+                BinOp::Ge => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThanOrEqual, signed), left, right),
                 BinOp::BitAnd => builder.ins().band(left, right),
                 BinOp::BitOr => builder.ins().bor(left, right),
                 BinOp::BitXor => builder.ins().bxor(left, right),
@@ -1605,8 +1615,11 @@ fn compile_binary(
                     let bits = i64::from(builder.func.dfg.value_type(left).bits());
                     if profile == Profile::Debug {
                         let overflow = builder.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, right, bits);
-                        let message =
-                            if op == BinOp::Shl { "attempt to shift left with overflow" } else { "attempt to shift right with overflow" };
+                        let message = if op == BinOp::Shl {
+                            "attempt to shift left with overflow"
+                        } else {
+                            "attempt to shift right with overflow"
+                        };
                         cx.panics.check(builder, overflow, message);
                     }
                     match (op, signed) {
@@ -1753,11 +1766,7 @@ fn compile_terminator<M: Module>(
         Terminator::Goto(target) => {
             builder.ins().jump(clif_blocks[block_index(*target)], &[]);
         }
-        Terminator::SwitchInt {
-            discriminant,
-            targets,
-            otherwise,
-        } => {
+        Terminator::SwitchInt { discriminant, targets, otherwise } => {
             let value = compile_operand(builder, discriminant, cx);
             let mut switch = Switch::new();
             for (case, target) in targets {
@@ -1765,12 +1774,7 @@ fn compile_terminator<M: Module>(
             }
             switch.emit(builder, value, clif_blocks[block_index(*otherwise)]);
         }
-        Terminator::Call {
-            target,
-            args,
-            destination,
-            resume,
-        } => {
+        Terminator::Call { target, args, destination, resume } => {
             if target.0 == paco_mir::PANIC_SYMBOL {
                 let message = compile_operand(builder, &args[0], cx);
                 cx.panics.call(builder, cx.panics.panic, &[message]);
@@ -1786,9 +1790,7 @@ fn compile_terminator<M: Module>(
                 let place = destination.as_ref().expect("`slice_as_ptr`/`slice_as_mut_ptr` always return a value");
                 compile_slice_as_ptr_call(builder, args, place, cx);
             } else {
-                let func_id = *func_ids
-                    .get(&target.0)
-                    .unwrap_or_else(|| panic!("undeclared function `{}`", target.0));
+                let func_id = *func_ids.get(&target.0).unwrap_or_else(|| panic!("undeclared function `{}`", target.0));
                 let func_ref = module.declare_func_in_func(func_id, builder.func);
                 let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
                 if let Some(place) = destination {
@@ -1818,12 +1820,7 @@ fn compile_terminator<M: Module>(
             }
             builder.ins().jump(clif_blocks[block_index(*resume)], &[]);
         }
-        Terminator::CallIndirect {
-            callee,
-            args,
-            destination,
-            resume,
-        } => {
+        Terminator::CallIndirect { callee, args, destination, resume } => {
             let callee = compile_operand(builder, callee, cx);
             let mut sig = module.make_signature();
             let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
@@ -2001,7 +1998,11 @@ fn compile_builtin_call<M: Module>(
         return true;
     }
     if let Some(entry) = network_entry(name) {
-        let first = if name == "tcp_listen" { compile_operand(builder, &args[0], cx) } else { cell_pointer(builder, &args[0], cx) };
+        let first = if name == "tcp_listen" {
+            compile_operand(builder, &args[0], cx)
+        } else {
+            cell_pointer(builder, &args[0], cx)
+        };
         match name {
             "tcp_listen" | "TcpListener::accept" => {
                 let handle = call_returning(module, builder, entry, types::I64, &[first]);
@@ -2021,11 +2022,30 @@ fn compile_builtin_call<M: Module>(
         return true;
     }
     let runtime_name = match name {
-        "string_len_bytes" | "string_next_char_boundary" | "string_char_at" | "string_byte_at"
-        | "string_slice_utf8" | "fs_read_to_string" | "stderr_write" | "string_concat" | "int_to_string" | "uint_to_string"
-        | "bool_to_string" | "float_to_string" | "char_to_string" | "arg_count" | "arg_at" | "string_to_bytes"
-        | "string_from_bytes" | "bytes_write_string" | "string_hash" | "slice_sort" | "rt_sleep_ns" | "rt_monotonic_ns"
-        | "rt_wall_ns" | "rt_wait_fd" => format!("paco_{name}"),
+        "string_len_bytes"
+        | "string_next_char_boundary"
+        | "string_char_at"
+        | "string_byte_at"
+        | "string_slice_utf8"
+        | "fs_read_to_string"
+        | "stderr_write"
+        | "string_concat"
+        | "int_to_string"
+        | "uint_to_string"
+        | "bool_to_string"
+        | "float_to_string"
+        | "char_to_string"
+        | "arg_count"
+        | "arg_at"
+        | "string_to_bytes"
+        | "string_from_bytes"
+        | "bytes_write_string"
+        | "string_hash"
+        | "slice_sort"
+        | "rt_sleep_ns"
+        | "rt_monotonic_ns"
+        | "rt_wall_ns"
+        | "rt_wait_fd" => format!("paco_{name}"),
         _ => return false,
     };
     let mut values: Vec<Value> = Vec::with_capacity(args.len() + 1);
@@ -2099,7 +2119,6 @@ fn compile_option_builtin<M: Module>(
     builder.ins().store(MemFlagsData::trusted(), tag, addr, 0);
     write_place(builder, destination, addr, cx);
 }
-
 
 fn value_size(ty: &Type, cx: &Ctx) -> u64 {
     match ty {
@@ -2288,10 +2307,10 @@ fn rvalue_strings<'a>(rvalue: &'a Rvalue, out: &mut Vec<&'a str>) {
             operand_strings(left, out);
             operand_strings(right, out);
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => fields.iter().for_each(|field| operand_strings(field, out)),
-        Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => {
-            place_strings(place, out)
+        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => {
+            fields.iter().for_each(|field| operand_strings(field, out))
         }
+        Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
         Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Quote { .. } => {}
     }
 }
@@ -2340,12 +2359,7 @@ fn compile_slice_of_zeros_call<M: Module>(
     write_place(builder, destination, descriptor_addr, cx);
 }
 
-fn compile_slice_as_ptr_call(
-    builder: &mut FunctionBuilder,
-    args: &[Operand],
-    destination: &Place,
-    cx: &Ctx,
-) {
+fn compile_slice_as_ptr_call(builder: &mut FunctionBuilder, args: &[Operand], destination: &Place, cx: &Ctx) {
     let base_addr = compile_operand(builder, &args[0], cx);
     let data_ptr = builder.ins().load(types::I64, MemFlagsData::trusted(), base_addr, SLICE_DATA_OFFSET);
     write_place(builder, destination, data_ptr, cx);
@@ -2391,13 +2405,15 @@ mod tests {
 
     fn host_module() -> cranelift_object::ObjectModule {
         let isa = host_isa().unwrap();
-        let builder = cranelift_object::ObjectBuilder::new(isa, "test", cranelift_module::default_libcall_names()).unwrap();
+        let builder =
+            cranelift_object::ObjectBuilder::new(isa, "test", cranelift_module::default_libcall_names()).unwrap();
         cranelift_object::ObjectModule::new(builder)
     }
 
     #[test]
     fn an_aggregate_returning_function_gets_a_leading_sret_param() {
-        let (body, module_ast) = lower_main("struct Point { x: i64, y: i64 } fn main() -> Point { Point { x: 1, y: 2 } }");
+        let (body, module_ast) =
+            lower_main("struct Point { x: i64, y: i64 } fn main() -> Point { Point { x: 1, y: 2 } }");
         let layouts = TypeLayouts::from_module(&module_ast);
         let sig = make_signature(&host_module(), &body, &layouts);
         assert_eq!(sig.params.len(), 1, "expected exactly one leading sret param: {sig:?}");

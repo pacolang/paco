@@ -14,12 +14,12 @@ use paco_syntax::parse::expr_span;
 
 use paco_diag::{Diagnostic, Reporter};
 use paco_match::{ConstructorSet, analyze_match};
-use paco_span::Span;
 use paco_resolve::LocalId;
+use paco_span::Span;
 use paco_syntax::ast::{
     self, BinaryOp, Block, ConstDecl, EnumDecl, Expr, ExternBlock, FnDecl, FnSignature, Item, LetStmt, Literal,
-    MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, Stmt, StructDecl, Ty, UnaryOp,
-    VariantFields, Visit, walk_expr,
+    MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, Stmt, StructDecl, Ty, UnaryOp, VariantFields, Visit,
+    walk_expr,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -87,11 +87,7 @@ impl IntWidth {
     /// positive value, so it alone needs reinterpreting through `u64` before
     /// widening.
     pub fn to_i128(self, bits: i64) -> i128 {
-        if matches!(self, IntWidth::U64) {
-            i128::from(bits as u64)
-        } else {
-            i128::from(bits)
-        }
+        if matches!(self, IntWidth::U64) { i128::from(bits as u64) } else { i128::from(bits) }
     }
 
     /// Truncates `value` to this width with two's-complement wraparound and
@@ -109,11 +105,7 @@ impl IntWidth {
     /// Inverse of `to_i128`: narrows an already width-checked value back to
     /// the `i64` bit-pattern payload.
     pub fn from_i128(self, value: i128) -> i64 {
-        if matches!(self, IntWidth::U64) {
-            value as u64 as i64
-        } else {
-            value as i64
-        }
+        if matches!(self, IntWidth::U64) { value as u64 as i64 } else { value as i64 }
     }
 }
 
@@ -176,8 +168,14 @@ pub enum Type {
     Never,
     Struct(String, Vec<Type>),
     Enum(String, Vec<Type>),
-    Borrow { mutable: bool, ty: Box<Type> },
-    RawPointer { mutable: bool, ty: Box<Type> },
+    Borrow {
+        mutable: bool,
+        ty: Box<Type>,
+    },
+    RawPointer {
+        mutable: bool,
+        ty: Box<Type>,
+    },
     /// `[]T` (ADR 0020): an owned, fixed-length buffer. Source-level syntax
     /// for it is not parsed yet (deferred to Phase 2b per ADR 0020's own
     /// consequences); this variant exists so `paco-mir`'s `Layout` engine
@@ -320,9 +318,12 @@ pub fn erase_symbolic(ty: &Type) -> Type {
         Type::Borrow { mutable, ty } => Type::Borrow { mutable: *mutable, ty: Box::new(erase_symbolic(ty)) },
         Type::RawPointer { mutable, ty } => Type::RawPointer { mutable: *mutable, ty: Box::new(erase_symbolic(ty)) },
         Type::Slice(ty) => Type::Slice(Box::new(erase_symbolic(ty))),
-        Type::Fn(params, ret, extern_abi, is_unsafe) => {
-            Type::Fn(params.iter().map(erase_symbolic).collect(), Box::new(erase_symbolic(ret)), extern_abi.clone(), *is_unsafe)
-        }
+        Type::Fn(params, ret, extern_abi, is_unsafe) => Type::Fn(
+            params.iter().map(erase_symbolic).collect(),
+            Box::new(erase_symbolic(ret)),
+            extern_abi.clone(),
+            *is_unsafe,
+        ),
         other => other.clone(),
     }
 }
@@ -345,10 +346,7 @@ pub fn bind_generics(template: &Type, concrete: &Type) -> HashMap<String, Type> 
 
 /// Type-checks `module`, returning the same diagnostics as [`check_module`]
 /// but also the inferred [`Type`] of every expression, via [`TypedModule`].
-pub fn infer_module<'a>(
-    module: &'a Module,
-    reporter: &mut Reporter,
-) -> Result<TypedModule<'a>, TypeError> {
+pub fn infer_module<'a>(module: &'a Module, reporter: &mut Reporter) -> Result<TypedModule<'a>, TypeError> {
     infer_module_with_imports(module, &[], reporter)
 }
 
@@ -539,7 +537,9 @@ fn check_instantiation_limits(program: &Program, reporter: &mut Reporter) {
                      instantiated with {listed}"
                 ),
             )
-            .with_note("raise the limit with `#[instantiation_limit(N)]` on the item, or use `Dyn` for dimensions that vary"),
+            .with_note(
+                "raise the limit with `#[instantiation_limit(N)]` on the item, or use `Dyn` for dimensions that vary",
+            ),
         );
     }
 }
@@ -548,10 +548,8 @@ fn record_call_generics(call: &Expr, generics: &[String], substitutions: &HashMa
     if generics.is_empty() {
         return;
     }
-    let bound = generics
-        .iter()
-        .map(|name| substitutions.get(name).cloned().unwrap_or(Type::Generic(name.clone())))
-        .collect();
+    let bound =
+        generics.iter().map(|name| substitutions.get(name).cloned().unwrap_or(Type::Generic(name.clone()))).collect();
     program.call_generics.borrow_mut().insert(call as *const Expr, bound);
 }
 
@@ -564,8 +562,12 @@ fn record_instantiation(
 ) {
     let owner = callee.rsplit_once("::").and_then(|(owner, _)| program.structs.get(owner));
     let is_dim = |name: &str| {
-        owner.is_some_and(|info| info.generics.iter().zip(&info.kinds).any(|(generic, kind)| generic == name && *kind == ParamKind::Dim))
-            || program.own_generics.get(callee).is_some_and(|params| params.iter().any(|param| param.name == name && param.is_dim()))
+        owner.is_some_and(|info| {
+            info.generics.iter().zip(&info.kinds).any(|(generic, kind)| generic == name && *kind == ParamKind::Dim)
+        }) || program
+            .own_generics
+            .get(callee)
+            .is_some_and(|params| params.iter().any(|param| param.name == name && param.is_dim()))
     };
     let consts: BTreeMap<String, Type> = substitutions
         .iter()
@@ -785,7 +787,9 @@ fn is_copy_type(ty: &Type, copy_types: &HashSet<String>, generic_copy: &dyn Fn(&
 fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&FunctionContext<'_>>) -> bool {
     if trait_name == "Copy" {
         let bounded = |name: &str| {
-            context.and_then(|context| context.bounds.get(name)).is_some_and(|traits| traits.iter().any(|t| t == "Copy"))
+            context
+                .and_then(|context| context.bounds.get(name))
+                .is_some_and(|traits| traits.iter().any(|t| t == "Copy"))
         };
         return is_copy_type(ty, &program.copy_types, &bounded);
     }
@@ -803,7 +807,10 @@ fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&Fu
             "Numeric" => matches!(ty, Type::Int(_) | Type::Float(_)),
             "Float" | "Differentiable" => matches!(ty, Type::Float(width) if width.has_arithmetic()),
             "Add" | "Sub" | "Mul" | "Div" | "Rem" => arithmetic(ty),
-            "Neg" => matches!(ty, Type::Int(width) if width.is_signed()) || matches!(ty, Type::Float(w) if w.has_arithmetic()),
+            "Neg" => {
+                matches!(ty, Type::Int(width) if width.is_signed())
+                    || matches!(ty, Type::Float(w) if w.has_arithmetic())
+            }
             "Ord" => arithmetic(ty) || matches!(ty, Type::Char | Type::Bool),
             "Hash" => !matches!(ty, Type::Float(_)),
             "Copy" => !matches!(ty, Type::String),
@@ -819,9 +826,14 @@ fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&Fu
                         program.methods.contains_key(&key) || program.associated.contains_key(&key)
                     });
                     let declared = |assoc: &String| {
-                        program.structs.get(&type_name).is_none_or(|decl| decl.assoc.iter().any(|(name, _)| name == assoc))
+                        program
+                            .structs
+                            .get(&type_name)
+                            .is_none_or(|decl| decl.assoc.iter().any(|(name, _)| name == assoc))
                     };
-                    methods && (!matches!(trait_name, "Differentiable" | "Pullback") || info.assoc_types.iter().all(declared))
+                    methods
+                        && (!matches!(trait_name, "Differentiable" | "Pullback")
+                            || info.assoc_types.iter().all(declared))
                 }),
             }
         }
@@ -896,11 +908,15 @@ fn instantiation_limit(function: &FnDecl) -> Option<usize> {
 impl Program {
     fn from_module_with_imports(module: &Module, imports: &[(String, &Module)], reporter: &mut Reporter) -> Self {
         let mut program = Self {
-            locals: paco_resolve::resolve_locals(std::iter::once(module).chain(imports.iter().map(|(_, imported)| *imported))),
+            locals: paco_resolve::resolve_locals(
+                std::iter::once(module).chain(imports.iter().map(|(_, imported)| *imported)),
+            ),
             ..Self::default()
         };
         program.register_prelude();
-        for (qualifier, declared) in imports.iter().map(|(qualifier, imported)| (qualifier.as_str(), *imported)).chain([("", module)]) {
+        for (qualifier, declared) in
+            imports.iter().map(|(qualifier, imported)| (qualifier.as_str(), *imported)).chain([("", module)])
+        {
             for item in &declared.items {
                 let (name, attrs) = match item {
                     Item::Struct(decl) => (&decl.name, &decl.attrs),
@@ -909,7 +925,11 @@ impl Program {
                 };
                 if ast::has_derive(attrs, "Copy") {
                     program.copy_types.insert(name.clone());
-                    program.copy_types.insert(if qualifier.is_empty() { name.clone() } else { format!("{qualifier}::{name}") });
+                    program.copy_types.insert(if qualifier.is_empty() {
+                        name.clone()
+                    } else {
+                        format!("{qualifier}::{name}")
+                    });
                 }
             }
         }
@@ -944,19 +964,27 @@ impl Program {
                     if self.structs.contains_key(&qualified) || self.enums.contains_key(&qualified) {
                         continue;
                     }
-                    let fields: Vec<_> = decl
-                        .fields
-                        .iter()
-                        .map(|field| (field.name.clone(), field.ty.clone(), field.span))
-                        .collect();
-                    self.structs
-                        .entry(decl.name.clone())
-                        .or_insert_with(|| StructInfo { generics: ast::generic_names(&decl.generics), kinds: param_kinds(&decl.generics), fields: fields.clone(), assoc: struct_assoc(decl) });
+                    let fields: Vec<_> =
+                        decl.fields.iter().map(|field| (field.name.clone(), field.ty.clone(), field.span)).collect();
+                    self.structs.entry(decl.name.clone()).or_insert_with(|| StructInfo {
+                        generics: ast::generic_names(&decl.generics),
+                        kinds: param_kinds(&decl.generics),
+                        fields: fields.clone(),
+                        assoc: struct_assoc(decl),
+                    });
                     if decl.fields.iter().any(|field| named::ty_has_existential(&field.ty)) {
                         self.existential_structs.insert(qualified.clone());
                         self.existential_structs.insert(decl.name.clone());
                     }
-                    self.structs.insert(qualified.clone(), StructInfo { generics: ast::generic_names(&decl.generics), kinds: param_kinds(&decl.generics), fields, assoc: struct_assoc(decl) });
+                    self.structs.insert(
+                        qualified.clone(),
+                        StructInfo {
+                            generics: ast::generic_names(&decl.generics),
+                            kinds: param_kinds(&decl.generics),
+                            fields,
+                            assoc: struct_assoc(decl),
+                        },
+                    );
                     self.struct_bounds.insert(qualified.clone(), param_bounds(&decl.generics));
                     self.struct_bounds.entry(decl.name.clone()).or_insert_with(|| param_bounds(&decl.generics));
                     imported_shapes.insert(qualified);
@@ -975,10 +1003,19 @@ impl Program {
                             span: variant.span,
                         })
                         .collect();
-                    self.enums
-                        .entry(decl.name.clone())
-                        .or_insert_with(|| EnumInfo { generics: ast::generic_names(&decl.generics), kinds: param_kinds(&decl.generics), variants: variants.clone() });
-                    self.enums.insert(qualified.clone(), EnumInfo { generics: ast::generic_names(&decl.generics), kinds: param_kinds(&decl.generics), variants });
+                    self.enums.entry(decl.name.clone()).or_insert_with(|| EnumInfo {
+                        generics: ast::generic_names(&decl.generics),
+                        kinds: param_kinds(&decl.generics),
+                        variants: variants.clone(),
+                    });
+                    self.enums.insert(
+                        qualified.clone(),
+                        EnumInfo {
+                            generics: ast::generic_names(&decl.generics),
+                            kinds: param_kinds(&decl.generics),
+                            variants,
+                        },
+                    );
                     imported_shapes.insert(qualified);
                 }
                 Item::Struct(decl) if !decl.is_pub => {
@@ -1007,22 +1044,36 @@ impl Program {
             match item {
                 Item::Struct(decl) if decl.is_pub && imported_shapes.contains(&key(&decl.name)) => {
                     let qualified = key(&decl.name);
-                    let generics: Vec<Type> = ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect();
+                    let generics: Vec<Type> =
+                        ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect();
                     let self_ty = Type::Struct(qualified.clone(), generics.clone());
                     self.import_attached_functions(&qualified, self_ty, &decl.methods, &decl.generics, reporter);
                     if qualified != decl.name {
                         let bare_self_ty = Type::Struct(decl.name.clone(), generics);
-                        self.import_attached_functions(&decl.name, bare_self_ty, &decl.methods, &decl.generics, reporter);
+                        self.import_attached_functions(
+                            &decl.name,
+                            bare_self_ty,
+                            &decl.methods,
+                            &decl.generics,
+                            reporter,
+                        );
                     }
                 }
                 Item::Enum(decl) if decl.is_pub && imported_shapes.contains(&key(&decl.name)) => {
                     let qualified = key(&decl.name);
-                    let generics: Vec<Type> = ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect();
+                    let generics: Vec<Type> =
+                        ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect();
                     let self_ty = Type::Enum(qualified.clone(), generics.clone());
                     self.import_attached_functions(&qualified, self_ty, &decl.methods, &decl.generics, reporter);
                     if qualified != decl.name {
                         let bare_self_ty = Type::Enum(decl.name.clone(), generics);
-                        self.import_attached_functions(&decl.name, bare_self_ty, &decl.methods, &decl.generics, reporter);
+                        self.import_attached_functions(
+                            &decl.name,
+                            bare_self_ty,
+                            &decl.methods,
+                            &decl.generics,
+                            reporter,
+                        );
                     }
                 }
                 Item::Fn(function) if function.is_pub => {
@@ -1039,18 +1090,38 @@ impl Program {
                     self.functions.insert(qualified, signature);
                 }
                 Item::Methods(block) => {
-                    let target_ty = self.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
+                    let target_ty = self.ty_from_ast(
+                        &block.target,
+                        &generic_substitutions(&ast::generic_names(&block.generics)),
+                        reporter,
+                    );
                     if let Some(type_name) = target_type_name(&target_ty) {
                         let qualified = key(&type_name);
                         let qualified_ty = match &target_ty {
-                            Type::Struct(_, args) if qualified != type_name => Some(Type::Struct(qualified.clone(), args.clone())),
-                            Type::Enum(_, args) if qualified != type_name => Some(Type::Enum(qualified.clone(), args.clone())),
+                            Type::Struct(_, args) if qualified != type_name => {
+                                Some(Type::Struct(qualified.clone(), args.clone()))
+                            }
+                            Type::Enum(_, args) if qualified != type_name => {
+                                Some(Type::Enum(qualified.clone(), args.clone()))
+                            }
                             _ => None,
                         };
                         if let Some(qualified_ty) = qualified_ty {
-                            self.import_attached_functions(&qualified, qualified_ty, &block.methods, &block.generics, reporter);
+                            self.import_attached_functions(
+                                &qualified,
+                                qualified_ty,
+                                &block.methods,
+                                &block.generics,
+                                reporter,
+                            );
                         }
-                        self.import_attached_functions(&type_name, target_ty, &block.methods, &block.generics, reporter);
+                        self.import_attached_functions(
+                            &type_name,
+                            target_ty,
+                            &block.methods,
+                            &block.generics,
+                            reporter,
+                        );
                     }
                 }
                 _ => {}
@@ -1073,11 +1144,7 @@ impl Program {
                 self.instantiation_limits.insert(format!("{type_name}::{}", method.name), limit);
             }
             let key = (type_name.to_string(), method.name.clone());
-            let target = if signature.receiver.is_some() {
-                &mut self.methods
-            } else {
-                &mut self.associated
-            };
+            let target = if signature.receiver.is_some() { &mut self.methods } else { &mut self.associated };
             target.entry(key).or_insert(signature);
         }
     }
@@ -1089,9 +1156,8 @@ impl Program {
     /// ADR 0022: prelude types/functions with no source declaration.
     fn register_prelude(&mut self) {
         let root = Span::new_root(0, 0);
-        for name in [
-            "Sender", "Receiver", "JoinHandle", "Arc", "Generator", "Rc", "Cell", "RefCell", "Mutex", "RwLock",
-        ] {
+        for name in ["Sender", "Receiver", "JoinHandle", "Arc", "Generator", "Rc", "Cell", "RefCell", "Mutex", "RwLock"]
+        {
             self.structs.insert(
                 name.to_string(),
                 StructInfo {
@@ -1361,7 +1427,10 @@ impl Program {
             FunctionSig {
                 generics: Vec::new(),
                 params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
+                body_params: vec![
+                    Type::Borrow { mutable: false, ty: Box::new(Type::String) },
+                    Type::Int(IntWidth::I64),
+                ],
                 return_ty: Type::Enum("Option".to_string(), vec![Type::Char]),
                 receiver: None,
                 requires_unsafe: false,
@@ -1374,7 +1443,10 @@ impl Program {
             FunctionSig {
                 generics: Vec::new(),
                 params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
+                body_params: vec![
+                    Type::Borrow { mutable: false, ty: Box::new(Type::String) },
+                    Type::Int(IntWidth::I64),
+                ],
                 return_ty: Type::Int(IntWidth::I64),
                 receiver: None,
                 requires_unsafe: false,
@@ -1387,7 +1459,10 @@ impl Program {
             FunctionSig {
                 generics: Vec::new(),
                 params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }, Type::Int(IntWidth::I64)],
+                body_params: vec![
+                    Type::Borrow { mutable: false, ty: Box::new(Type::String) },
+                    Type::Int(IntWidth::I64),
+                ],
                 return_ty: Type::Enum("Option".to_string(), vec![Type::Int(IntWidth::I64)]),
                 receiver: None,
                 requires_unsafe: false,
@@ -1401,7 +1476,11 @@ impl Program {
             ("string_to_bytes", vec![string_ref.clone()], bytes.clone()),
             (
                 "string_from_bytes",
-                vec![Type::Borrow { mutable: false, ty: Box::new(bytes.clone()) }, Type::Int(IntWidth::I64), Type::Int(IntWidth::I64)],
+                vec![
+                    Type::Borrow { mutable: false, ty: Box::new(bytes.clone()) },
+                    Type::Int(IntWidth::I64),
+                    Type::Int(IntWidth::I64),
+                ],
                 Type::Enum("Option".to_string(), vec![Type::String]),
             ),
             (
@@ -1635,8 +1714,7 @@ impl Program {
         );
 
         let sender_self = Type::Struct("Sender".to_string(), vec![Type::Generic("T".to_string())]);
-        let receiver_self =
-            Type::Struct("Receiver".to_string(), vec![Type::Generic("T".to_string())]);
+        let receiver_self = Type::Struct("Receiver".to_string(), vec![Type::Generic("T".to_string())]);
         self.methods.insert(
             ("Sender".to_string(), "send".to_string()),
             FunctionSig {
@@ -1674,10 +1752,7 @@ impl Program {
                 body_params: vec![receiver_self],
                 return_ty: Type::Enum(
                     "Result".to_string(),
-                    vec![
-                        Type::Generic("T".to_string()),
-                        Type::Struct("RecvError".to_string(), Vec::new()),
-                    ],
+                    vec![Type::Generic("T".to_string()), Type::Struct("RecvError".to_string(), Vec::new())],
                 ),
                 receiver: Some(Receiver { mutable: false }),
                 requires_unsafe: false,
@@ -1690,16 +1765,10 @@ impl Program {
             FunctionSig {
                 generics: Vec::new(),
                 params: Vec::new(),
-                body_params: vec![Type::Struct(
-                    "JoinHandle".to_string(),
-                    vec![Type::Generic("T".to_string())],
-                )],
+                body_params: vec![Type::Struct("JoinHandle".to_string(), vec![Type::Generic("T".to_string())])],
                 return_ty: Type::Enum(
                     "Result".to_string(),
-                    vec![
-                        Type::Generic("T".to_string()),
-                        Type::Struct("TaskPanic".to_string(), Vec::new()),
-                    ],
+                    vec![Type::Generic("T".to_string()), Type::Struct("TaskPanic".to_string(), Vec::new())],
                 ),
                 receiver: Some(Receiver { mutable: false }),
                 requires_unsafe: false,
@@ -1712,14 +1781,8 @@ impl Program {
             FunctionSig {
                 generics: Vec::new(),
                 params: Vec::new(),
-                body_params: vec![Type::Struct(
-                    "Generator".to_string(),
-                    vec![Type::Generic("T".to_string())],
-                )],
-                return_ty: Type::Enum(
-                    "Option".to_string(),
-                    vec![Type::Generic("T".to_string())],
-                ),
+                body_params: vec![Type::Struct("Generator".to_string(), vec![Type::Generic("T".to_string())])],
+                return_ty: Type::Enum("Option".to_string(), vec![Type::Generic("T".to_string())]),
                 receiver: Some(Receiver { mutable: false }),
                 requires_unsafe: false,
                 requires_comptime: false,
@@ -1844,7 +1907,11 @@ impl Program {
                     }
                 }
                 Item::Methods(block) => {
-                    let target_ty = self.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
+                    let target_ty = self.ty_from_ast(
+                        &block.target,
+                        &generic_substitutions(&ast::generic_names(&block.generics)),
+                        reporter,
+                    );
                     if let Some(type_name) = target_type_name(&target_ty) {
                         for constant in &block.consts {
                             self.collect_one_const(constant, Some(&type_name), reporter);
@@ -1863,11 +1930,7 @@ impl Program {
             Some(key) => self.assoc_consts.contains_key(key),
         };
         if is_duplicate {
-            reporter.push(Diagnostic::error(
-                "PACO-E0317",
-                decl.span,
-                format!("duplicate constant `{}`", decl.name),
-            ));
+            reporter.push(Diagnostic::error("PACO-E0317", decl.span, format!("duplicate constant `{}`", decl.name)));
             return;
         }
 
@@ -1888,8 +1951,7 @@ impl Program {
             unresolved_closure_params: Vec::new(),
             dims: Default::default(),
         };
-        let actual_ty =
-            infer_literal_against_expected(&decl.value, Some(&declared_ty), self, &mut context, reporter);
+        let actual_ty = infer_literal_against_expected(&decl.value, Some(&declared_ty), self, &mut context, reporter);
         if !compatible(&actual_ty, &declared_ty) {
             reporter.push(mismatch_diagnostic(decl.span, "", &declared_ty, &actual_ty));
         }
@@ -2013,11 +2075,7 @@ impl Program {
                 || self.enums.contains_key(&decl.name)
                 || self.traits.contains_key(&decl.name)
             {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0310",
-                    decl.span,
-                    format!("duplicate type `{}`", decl.name),
-                ));
+                reporter.push(Diagnostic::error("PACO-E0310", decl.span, format!("duplicate type `{}`", decl.name)));
                 continue;
             }
 
@@ -2038,10 +2096,7 @@ impl Program {
                     reporter.push(Diagnostic::error(
                         "PACO-E0321",
                         assoc_type.span,
-                        format!(
-                            "duplicate associated type `{}` in trait `{}`",
-                            assoc_type.name, decl.name
-                        ),
+                        format!("duplicate associated type `{}` in trait `{}`", assoc_type.name, decl.name),
                     ));
                 }
             }
@@ -2053,15 +2108,8 @@ impl Program {
                 .map(|method| (method.name.clone(), self.trait_method_sig(method, &trait_generics, reporter)))
                 .collect();
 
-            self.traits.insert(
-                decl.name.clone(),
-                TraitInfo {
-                    generics: trait_generics,
-                    methods,
-                    method_sigs,
-                    assoc_types,
-                },
-            );
+            self.traits
+                .insert(decl.name.clone(), TraitInfo { generics: trait_generics, methods, method_sigs, assoc_types });
         }
     }
 
@@ -2071,7 +2119,12 @@ impl Program {
     /// parameters type-check instead of reporting "type is not supported
     /// yet". Trait method signatures were previously collected by name
     /// only, never resolved.
-    fn trait_method_sig(&self, method: &FnSignature, trait_generics: &[String], reporter: &mut Reporter) -> FunctionSig {
+    fn trait_method_sig(
+        &self,
+        method: &FnSignature,
+        trait_generics: &[String],
+        reporter: &mut Reporter,
+    ) -> FunctionSig {
         let mut env = HashMap::new();
         env.insert("Self".to_string(), Type::Generic("Self".to_string()));
         for generic in trait_generics.iter().chain(ast::generic_names(&method.generics).iter()) {
@@ -2090,7 +2143,8 @@ impl Program {
                 }
             })
             .collect::<Vec<_>>();
-        let params = if receiver.is_some() { body_params.iter().skip(1).cloned().collect() } else { body_params.clone() };
+        let params =
+            if receiver.is_some() { body_params.iter().skip(1).cloned().collect() } else { body_params.clone() };
         let return_ty = method.return_ty.as_ref().map_or(Type::Unit, |ty| self.ty_from_ast(ty, &env, reporter));
         FunctionSig {
             params,
@@ -2135,8 +2189,28 @@ impl Program {
     /// from `program.traits`.
     fn check_generic_bounds_declared(&self, module: &Module, reporter: &mut Reporter) {
         const BUILTIN_TRAITS: &[&str] = &[
-            "Add", "Sub", "Mul", "Div", "Rem", "Neg", "Eq", "Ord", "Clone", "Copy", "Display", "Numeric", "Float",
-            "Differentiable", "Hash", "Pullback", "From", "Into", "Drop", "Index", "Iter", "Call",
+            "Add",
+            "Sub",
+            "Mul",
+            "Div",
+            "Rem",
+            "Neg",
+            "Eq",
+            "Ord",
+            "Clone",
+            "Copy",
+            "Display",
+            "Numeric",
+            "Float",
+            "Differentiable",
+            "Hash",
+            "Pullback",
+            "From",
+            "Into",
+            "Drop",
+            "Index",
+            "Iter",
+            "Call",
         ];
         let check_params = |params: &[ast::GenericParam], reporter: &mut Reporter| {
             for param in params {
@@ -2223,10 +2297,8 @@ impl Program {
                 .iter()
                 .map(|param| self.ty_from_ast(&param.ty, &HashMap::new(), reporter))
                 .collect::<Vec<_>>();
-            let return_ty = function
-                .return_ty
-                .as_ref()
-                .map_or(Type::Unit, |ty| self.ty_from_ast(ty, &HashMap::new(), reporter));
+            let return_ty =
+                function.return_ty.as_ref().map_or(Type::Unit, |ty| self.ty_from_ast(ty, &HashMap::new(), reporter));
             self.functions.insert(
                 function.name.clone(),
                 FunctionSig {
@@ -2243,12 +2315,20 @@ impl Program {
         }
     }
 
-    fn check_derived_copy(&self, attrs: &[ast::Attribute], generics: &[ast::GenericParam], fields: &[(String, Type, Span)], reporter: &mut Reporter) {
+    fn check_derived_copy(
+        &self,
+        attrs: &[ast::Attribute],
+        generics: &[ast::GenericParam],
+        fields: &[(String, Type, Span)],
+        reporter: &mut Reporter,
+    ) {
         if !ast::has_derive(attrs, "Copy") {
             return;
         }
         let params: HashSet<String> = ast::generic_names(generics).into_iter().collect();
-        if let Some((name, ty, span)) = fields.iter().find(|(_, ty, _)| !is_copy_type(ty, &self.copy_types, &|name| params.contains(name))) {
+        if let Some((name, ty, span)) =
+            fields.iter().find(|(_, ty, _)| !is_copy_type(ty, &self.copy_types, &|name| params.contains(name)))
+        {
             reporter.push(
                 Diagnostic::error(
                     "PACO-E0354",
@@ -2265,8 +2345,11 @@ impl Program {
             match item {
                 Item::Struct(decl) => {
                     let env = generic_substitutions(&ast::generic_names(&decl.generics));
-                    let fields: Vec<(String, Type, Span)> =
-                        decl.fields.iter().map(|field| (field.name.clone(), self.ty_from_ast(&field.ty, &env, reporter), field.span)).collect();
+                    let fields: Vec<(String, Type, Span)> = decl
+                        .fields
+                        .iter()
+                        .map(|field| (field.name.clone(), self.ty_from_ast(&field.ty, &env, reporter), field.span))
+                        .collect();
                     self.check_derived_copy(&decl.attrs, &decl.generics, &fields, reporter);
                 }
                 Item::Enum(decl) => {
@@ -2299,10 +2382,7 @@ impl Program {
     fn collect_attached_functions(&mut self, decl: &StructDecl, reporter: &mut Reporter) {
         let self_ty = Type::Struct(
             decl.name.clone(),
-            ast::generic_names(&decl.generics)
-                .into_iter()
-                .map(Type::Generic)
-                .collect(),
+            ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect(),
         );
         for method in &decl.methods {
             self.record_bounds(format!("{}::{}", decl.name, method.name), &decl.generics, method);
@@ -2316,7 +2396,8 @@ impl Program {
             self.differentiable.insert(key.clone());
         }
         let builtin_grad = function.attrs.iter().any(|attr| {
-            attr.name == "builtin" && matches!(attr.args.first(), Some(ast::AttributeArg::Path(path, _)) if path == &["grad"])
+            attr.name == "builtin"
+                && matches!(attr.args.first(), Some(ast::AttributeArg::Path(path, _)) if path == &["grad"])
         });
         if builtin_grad {
             self.builtin_grad.insert(key.clone());
@@ -2345,13 +2426,8 @@ impl Program {
     }
 
     fn collect_enum_functions(&mut self, decl: &EnumDecl, reporter: &mut Reporter) {
-        let self_ty = Type::Enum(
-            decl.name.clone(),
-            ast::generic_names(&decl.generics)
-                .into_iter()
-                .map(Type::Generic)
-                .collect(),
-        );
+        let self_ty =
+            Type::Enum(decl.name.clone(), ast::generic_names(&decl.generics).into_iter().map(Type::Generic).collect());
         for method in &decl.methods {
             self.record_bounds(format!("{}::{}", decl.name, method.name), &decl.generics, method);
             let signature = self.function_sig(method, Some(self_ty.clone()), reporter);
@@ -2360,7 +2436,8 @@ impl Program {
     }
 
     fn collect_extension_methods(&mut self, block: &MethodsBlock, reporter: &mut Reporter) {
-        let target_ty = self.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
+        let target_ty =
+            self.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
         let Some(target_name) = target_type_name(&target_ty) else {
             reporter.push(Diagnostic::error(
                 "PACO-E0310",
@@ -2387,11 +2464,7 @@ impl Program {
             self.instantiation_limits.insert(format!("{type_name}::{}", function.name), limit);
         }
         let key = (type_name.to_string(), function.name.clone());
-        let target = if signature.receiver.is_some() {
-            &mut self.methods
-        } else {
-            &mut self.associated
-        };
+        let target = if signature.receiver.is_some() { &mut self.methods } else { &mut self.associated };
         match target.entry(key) {
             Entry::Occupied(_) => {
                 reporter.push(Diagnostic::error(
@@ -2406,12 +2479,7 @@ impl Program {
         }
     }
 
-    fn function_sig(
-        &self,
-        function: &FnDecl,
-        self_ty: Option<Type>,
-        reporter: &mut Reporter,
-    ) -> FunctionSig {
+    fn function_sig(&self, function: &FnDecl, self_ty: Option<Type>, reporter: &mut Reporter) -> FunctionSig {
         let mut env = HashMap::new();
         for generic in ast::generic_names(&function.generics) {
             env.insert(generic.clone(), Type::Generic(generic));
@@ -2455,15 +2523,9 @@ impl Program {
                 }
             })
             .collect::<Vec<_>>();
-        let params = if receiver.is_some() {
-            body_params.iter().skip(1).cloned().collect()
-        } else {
-            body_params.clone()
-        };
-        let return_ty = function
-            .return_ty
-            .as_ref()
-            .map_or(Type::Unit, |ty| self.ty_from_ast(ty, &env, reporter));
+        let params =
+            if receiver.is_some() { body_params.iter().skip(1).cloned().collect() } else { body_params.clone() };
+        let return_ty = function.return_ty.as_ref().map_or(Type::Unit, |ty| self.ty_from_ast(ty, &env, reporter));
         named::set_rigid(previous_rigid);
 
         FunctionSig {
@@ -2478,12 +2540,7 @@ impl Program {
         }
     }
 
-    fn ty_from_ast(
-        &self,
-        ty: &Ty,
-        generics: &HashMap<String, Type>,
-        reporter: &mut Reporter,
-    ) -> Type {
+    fn ty_from_ast(&self, ty: &Ty, generics: &HashMap<String, Type>, reporter: &mut Reporter) -> Type {
         self.ty_from_ast_omitted(ty, generics, false, reporter)
     }
 
@@ -2496,28 +2553,18 @@ impl Program {
     ) -> Type {
         match ty {
             Ty::Path(path, span) if path.as_slice() == ["int"] => {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0328",
-                    *span,
-                    "`int` is not a Paco type; use `i64`",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0328", *span, "`int` is not a Paco type; use `i64`"));
                 Type::Error
             }
             Ty::Path(path, span) if path.as_slice() == ["uint"] => {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0328",
-                    *span,
-                    "`uint` is not a Paco type; use `u64`",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0328", *span, "`uint` is not a Paco type; use `u64`"));
                 Type::Error
             }
             Ty::Path(path, _) if path.as_slice() == ["i8"] => Type::Int(IntWidth::I8),
             Ty::Path(path, _) if path.as_slice() == ["i16"] => Type::Int(IntWidth::I16),
             Ty::Path(path, _) if path.as_slice() == ["i32"] => Type::Int(IntWidth::I32),
             Ty::Path(path, _) if path.as_slice() == ["i64"] => Type::Int(IntWidth::I64),
-            Ty::Path(path, _) if path.as_slice() == ["u8"] || path.as_slice() == ["byte"] => {
-                Type::Int(IntWidth::U8)
-            }
+            Ty::Path(path, _) if path.as_slice() == ["u8"] || path.as_slice() == ["byte"] => Type::Int(IntWidth::U8),
             Ty::Path(path, _) if path.as_slice() == ["u16"] => Type::Int(IntWidth::U16),
             Ty::Path(path, _) if path.as_slice() == ["u32"] => Type::Int(IntWidth::U32),
             Ty::Path(path, _) if path.as_slice() == ["u64"] => Type::Int(IntWidth::U64),
@@ -2527,9 +2574,7 @@ impl Program {
             }
             Ty::Path(path, _) if path.as_slice() == ["bool"] => Type::Bool,
             Ty::Path(path, _) if path.as_slice() == ["string"] => Type::String,
-            Ty::Path(path, _) if path.as_slice() == ["type"] => {
-                Type::TypeValue(Box::new(Type::Unknown))
-            }
+            Ty::Path(path, _) if path.as_slice() == ["type"] => Type::TypeValue(Box::new(Type::Unknown)),
             // `Code` (`phase-9-comptime` Decision 7) is otherwise only
             // ever an *inferred* type (a `quote { .. }` expression's own
             // result) — this one spelling, `Code::join`'s receiver
@@ -2539,15 +2584,10 @@ impl Program {
                 mutable: *mutable,
                 ty: Box::new(self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter)),
             },
-            Ty::Slice(ty, _) => Type::Slice(Box::new(
-                self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter),
-            )),
+            Ty::Slice(ty, _) => Type::Slice(Box::new(self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter))),
             Ty::Tuple(items, _) if items.is_empty() => Type::Unit,
             Ty::Tuple(items, _) => Type::Tuple(
-                items
-                    .iter()
-                    .map(|item| self.ty_from_ast_omitted(item, generics, allow_omitted, reporter))
-                    .collect(),
+                items.iter().map(|item| self.ty_from_ast_omitted(item, generics, allow_omitted, reporter)).collect(),
             ),
             Ty::RawPointer { mutable, ty, .. } => Type::RawPointer {
                 mutable: *mutable,
@@ -2599,10 +2639,26 @@ impl Program {
             Ty::Generic { path, args, .. } => {
                 let key = self.resolve_type_key(path);
                 if let Some(info) = self.structs.get(&key) {
-                    let args = self.generic_args_from_ast(&key, &info.kinds, args, generics, allow_omitted, ty_span(ty), reporter);
+                    let args = self.generic_args_from_ast(
+                        &key,
+                        &info.kinds,
+                        args,
+                        generics,
+                        allow_omitted,
+                        ty_span(ty),
+                        reporter,
+                    );
                     Type::Struct(key, args)
                 } else if let Some(info) = self.enums.get(&key) {
-                    let args = self.generic_args_from_ast(&key, &info.kinds, args, generics, allow_omitted, ty_span(ty), reporter);
+                    let args = self.generic_args_from_ast(
+                        &key,
+                        &info.kinds,
+                        args,
+                        generics,
+                        allow_omitted,
+                        ty_span(ty),
+                        reporter,
+                    );
                     Type::Enum(key, args)
                 } else {
                     reporter.push(Diagnostic::error(
@@ -2614,11 +2670,7 @@ impl Program {
                 }
             }
             _ => {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0306",
-                    ty_span(ty),
-                    "type is not supported yet",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0306", ty_span(ty), "type is not supported yet"));
                 Type::Error
             }
         }
@@ -2760,7 +2812,12 @@ impl Program {
         }
     }
 
-    fn const_expr_from_ast(&self, expr: &Expr, generics: &HashMap<String, Type>, reporter: &mut Reporter) -> Option<Dim> {
+    fn const_expr_from_ast(
+        &self,
+        expr: &Expr,
+        generics: &HashMap<String, Type>,
+        reporter: &mut Reporter,
+    ) -> Option<Dim> {
         let binary = |op: BinaryOp, left: ConstExpr, right: ConstExpr| -> Option<ConstExpr> {
             let op = match op {
                 BinaryOp::Add => DimOp::Add,
@@ -2797,13 +2854,15 @@ impl Program {
                     None
                 }
             },
-            Expr::Unary { op: UnaryOp::Neg, expr: inner, span } => match self.const_expr_from_ast(inner, generics, reporter)? {
-                Dim::Const(inner) => Some(Dim::Const(ConstExpr::neg(&inner))),
-                Dim::Dyn => {
-                    unsupported(reporter, *span);
-                    None
+            Expr::Unary { op: UnaryOp::Neg, expr: inner, span } => {
+                match self.const_expr_from_ast(inner, generics, reporter)? {
+                    Dim::Const(inner) => Some(Dim::Const(ConstExpr::neg(&inner))),
+                    Dim::Dyn => {
+                        unsupported(reporter, *span);
+                        None
+                    }
                 }
-            },
+            }
             Expr::Binary { op, left, right, span } => {
                 let left = self.const_expr_from_ast(left, generics, reporter)?;
                 let right = self.const_expr_from_ast(right, generics, reporter)?;
@@ -2825,14 +2884,7 @@ impl Program {
         }
     }
 
-    fn check_generic_arity(
-        &self,
-        name: &str,
-        expected: usize,
-        actual: usize,
-        span: Span,
-        reporter: &mut Reporter,
-    ) {
+    fn check_generic_arity(&self, name: &str, expected: usize, actual: usize, span: Span, reporter: &mut Reporter) {
         if expected != actual {
             reporter.push(Diagnostic::error(
                 "PACO-E0316",
@@ -2847,21 +2899,12 @@ impl Program {
             let mut visiting = HashSet::new();
             let current = Type::Struct(name.clone(), Vec::new());
             if let Some(span) = self.find_recursive_value_field(name, &current, &mut visiting) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0315",
-                    span,
-                    format!("recursive by-value field in `{name}`"),
-                ));
+                reporter.push(Diagnostic::error("PACO-E0315", span, format!("recursive by-value field in `{name}`")));
             }
         }
     }
 
-    fn find_recursive_value_field(
-        &self,
-        root: &str,
-        current: &Type,
-        visiting: &mut HashSet<String>,
-    ) -> Option<Span> {
+    fn find_recursive_value_field(&self, root: &str, current: &Type, visiting: &mut HashSet<String>) -> Option<Span> {
         let Type::Struct(current_name, _) = current else {
             return None;
         };
@@ -2898,11 +2941,7 @@ impl Program {
         let Some(info) = self.structs.get(name) else {
             return HashMap::new();
         };
-        info.generics
-            .iter()
-            .cloned()
-            .zip(args.iter().cloned())
-            .collect()
+        info.generics.iter().cloned().zip(args.iter().cloned()).collect()
     }
 
     /// `stdlib::core` is the only source of the prelude (`paco-driver` always
@@ -2947,10 +2986,7 @@ impl Program {
             }
             Ty::Generic { path, args, .. } => {
                 let key = self.resolve_type_key(path);
-                let args = args
-                    .iter()
-                    .map(|arg| self.ty_from_ast_for_layout(arg, generics))
-                    .collect::<Vec<_>>();
+                let args = args.iter().map(|arg| self.ty_from_ast_for_layout(arg, generics)).collect::<Vec<_>>();
                 if self.structs.contains_key(&key) {
                     Type::Struct(key, args)
                 } else if self.enums.contains_key(&key) {
@@ -2994,13 +3030,17 @@ fn check_attached_function(
 ) {
     program.self_types.borrow_mut().insert(function as *const FnDecl, self_ty.clone());
     let key = (type_name.to_string(), function.name.clone());
-    let signature = program
-        .methods
-        .get(&key)
-        .or_else(|| program.associated.get(&key));
+    let signature = program.methods.get(&key).or_else(|| program.associated.get(&key));
     if let Some(signature) = signature {
         check_method_generics_inferable(function, type_name, signature, reporter);
-        check_function(function, &format!("{type_name}::{}", function.name), signature, owner_params, program, reporter);
+        check_function(
+            function,
+            &format!("{type_name}::{}", function.name),
+            signature,
+            owner_params,
+            program,
+            reporter,
+        );
     }
 }
 
@@ -3017,7 +3057,9 @@ fn type_references_param(ty: &Type, name: &str) -> bool {
         Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) | Type::TypeValue(ty) => {
             type_references_param(ty, name)
         }
-        Type::Fn(params, ret, ..) => params.iter().any(|param| type_references_param(param, name)) || type_references_param(ret, name),
+        Type::Fn(params, ret, ..) => {
+            params.iter().any(|param| type_references_param(param, name)) || type_references_param(ret, name)
+        }
         _ => false,
     }
 }
@@ -3032,7 +3074,12 @@ fn type_references_param(ty: &Type, name: &str) -> bool {
 /// (the enclosing type/`methods<>` block's generics) are resolved by
 /// `Self` at the call site, not by this
 /// method's own signature.
-fn check_method_generics_inferable(function: &FnDecl, type_name: &str, signature: &FunctionSig, reporter: &mut Reporter) {
+fn check_method_generics_inferable(
+    function: &FnDecl,
+    type_name: &str,
+    signature: &FunctionSig,
+    reporter: &mut Reporter,
+) {
     for param in &function.generics {
         if matches!(param.kind, ast::GenericParamKind::Lifetime | ast::GenericParamKind::Dim) {
             continue;
@@ -3085,7 +3132,9 @@ fn is_differentiable_type(ty: &Type, float_params: &HashSet<String>, program: &P
         Type::Float(width) => width.has_arithmetic(),
         Type::Generic(name) => float_params.contains(name),
         Type::Borrow { ty, .. } => is_differentiable_type(ty, float_params, program),
-        Type::Tuple(items) => !items.is_empty() && items.iter().all(|item| is_differentiable_type(item, float_params, program)),
+        Type::Tuple(items) => {
+            !items.is_empty() && items.iter().all(|item| is_differentiable_type(item, float_params, program))
+        }
         Type::Struct(..) => missing_differentiable_items(ty, program).is_empty(),
         _ => false,
     }
@@ -3100,7 +3149,11 @@ fn differentiable_type_note(ty: &Type, program: &Program) -> String {
         Type::Struct(..) => format!(
             "; `{}` does not satisfy `stdlib::autodiff::Differentiable`: it has no {}",
             inner.name(),
-            missing_differentiable_items(inner, program).iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(", ")
+            missing_differentiable_items(inner, program)
+                .iter()
+                .map(|item| format!("`{item}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         _ => String::new(),
     }
@@ -3321,7 +3374,11 @@ fn infer_grad_call(
         _ => None,
     };
     let Some((name, signature)) = target else {
-        reporter.push(Diagnostic::error("PACO-E0341", expr_span(function), "`grad` expects the name of a `#[differentiable]` function"));
+        reporter.push(Diagnostic::error(
+            "PACO-E0341",
+            expr_span(function),
+            "`grad` expects the name of a `#[differentiable]` function",
+        ));
         return Type::Error;
     };
     if !program.differentiable.contains(name) {
@@ -3332,8 +3389,12 @@ fn infer_grad_call(
         ));
         return Type::Error;
     }
-    let function_ty =
-        Type::Fn(signature.params.clone(), Box::new(signature.return_ty.clone()), signature.extern_abi.clone(), signature.requires_unsafe);
+    let function_ty = Type::Fn(
+        signature.params.clone(),
+        Box::new(signature.return_ty.clone()),
+        signature.extern_abi.clone(),
+        signature.requires_unsafe,
+    );
     program.types.borrow_mut().insert(function as *const Expr, function_ty);
     let expected_inputs = match signature.params.as_slice() {
         [single] => single.clone(),
@@ -3430,7 +3491,10 @@ fn infer_test_assert_call(
         "assert_ok" | "assert_err" => {
             let actual = infer_expr(&main_args[0], program, context, reporter);
             if !matches!(&actual, Type::Enum(enum_name, _) if enum_name == "Result") {
-                let expected = Type::Enum("Result".to_string(), vec![Type::Generic("T".to_string()), Type::Generic("E".to_string())]);
+                let expected = Type::Enum(
+                    "Result".to_string(),
+                    vec![Type::Generic("T".to_string()), Type::Generic("E".to_string())],
+                );
                 reporter.push(mismatch_diagnostic(expr_span(&main_args[0]), "", &expected, &actual));
             }
         }
@@ -3446,7 +3510,9 @@ fn nominal_self_type(name: &str, params: &[ast::GenericParam], is_enum: bool) ->
 
 fn const_value_types(params: &[ast::GenericParam]) -> impl Iterator<Item = (String, Type)> + '_ {
     params.iter().filter_map(|param| match param.kind {
-        ast::GenericParamKind::Const(_) | ast::GenericParamKind::Dim => Some((param.name.clone(), Type::Int(IntWidth::I64))),
+        ast::GenericParamKind::Const(_) | ast::GenericParamKind::Dim => {
+            Some((param.name.clone(), Type::Int(IntWidth::I64)))
+        }
         ast::GenericParamKind::ConstPack(_) => {
             Some((param.name.clone(), Type::Slice(Box::new(Type::Int(IntWidth::I64)))))
         }
@@ -3455,7 +3521,8 @@ fn const_value_types(params: &[ast::GenericParam]) -> impl Iterator<Item = (Stri
 }
 
 fn check_methods_block(block: &MethodsBlock, program: &Program, reporter: &mut Reporter) {
-    let target_ty = program.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
+    let target_ty =
+        program.ty_from_ast(&block.target, &generic_substitutions(&ast::generic_names(&block.generics)), reporter);
     let Some(type_name) = target_type_name(&target_ty) else {
         return;
     };
@@ -3485,10 +3552,7 @@ fn check_function(
     program: &Program,
     reporter: &mut Reporter,
 ) {
-    program
-        .return_types
-        .borrow_mut()
-        .insert(function as *const FnDecl, signature.return_ty.clone());
+    program.return_types.borrow_mut().insert(function as *const FnDecl, signature.return_ty.clone());
     if is_differentiable(function) {
         check_differentiable_signature(function, signature, owner_params, program, reporter);
     }
@@ -3502,15 +3566,34 @@ fn check_function(
         const_value_types(owner_params).chain(const_value_types(&function.generics)).collect();
     let mut first_pass = Reporter::new();
     let recorded = program.instantiations.borrow().len();
-    let closure_params =
-        check_function_body(function, owner_params, item, signature, &generics, &const_values, HashMap::new(), program, &mut first_pass);
+    let closure_params = check_function_body(
+        function,
+        owner_params,
+        item,
+        signature,
+        &generics,
+        &const_values,
+        HashMap::new(),
+        program,
+        &mut first_pass,
+    );
     if closure_params.is_empty() {
         for diagnostic in first_pass.diagnostics() {
             reporter.push(diagnostic.clone());
         }
     } else {
         program.instantiations.borrow_mut().truncate(recorded);
-        check_function_body(function, owner_params, item, signature, &generics, &const_values, closure_params, program, reporter);
+        check_function_body(
+            function,
+            owner_params,
+            item,
+            signature,
+            &generics,
+            &const_values,
+            closure_params,
+            program,
+            reporter,
+        );
     }
     named::set_rigid(previous_rigid);
 }
@@ -3535,7 +3618,11 @@ fn check_function_body(
         in_unsafe: false,
         in_iter: function.is_iter,
         in_comptime: function.is_comptime
-            || signature.body_params.iter().chain([&signature.return_ty]).any(|ty| matches!(ty, Type::TypeValue(_) | Type::Code)),
+            || signature
+                .body_params
+                .iter()
+                .chain([&signature.return_ty])
+                .any(|ty| matches!(ty, Type::TypeValue(_) | Type::Code)),
         generics: generics.clone(),
         const_values: const_values.clone(),
         item: item.to_string(),
@@ -3549,10 +3636,7 @@ fn check_function_body(
     let mut context = FunctionContext { expected_return: &return_ty, ..context };
     for (param, param_ty) in function.params.iter().zip(&signature.body_params) {
         let param_ty = &named::rename(param_ty, &dim_params);
-        program
-            .param_types
-            .borrow_mut()
-            .insert(param as *const Param, param_ty.clone());
+        program.param_types.borrow_mut().insert(param as *const Param, param_ty.clone());
         if let Some(id) = program.locals.pat(&param.pattern) {
             let ty = match &param.pattern {
                 Pat::Ident(name, span) if receiver_from_param(param).is_none() => {
@@ -3604,12 +3688,7 @@ fn report_unresolved_closure_params(context: &FunctionContext<'_>, reporter: &mu
     }
 }
 
-fn infer_block(
-    block: &Block,
-    program: &Program,
-    context: &mut FunctionContext<'_>,
-    reporter: &mut Reporter,
-) -> Type {
+fn infer_block(block: &Block, program: &Program, context: &mut FunctionContext<'_>, reporter: &mut Reporter) -> Type {
     context.scopes.push(HashMap::new());
     for statement in &block.stmts {
         match statement {
@@ -3684,7 +3763,9 @@ fn infer_literal_against_expected(
             items
                 .iter()
                 .zip(expected_items)
-                .map(|(item, expected)| infer_literal_against_expected(item, Some(expected), program, context, reporter))
+                .map(|(item, expected)| {
+                    infer_literal_against_expected(item, Some(expected), program, context, reporter)
+                })
                 .collect(),
         );
         program.types.borrow_mut().insert(value as *const Expr, ty.clone());
@@ -3700,10 +3781,7 @@ fn check_int_literal_range(value: i64, width: IntWidth, span: Span, reporter: &m
         reporter.push(Diagnostic::error(
             "PACO-E0329",
             span,
-            format!(
-                "integer literal `{value}` does not fit in `{}` (range {min}..={max})",
-                width.name()
-            ),
+            format!("integer literal `{value}` does not fit in `{}` (range {min}..={max})", width.name()),
         ));
     }
 }
@@ -3712,16 +3790,8 @@ fn is_numeric_primitive(ty: &Type) -> bool {
     matches!(ty, Type::Int(_) | Type::Float(_) | Type::Char)
 }
 
-fn check_let(
-    statement: &LetStmt,
-    program: &Program,
-    context: &mut FunctionContext<'_>,
-    reporter: &mut Reporter,
-) {
-    let declared_ty = statement
-        .ty
-        .as_ref()
-        .map(|ty| program.ty_from_ast(ty, &context.generics, reporter));
+fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionContext<'_>, reporter: &mut Reporter) {
+    let declared_ty = statement.ty.as_ref().map(|ty| program.ty_from_ast(ty, &context.generics, reporter));
     let mut value_ty = statement.value.as_ref().map_or(Type::Unknown, |value| {
         seed_closure_params(value, declared_ty.as_ref(), context);
         if let Some(declared_ty) = &declared_ty {
@@ -3748,14 +3818,7 @@ fn check_let(
             reporter.push(mismatch_diagnostic(statement.span, "", &declared_ty, &value_ty));
         }
     }
-    bind_let_pattern(
-        &statement.pattern,
-        &binding_ty,
-        statement.mutable,
-        program,
-        context,
-        reporter,
-    );
+    bind_let_pattern(&statement.pattern, &binding_ty, statement.mutable, program, context, reporter);
     named::bind_witness(statement, program, context);
     if let Some(id) = program.locals.pat(&statement.pattern)
         && let Some(binding) = context.scopes.last().and_then(|scope| scope.get(&id))
@@ -3795,7 +3858,12 @@ fn loop_breaks(body: &Block) -> bool {
 fn c_function_pointer_value(name: &str, program: &Program) -> Option<Type> {
     let signature = program.functions.get(name)?;
     let extern_abi = signature.extern_abi.clone()?;
-    Some(Type::Fn(signature.params.clone(), Box::new(signature.return_ty.clone()), Some(extern_abi), signature.requires_unsafe))
+    Some(Type::Fn(
+        signature.params.clone(),
+        Box::new(signature.return_ty.clone()),
+        Some(extern_abi),
+        signature.requires_unsafe,
+    ))
 }
 
 fn seed_closure_params(value: &Expr, expected: Option<&Type>, context: &mut FunctionContext<'_>) {
@@ -3806,17 +3874,9 @@ fn seed_closure_params(value: &Expr, expected: Option<&Type>, context: &mut Func
     }
 }
 
-fn infer_expr(
-    expr: &Expr,
-    program: &Program,
-    context: &mut FunctionContext<'_>,
-    reporter: &mut Reporter,
-) -> Type {
+fn infer_expr(expr: &Expr, program: &Program, context: &mut FunctionContext<'_>, reporter: &mut Reporter) -> Type {
     let ty = infer_expr_uncached(expr, program, context, reporter);
-    program
-        .types
-        .borrow_mut()
-        .insert(expr as *const Expr, ty.clone());
+    program.types.borrow_mut().insert(expr as *const Expr, ty.clone());
     ty
 }
 
@@ -3828,7 +3888,9 @@ fn infer_expr_uncached(
 ) -> Type {
     match expr {
         Expr::Tuple(items, _) if items.is_empty() => Type::Unit,
-        Expr::Tuple(items, _) => Type::Tuple(items.iter().map(|item| infer_expr(item, program, context, reporter)).collect()),
+        Expr::Tuple(items, _) => {
+            Type::Tuple(items.iter().map(|item| infer_expr(item, program, context, reporter)).collect())
+        }
         Expr::Literal(Literal::Int(_), _) => Type::Int(IntWidth::I64),
         Expr::Literal(Literal::Float(_), _) => Type::Float(FloatWidth::F64),
         Expr::Literal(Literal::Bool(_), _) => Type::Bool,
@@ -3841,11 +3903,7 @@ fn infer_expr_uncached(
             .or_else(|| find_zero_field_variant_enum(name, program))
             .or_else(|| c_function_pointer_value(name, program))
             .unwrap_or_else(|| {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0319",
-                    *span,
-                    format!("unresolved identifier `{name}`"),
-                ));
+                reporter.push(Diagnostic::error("PACO-E0319", *span, format!("unresolved identifier `{name}`")));
                 Type::Error
             }),
         Expr::Block(block) => {
@@ -3864,41 +3922,22 @@ fn infer_expr_uncached(
             context.in_unsafe = was_unsafe;
             ty
         }
-        Expr::If {
-            condition,
-            then_branch,
-            else_branch,
-            span,
-        } => infer_if(
-            condition,
-            then_branch,
-            else_branch.as_deref(),
-            *span,
-            program,
-            context,
-            reporter,
-        ),
+        Expr::If { condition, then_branch, else_branch, span } => {
+            infer_if(condition, then_branch, else_branch.as_deref(), *span, program, context, reporter)
+        }
         Expr::Loop { body, .. } => {
             context.loop_depth += 1;
             infer_block(body, program, context, reporter);
             context.loop_depth -= 1;
             if loop_breaks(body) { Type::Unit } else { Type::Never }
         }
-        Expr::While {
-            condition,
-            body,
-            span,
-            ..
-        } => {
+        Expr::While { condition, body, span, .. } => {
             let condition_ty = infer_expr(condition, program, context, reporter);
             if !compatible(&condition_ty, &Type::Bool) {
                 reporter.push(Diagnostic::error(
                     "PACO-E0303",
                     *span,
-                    format!(
-                        "while condition must be bool, found {}",
-                        condition_ty.name()
-                    ),
+                    format!("while condition must be bool, found {}", condition_ty.name()),
                 ));
             }
             context.loop_depth += 1;
@@ -3909,36 +3948,19 @@ fn infer_expr_uncached(
         Expr::Call { callee, type_args, args, span } => {
             infer_call(expr, callee, type_args, args, *span, program, context, reporter)
         }
-        Expr::MethodCall {
-            receiver,
-            method,
-            args,
-            span,
-        } => infer_method_call(expr, receiver, method, args, *span, program, context, reporter),
-        Expr::AssociatedCall {
-            ty,
-            function,
-            args,
-            span,
-        } => infer_associated_call(expr, ty, function, args, *span, program, context, reporter),
-        Expr::StructLiteral { ty, fields, span } => {
-            infer_struct_literal(ty, fields, *span, program, context, reporter)
+        Expr::MethodCall { receiver, method, args, span } => {
+            infer_method_call(expr, receiver, method, args, *span, program, context, reporter)
         }
-        Expr::Field { base, field, span } => {
-            infer_field(base, field, *span, program, context, reporter)
+        Expr::AssociatedCall { ty, function, args, span } => {
+            infer_associated_call(expr, ty, function, args, *span, program, context, reporter)
         }
-        Expr::Binary {
-            op,
-            left,
-            right,
-            span,
-        } => infer_binary(expr, *op, left, right, *span, program, context, reporter),
+        Expr::StructLiteral { ty, fields, span } => infer_struct_literal(ty, fields, *span, program, context, reporter),
+        Expr::Field { base, field, span } => infer_field(base, field, *span, program, context, reporter),
+        Expr::Binary { op, left, right, span } => {
+            infer_binary(expr, *op, left, right, *span, program, context, reporter)
+        }
         Expr::Unary { op, expr: operand, span } => infer_unary(expr, *op, operand, *span, program, context, reporter),
-        Expr::Assign {
-            target,
-            value,
-            span,
-        } => infer_assign(target, value, *span, program, context, reporter),
+        Expr::Assign { target, value, span } => infer_assign(target, value, *span, program, context, reporter),
         Expr::Return(value, span) => {
             let actual = value.as_ref().map_or(Type::Unit, |value| {
                 let expected_return = context.expected_return.clone();
@@ -3955,11 +3977,7 @@ fn infer_expr_uncached(
         }
         Expr::Break(value, span) => {
             if context.loop_depth == 0 {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0308",
-                    *span,
-                    "break cannot be used outside of a loop",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0308", *span, "break cannot be used outside of a loop"));
             }
             if let Some(value) = value {
                 infer_expr(value, program, context, reporter);
@@ -3968,19 +3986,11 @@ fn infer_expr_uncached(
         }
         Expr::Continue(span) => {
             if context.loop_depth == 0 {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0308",
-                    *span,
-                    "continue cannot be used outside of a loop",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0308", *span, "continue cannot be used outside of a loop"));
             }
             Type::Never
         }
-        Expr::Match {
-            scrutinee,
-            arms,
-            span,
-        } => {
+        Expr::Match { scrutinee, arms, span } => {
             // A hint set on the whole `match` (its `let` target, the
             // function's return type, ...) applies to every arm's body,
             // not just the first one `infer_match`'s left-to-right join
@@ -4004,14 +4014,20 @@ fn infer_expr_uncached(
             // safely (spec: "converting a borrow to a raw pointer is
             // safe") -- except a shared borrow can't become a mutable
             // pointer, since it never had exclusive access to promise.
-            if let (Type::Borrow { mutable: source_mutable, ty: source_pointee }, Type::RawPointer { mutable: target_mutable, ty: target_pointee }) =
-                (&source_ty, &target_ty)
+            if let (
+                Type::Borrow { mutable: source_mutable, ty: source_pointee },
+                Type::RawPointer { mutable: target_mutable, ty: target_pointee },
+            ) = (&source_ty, &target_ty)
             {
                 if *target_mutable && !source_mutable {
                     reporter.push(Diagnostic::error(
                         "PACO-E0330",
                         *span,
-                        format!("cannot cast {} to {}: a shared borrow has no exclusive access to promise", source_ty.name(), target_ty.name()),
+                        format!(
+                            "cannot cast {} to {}: a shared borrow has no exclusive access to promise",
+                            source_ty.name(),
+                            target_ty.name()
+                        ),
                     ));
                     return Type::Error;
                 }
@@ -4041,7 +4057,8 @@ fn infer_expr_uncached(
             }
 
             let castable = |ty: &Type| {
-                is_numeric_primitive(ty) || (matches!(ty, Type::Generic(_)) && satisfies(ty, "Numeric", program, Some(context)))
+                is_numeric_primitive(ty)
+                    || (matches!(ty, Type::Generic(_)) && satisfies(ty, "Numeric", program, Some(context)))
             };
             if !castable(&source_ty) || !castable(&target_ty) {
                 reporter.push(Diagnostic::error(
@@ -4064,9 +4081,7 @@ fn infer_expr_uncached(
             let inner = infer_expr(expr, program, context, reporter);
             Type::Struct("JoinHandle".to_string(), vec![inner])
         }
-        Expr::Select { arms, default, span } => {
-            infer_select(arms, default.as_ref(), *span, program, context, reporter)
-        }
+        Expr::Select { arms, default, span } => infer_select(arms, default.as_ref(), *span, program, context, reporter),
         Expr::Comptime { expr, .. } => {
             let was_comptime = context.in_comptime;
             context.in_comptime = true;
@@ -4095,25 +4110,15 @@ fn infer_expr_uncached(
             }
             Type::Unit
         }
-        Expr::Borrow {
-            mutable,
-            expr,
-            span,
-        } => {
+        Expr::Borrow { mutable, expr, span } => {
             if *mutable && !is_mutable_place(expr, program, context) {
                 reporter.push(Diagnostic::error(
                     "PACO-E0307",
                     *span,
-                    format!(
-                        "cannot take a mutable borrow of immutable `{}`",
-                        place_name(expr).unwrap_or("place")
-                    ),
+                    format!("cannot take a mutable borrow of immutable `{}`", place_name(expr).unwrap_or("place")),
                 ));
             }
-            Type::Borrow {
-                mutable: *mutable,
-                ty: Box::new(infer_expr(expr, program, context, reporter)),
-            }
+            Type::Borrow { mutable: *mutable, ty: Box::new(infer_expr(expr, program, context, reporter)) }
         }
     }
 }
@@ -4133,10 +4138,7 @@ fn infer_try(
         reporter.push(Diagnostic::error(
             "PACO-E0322",
             span,
-            format!(
-                "`?` requires a `Result<T, E>` operand, found {}",
-                operand_ty.name()
-            ),
+            format!("`?` requires a `Result<T, E>` operand, found {}", operand_ty.name()),
         ));
         return Type::Error;
     };
@@ -4155,25 +4157,17 @@ fn infer_try(
     }
 
     let conversion_exists = target_type_name(&dst_error).is_some_and(|dst_name| {
-        program
-            .associated
-            .get(&(dst_name, "from".to_string()))
-            .is_some_and(|signature| {
-                let mut substitutions = generic_substitutions(&signature.generics);
-                substitutions.insert("Self".to_string(), dst_error.clone());
-                signature.params.len() == 1
-                    && unify_type(&signature.params[0], &src_error, &mut substitutions)
-            })
+        program.associated.get(&(dst_name, "from".to_string())).is_some_and(|signature| {
+            let mut substitutions = generic_substitutions(&signature.generics);
+            substitutions.insert("Self".to_string(), dst_error.clone());
+            signature.params.len() == 1 && unify_type(&signature.params[0], &src_error, &mut substitutions)
+        })
     });
     if !conversion_exists {
         reporter.push(Diagnostic::error(
             "PACO-E0324",
             span,
-            format!(
-                "no conversion from {} to {} exists",
-                src_error.name(),
-                dst_error.name()
-            ),
+            format!("no conversion from {} to {} exists", src_error.name(), dst_error.name()),
         ));
         return Type::Error;
     }
@@ -4185,11 +4179,7 @@ fn result_type_args(ty: &Type) -> Option<(Type, Type)> {
     let Type::Enum(name, args) = ty else {
         return None;
     };
-    if name == "Result" && args.len() == 2 {
-        Some((args[0].clone(), args[1].clone()))
-    } else {
-        None
-    }
+    if name == "Result" && args.len() == 2 { Some((args[0].clone(), args[1].clone())) } else { None }
 }
 
 fn infer_if(
@@ -4210,9 +4200,7 @@ fn infer_if(
         ));
     }
     let then_ty = infer_block(then_branch, program, context, reporter);
-    let else_ty = else_branch.map_or(Type::Unit, |else_branch| {
-        infer_expr(else_branch, program, context, reporter)
-    });
+    let else_ty = else_branch.map_or(Type::Unit, |else_branch| infer_expr(else_branch, program, context, reporter));
     if let Some(joined) = join_branch_types(&then_ty, &else_ty, &context.generics) {
         if let Some(tail) = &then_branch.tail {
             refine_branch(program, tail, &joined);
@@ -4225,11 +4213,7 @@ fn infer_if(
         reporter.push(Diagnostic::error(
             "PACO-E0304",
             span,
-            format!(
-                "if branches have incompatible types: {} and {}",
-                then_ty.name(),
-                else_ty.name()
-            ),
+            format!("if branches have incompatible types: {} and {}", then_ty.name(), else_ty.name()),
         ));
         Type::Error
     })
@@ -4268,11 +4252,7 @@ fn infer_match(
                 reporter.push(Diagnostic::error(
                     "PACO-E0304",
                     arm.span,
-                    format!(
-                        "match arms have incompatible types: {} and {}",
-                        previous.name(),
-                        arm_ty.name()
-                    ),
+                    format!("match arms have incompatible types: {} and {}", previous.name(), arm_ty.name()),
                 ));
                 Type::Error
             }),
@@ -4285,11 +4265,7 @@ fn infer_match(
         }
     }
     result_ty.unwrap_or_else(|| {
-        reporter.push(Diagnostic::error(
-            "PACO-E0401",
-            span,
-            "non-exhaustive match: no arms were provided",
-        ));
+        reporter.push(Diagnostic::error("PACO-E0401", span, "non-exhaustive match: no arms were provided"));
         Type::Error
     })
 }
@@ -4353,25 +4329,16 @@ fn bind_pattern_types(
                 reporter.push(mismatch_diagnostic(*span, "pattern ", expected, &actual));
             }
         }
-        Pat::Range {
-            start, end, span, ..
-        } => {
+        Pat::Range { start, end, span, .. } => {
             if !matches!(expected, Type::Int(_)) {
                 reporter.push(Diagnostic::error(
                     "PACO-E0302",
                     *span,
-                    format!(
-                        "range pattern requires an integer type, found {}",
-                        expected.name()
-                    ),
+                    format!("range pattern requires an integer type, found {}", expected.name()),
                 ));
             }
             if !is_int_literal_pattern(start) || !is_int_literal_pattern(end) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0306",
-                    *span,
-                    "range pattern bounds must be integer literals",
-                ));
+                reporter.push(Diagnostic::error("PACO-E0306", *span, "range pattern bounds must be integer literals"));
                 return;
             }
             bind_pattern_types(start, expected, program, context, reporter);
@@ -4382,10 +4349,7 @@ fn bind_pattern_types(
                 reporter.push(Diagnostic::error(
                     "PACO-E0302",
                     *span,
-                    format!(
-                        "enum pattern requires enum value, found {}",
-                        expected.name()
-                    ),
+                    format!("enum pattern requires enum value, found {}", expected.name()),
                 ));
                 return;
             };
@@ -4398,11 +4362,11 @@ fn bind_pattern_types(
                 return;
             }
             let variant_name = path.last().unwrap();
-            let Some(variant) = program.enums.get(enum_name).and_then(|info| {
-                info.variants
-                    .iter()
-                    .find(|variant| &variant.name == variant_name)
-            }) else {
+            let Some(variant) = program
+                .enums
+                .get(enum_name)
+                .and_then(|info| info.variants.iter().find(|variant| &variant.name == variant_name))
+            else {
                 reporter.push(Diagnostic::error(
                     "PACO-E0314",
                     *span,
@@ -4461,10 +4425,8 @@ fn bind_pattern_types(
                 bind_pattern_types(pattern, field_ty, program, context, reporter);
             }
             if !rest {
-                let mut missing: Vec<&String> = expected_fields
-                    .keys()
-                    .filter(|name| !fields.iter().any(|(field, _)| field == *name))
-                    .collect();
+                let mut missing: Vec<&String> =
+                    expected_fields.keys().filter(|name| !fields.iter().any(|(field, _)| field == *name)).collect();
                 missing.sort();
                 if let Some(first) = missing.first() {
                     reporter.push(Diagnostic::error(
@@ -4499,11 +4461,7 @@ fn bind_tuple_pattern(
         reporter.push(Diagnostic::error(
             "PACO-E0305",
             span,
-            format!(
-                "tuple pattern expects {} elements, found {}",
-                expected_items.len(),
-                elements.len()
-            ),
+            format!("tuple pattern expects {} elements, found {}", expected_items.len(), elements.len()),
         ));
         return;
     }
@@ -4548,11 +4506,9 @@ fn bind_or_pattern_types(
     };
     let same_bindings = alternatives.iter().skip(1).all(|alternative| {
         alternative.len() == first.len()
-            && first.iter().all(|(id, binding)| {
-                alternative
-                    .get(id)
-                    .is_some_and(|other| compatible(&binding.ty, &other.ty))
-            })
+            && first
+                .iter()
+                .all(|(id, binding)| alternative.get(id).is_some_and(|other| compatible(&binding.ty, &other.ty)))
     });
     if !same_bindings {
         reporter.push(Diagnostic::error(
@@ -4562,11 +4518,7 @@ fn bind_or_pattern_types(
         ));
         return;
     }
-    context.scopes.last_mut().unwrap().extend(
-        first
-            .iter()
-            .map(|(id, binding)| (*id, binding.clone())),
-    );
+    context.scopes.last_mut().unwrap().extend(first.iter().map(|(id, binding)| (*id, binding.clone())));
 }
 
 fn check_match_coverage(
@@ -4593,18 +4545,10 @@ fn check_match_coverage(
             || "unreachable match arm".to_string(),
             |witness| format!("unreachable match arm: `{witness}` is already covered"),
         );
-        reporter.push(Diagnostic::error(
-            "PACO-E0402",
-            pattern_span(&arms[unreachable.index].pattern),
-            message,
-        ));
+        reporter.push(Diagnostic::error("PACO-E0402", pattern_span(&arms[unreachable.index].pattern), message));
     }
     if let Some(witness) = report.missing_witness {
-        reporter.push(Diagnostic::error(
-            "PACO-E0401",
-            span,
-            format!("non-exhaustive match: missing `{witness}`"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0401", span, format!("non-exhaustive match: missing `{witness}`")));
     }
 }
 
@@ -4627,16 +4571,11 @@ fn qualify_bare_variant_pattern(pattern: Pat, enum_name: &str) -> Pat {
             }
             Pat::Enum { path, fields, span }
         }
-        Pat::Binding { name, pattern, span } => Pat::Binding {
-            name,
-            pattern: Box::new(qualify_bare_variant_pattern(*pattern, enum_name)),
-            span,
-        },
+        Pat::Binding { name, pattern, span } => {
+            Pat::Binding { name, pattern: Box::new(qualify_bare_variant_pattern(*pattern, enum_name)), span }
+        }
         Pat::Or(patterns, span) => Pat::Or(
-            patterns
-                .into_iter()
-                .map(|pattern| qualify_bare_variant_pattern(pattern, enum_name))
-                .collect(),
+            patterns.into_iter().map(|pattern| qualify_bare_variant_pattern(pattern, enum_name)).collect(),
             span,
         ),
         other => other,
@@ -4647,15 +4586,9 @@ fn constructors_for_type(scrutinee_ty: &Type, program: &Program) -> Option<Const
     match scrutinee_ty {
         Type::Bool => Some(ConstructorSet::closed(["true", "false"])),
         Type::Enum(name, _) => program.enums.get(name).map(|info| {
-            ConstructorSet::closed(
-                info.variants
-                    .iter()
-                    .map(|variant| format!("{name}::{}", variant.name)),
-            )
+            ConstructorSet::closed(info.variants.iter().map(|variant| format!("{name}::{}", variant.name)))
         }),
-        Type::Int(_) | Type::Float(_) | Type::String | Type::Char => {
-            Some(ConstructorSet::open("_"))
-        }
+        Type::Int(_) | Type::Float(_) | Type::String | Type::Char => Some(ConstructorSet::open("_")),
         Type::Unknown | Type::Error => None,
         _ => None,
     }
@@ -4665,18 +4598,10 @@ fn is_int_literal_pattern(pattern: &Pat) -> bool {
     matches!(pattern, Pat::Literal(Literal::Int(_), _))
 }
 
-fn variant_field_types(
-    variant: &VariantInfo,
-    enum_ty: &Type,
-    program: &Program,
-    reporter: &mut Reporter,
-) -> Vec<Type> {
+fn variant_field_types(variant: &VariantInfo, enum_ty: &Type, program: &Program, reporter: &mut Reporter) -> Vec<Type> {
     match &variant.fields {
         VariantFields::Unit => Vec::new(),
-        VariantFields::Tuple(types) => types
-            .iter()
-            .map(|ty| instantiate_ty(ty, enum_ty, program, reporter))
-            .collect(),
+        VariantFields::Tuple(types) => types.iter().map(|ty| instantiate_ty(ty, enum_ty, program, reporter)).collect(),
         VariantFields::Struct(_) => {
             reporter.push(Diagnostic::error(
                 "PACO-E0306",
@@ -4690,11 +4615,7 @@ fn variant_field_types(
 
 fn require_unsafe(reporter: &mut Reporter, span: Span, in_unsafe: bool, what: &str) {
     if !in_unsafe {
-        reporter.push(Diagnostic::error(
-            "PACO-E0325",
-            span,
-            format!("{what} requires an `unsafe` block"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0325", span, format!("{what} requires an `unsafe` block")));
     }
 }
 
@@ -4786,13 +4707,15 @@ fn infer_select(
                 };
                 let value_ty = infer_expr(value, program, context, reporter);
                 let item_ty = match &value_ty {
-                    Type::Enum(name, args) if name == "Result" && !args.is_empty() => {
-                        args[0].clone()
-                    }
+                    Type::Enum(name, args) if name == "Result" && !args.is_empty() => args[0].clone(),
                     other => other.clone(),
                 };
                 if let Some(id) = program.locals.expr(target) {
-                    context.scopes.last_mut().unwrap().insert(id, Binding { ty: item_ty, mutable: false, closure: None });
+                    context
+                        .scopes
+                        .last_mut()
+                        .unwrap()
+                        .insert(id, Binding { ty: item_ty, mutable: false, closure: None });
                 }
             }
             other => {
@@ -4806,11 +4729,7 @@ fn infer_select(
         branch_types.push(infer_block(default, program, context, reporter));
     }
     if branch_types.is_empty() {
-        reporter.push(Diagnostic::error(
-            "PACO-E0327",
-            span,
-            "select must have at least one arm",
-        ));
+        reporter.push(Diagnostic::error("PACO-E0327", span, "select must have at least one arm"));
         return Type::Error;
     }
     branch_types
@@ -5106,12 +5025,7 @@ fn infer_function_signature_call(
         return infer_test_assert_call(name, args, span, program, context, reporter);
     }
     if signature.requires_unsafe {
-        require_unsafe(
-            reporter,
-            span,
-            context.in_unsafe,
-            &format!("calling `{name}`"),
-        );
+        require_unsafe(reporter, span, context.in_unsafe, &format!("calling `{name}`"));
     }
     if signature.requires_comptime {
         require_comptime(reporter, span, context.in_comptime, &format!("`{name}`"));
@@ -5157,11 +5071,7 @@ fn infer_function_signature_call(
     }
     let item_ty = substitute_generics(&signature.return_ty, &substitutions);
     let item_ty = named::open_existentials(item_ty, name, span, program, context);
-    if program.iter_functions.contains(name) {
-        Type::Struct("Generator".to_string(), vec![item_ty])
-    } else {
-        item_ty
-    }
+    if program.iter_functions.contains(name) { Type::Struct("Generator".to_string(), vec![item_ty]) } else { item_ty }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5208,18 +5118,10 @@ fn infer_method_call(
                 reporter,
             );
         }
-        reporter.push(Diagnostic::error(
-            "PACO-E0314",
-            span,
-            format!("method `{method}` not found"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0314", span, format!("method `{method}` not found")));
         return Type::Error;
     };
-    let Some(signature) = program
-        .methods
-        .get(&(type_name.clone(), method.to_string()))
-        .cloned()
-    else {
+    let Some(signature) = program.methods.get(&(type_name.clone(), method.to_string())).cloned() else {
         if let Some(ty) = named::infer_intrinsic(call, &receiver_ty, method, args, span, program, context, reporter) {
             return ty;
         }
@@ -5230,7 +5132,16 @@ fn infer_method_call(
         if let Type::Int(_) = receiver_ty
             && let Some((family, _)) = int_overflow_method(method)
         {
-            check_args(args, std::slice::from_ref(&receiver_ty), span, program, context, reporter, &mut HashMap::new(), None);
+            check_args(
+                args,
+                std::slice::from_ref(&receiver_ty),
+                span,
+                program,
+                context,
+                reporter,
+                &mut HashMap::new(),
+                None,
+            );
             return match family {
                 "checked" => Type::Enum("Option".to_string(), vec![receiver_ty]),
                 "overflowing" => Type::Tuple(vec![receiver_ty, Type::Bool]),
@@ -5251,40 +5162,24 @@ fn infer_method_call(
             check_args(args, &expected, span, program, context, reporter, &mut HashMap::new(), None);
             return receiver_ty;
         }
-        reporter.push(Diagnostic::error(
-            "PACO-E0314",
-            span,
-            format!("method `{method}` not found for `{type_name}`"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0314", span, format!("method `{method}` not found for `{type_name}`")));
         return Type::Error;
     };
-    if signature
-        .receiver
-        .as_ref()
-        .is_some_and(|receiver| receiver.mutable)
+    if signature.receiver.as_ref().is_some_and(|receiver| receiver.mutable)
         && !receiver_borrow.unwrap_or_else(|| is_mutable_place(receiver, program, context))
     {
-        reporter.push(Diagnostic::error(
-            "PACO-E0307",
-            span,
-            "mutable method receiver requires a mutable binding",
-        ));
+        reporter.push(Diagnostic::error("PACO-E0307", span, "mutable method receiver requires a mutable binding"));
     }
     let mut substitutions = generic_substitutions(&signature.generics);
     substitutions.insert("Self".to_string(), receiver_ty.clone());
     if let Some(expected_receiver) = signature.body_params.first() {
-        unify_type(expected_receiver, &named::subsume_dyn(expected_receiver, receiver_ty.clone(), program), &mut substitutions);
+        unify_type(
+            expected_receiver,
+            &named::subsume_dyn(expected_receiver, receiver_ty.clone(), program),
+            &mut substitutions,
+        );
     }
-    check_args(
-        args,
-        &signature.params,
-        span,
-        program,
-        context,
-        reporter,
-        &mut substitutions,
-        None,
-    );
+    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let callee = format!("{type_name}::{method}");
     named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
     named::check_const_params(&callee, &substitutions, span, program, reporter);
@@ -5327,7 +5222,11 @@ fn infer_pointer_method(
                 infer_expr(arg, program, context, reporter);
             }
             if !args.is_empty() {
-                reporter.push(Diagnostic::error("PACO-E0305", span, format!("expected 0 arguments, found {}", args.len())));
+                reporter.push(Diagnostic::error(
+                    "PACO-E0305",
+                    span,
+                    format!("expected 0 arguments, found {}", args.len()),
+                ));
             }
             Type::Bool
         }
@@ -5337,16 +5236,33 @@ fn infer_pointer_method(
                 infer_expr(arg, program, context, reporter);
             }
             if !args.is_empty() {
-                reporter.push(Diagnostic::error("PACO-E0305", span, format!("expected 0 arguments, found {}", args.len())));
+                reporter.push(Diagnostic::error(
+                    "PACO-E0305",
+                    span,
+                    format!("expected 0 arguments, found {}", args.len()),
+                ));
             }
             pointee.clone()
         }
         "write" => {
             require_unsafe(reporter, span, context.in_unsafe, "writing through a raw pointer");
             if !mutable {
-                reporter.push(Diagnostic::error("PACO-E0330", span, format!("cannot write through {}: it is not `*mut`", receiver_ty.name())));
+                reporter.push(Diagnostic::error(
+                    "PACO-E0330",
+                    span,
+                    format!("cannot write through {}: it is not `*mut`", receiver_ty.name()),
+                ));
             }
-            check_args(args, std::slice::from_ref(pointee), span, program, context, reporter, &mut HashMap::new(), None);
+            check_args(
+                args,
+                std::slice::from_ref(pointee),
+                span,
+                program,
+                context,
+                reporter,
+                &mut HashMap::new(),
+                None,
+            );
             Type::Unit
         }
         _ => {
@@ -5403,11 +5319,7 @@ fn infer_bound_method_call(
     if signature.receiver.as_ref().is_some_and(|receiver| receiver.mutable)
         && !receiver_borrow.unwrap_or_else(|| is_mutable_place(receiver, program, context))
     {
-        reporter.push(Diagnostic::error(
-            "PACO-E0307",
-            span,
-            "mutable method receiver requires a mutable binding",
-        ));
+        reporter.push(Diagnostic::error("PACO-E0307", span, "mutable method receiver requires a mutable binding"));
     }
     let mut substitutions = generic_substitutions(&signature.generics);
     substitutions.insert("Self".to_string(), Type::Generic(name.to_string()));
@@ -5435,11 +5347,7 @@ fn infer_associated_call(
             return infer_function_signature_call(call, &qualified_name, &[], args, span, program, context, reporter);
         }
         if program.is_private_import(&qualified_name) {
-            reporter.push(Diagnostic::error(
-                "PACO-E0333",
-                span,
-                format!("`{function}` is private in `{}`", path[0]),
-            ));
+            reporter.push(Diagnostic::error("PACO-E0333", span, format!("`{function}` is private in `{}`", path[0])));
             return Type::Error;
         }
     }
@@ -5450,22 +5358,15 @@ fn infer_associated_call(
     };
 
     if let Some(enum_info) = program.enums.get(&type_name)
-        && let Some(variant) = enum_info
-            .variants
-            .iter()
-            .find(|variant| variant.name == function)
+        && let Some(variant) = enum_info.variants.iter().find(|variant| variant.name == function)
     {
         let target_ty = if matches!(ty, Ty::Path(..)) { fresh_enum_params(target_ty) } else { target_ty };
         let mut substitutions = HashMap::new();
         check_variant_args(variant, args, &target_ty, program, context, reporter, &mut substitutions);
-            return substitute_generics(&target_ty, &substitutions);
+        return substitute_generics(&target_ty, &substitutions);
     }
 
-    let Some(signature) = program
-        .associated
-        .get(&(type_name.clone(), function.to_string()))
-        .cloned()
-    else {
+    let Some(signature) = program.associated.get(&(type_name.clone(), function.to_string())).cloned() else {
         reporter.push(Diagnostic::error(
             "PACO-E0314",
             span,
@@ -5485,16 +5386,7 @@ fn infer_associated_call(
             }
         }
     }
-    check_args(
-        args,
-        &signature.params,
-        span,
-        program,
-        context,
-        reporter,
-        &mut substitutions,
-        None,
-    );
+    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let callee = format!("{type_name}::{function}");
     named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
     named::check_const_params(&callee, &substitutions, span, program, reporter);
@@ -5531,11 +5423,7 @@ fn infer_struct_literal(
     }
     let struct_ty = program.ty_from_ast_omitted(ty, &context.generics, true, reporter);
     let Type::Struct(name, _) = &struct_ty else {
-        reporter.push(Diagnostic::error(
-            "PACO-E0311",
-            span,
-            "struct literal target must be a struct type",
-        ));
+        reporter.push(Diagnostic::error("PACO-E0311", span, "struct literal target must be a struct type"));
         return Type::Error;
     };
     let Some(expected_fields) = instantiated_struct_fields(&struct_ty, program, reporter) else {
@@ -5545,18 +5433,10 @@ fn infer_struct_literal(
     let mut provided = HashSet::new();
     for (field_name, value) in fields {
         if !provided.insert(field_name.clone()) {
-            reporter.push(Diagnostic::error(
-                "PACO-E0311",
-                span,
-                format!("duplicate field `{field_name}`"),
-            ));
+            reporter.push(Diagnostic::error("PACO-E0311", span, format!("duplicate field `{field_name}`")));
         }
         let Some(expected_ty) = expected_fields.get(field_name) else {
-            reporter.push(Diagnostic::error(
-                "PACO-E0311",
-                span,
-                format!("unknown field `{field_name}` for `{name}`"),
-            ));
+            reporter.push(Diagnostic::error("PACO-E0311", span, format!("unknown field `{field_name}` for `{name}`")));
             infer_expr(value, program, context, reporter);
             continue;
         };
@@ -5566,7 +5446,15 @@ fn infer_struct_literal(
         if !unify_type(expected_ty, &actual_ty, &mut substitutions) {
             let unproved = take_unproved();
             let expected_now = substitute_generics(expected_ty, &substitutions);
-            reporter.push(unify_mismatch_diagnostic(span, "", &expected_now, &actual_ty, &substitutions, unproved, None));
+            reporter.push(unify_mismatch_diagnostic(
+                span,
+                "",
+                &expected_now,
+                &actual_ty,
+                &substitutions,
+                unproved,
+                None,
+            ));
         }
         // `actual_ty` alone can leave a callee's own generic unresolved
         // (e.g. `items: Vec::new()` against an expected `Vec<Pair<K, V>>`
@@ -5581,11 +5469,7 @@ fn infer_struct_literal(
     }
     for field_name in expected_fields.keys() {
         if !provided.contains(field_name) {
-            reporter.push(Diagnostic::error(
-                "PACO-E0311",
-                span,
-                format!("missing field `{field_name}` for `{name}`"),
-            ));
+            reporter.push(Diagnostic::error("PACO-E0311", span, format!("missing field `{field_name}` for `{name}`")));
         }
     }
     substitute_generics(&struct_ty, &substitutions)
@@ -5604,22 +5488,14 @@ fn infer_field(
         ty => ty,
     };
     let Some(fields) = instantiated_struct_fields(&base_ty, program, reporter) else {
-        reporter.push(Diagnostic::error(
-            "PACO-E0311",
-            span,
-            format!("unknown field `{field}`"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0311", span, format!("unknown field `{field}`")));
         return Type::Error;
     };
     if let Some(ty) = fields.get(field) {
         return named::field_type(base, ty.clone(), field, span, program, context);
     }
     fields.get(field).cloned().unwrap_or_else(|| {
-        reporter.push(Diagnostic::error(
-            "PACO-E0311",
-            span,
-            format!("unknown field `{field}`"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0311", span, format!("unknown field `{field}`")));
         Type::Error
     })
 }
@@ -5646,10 +5522,8 @@ fn infer_index(
         Type::Borrow { ty, .. } => ty.as_ref().clone(),
         other => other.clone(),
     };
-    let index_tys: Vec<Type> = index
-        .iter()
-        .map(|index_expr| infer_expr(index_expr, program, context, reporter))
-        .collect();
+    let index_tys: Vec<Type> =
+        index.iter().map(|index_expr| infer_expr(index_expr, program, context, reporter)).collect();
 
     if let Type::Slice(elem) = &receiver_ty {
         if index_tys.len() != 1 {
@@ -5683,9 +5557,7 @@ fn infer_index(
         reporter.push(Diagnostic::error(
             "PACO-E0332",
             span,
-            format!(
-                "`{type_name}` has no `index` method; indexing requires `fn index(&self, i: Idx) -> &Output`"
-            ),
+            format!("`{type_name}` has no `index` method; indexing requires `fn index(&self, i: Idx) -> &Output`"),
         ));
         return Type::Error;
     };
@@ -5701,10 +5573,8 @@ fn infer_index(
     if let Some(expected_receiver) = signature.body_params.first() {
         unify_type(expected_receiver, &receiver_ty, &mut substitutions);
     }
-    let matched = signature
-        .params
-        .first()
-        .is_some_and(|expected_idx| unify_type(expected_idx, &idx_ty, &mut substitutions));
+    let matched =
+        signature.params.first().is_some_and(|expected_idx| unify_type(expected_idx, &idx_ty, &mut substitutions));
     if !matched {
         let expected = signature.params.first().map(Type::name).unwrap_or_default();
         reporter.push(Diagnostic::error(
@@ -5740,10 +5610,8 @@ fn infer_index_mut(
         Type::Borrow { ty, .. } => ty.as_ref().clone(),
         other => other.clone(),
     };
-    let index_tys: Vec<Type> = index
-        .iter()
-        .map(|index_expr| infer_expr(index_expr, program, context, reporter))
-        .collect();
+    let index_tys: Vec<Type> =
+        index.iter().map(|index_expr| infer_expr(index_expr, program, context, reporter)).collect();
 
     if let Type::Slice(elem) = &receiver_ty {
         if index_tys.len() != 1 {
@@ -5795,10 +5663,8 @@ fn infer_index_mut(
     if let Some(expected_receiver) = signature.body_params.first() {
         unify_type(expected_receiver, &receiver_ty, &mut substitutions);
     }
-    let matched = signature
-        .params
-        .first()
-        .is_some_and(|expected_idx| unify_type(expected_idx, &idx_ty, &mut substitutions));
+    let matched =
+        signature.params.first().is_some_and(|expected_idx| unify_type(expected_idx, &idx_ty, &mut substitutions));
     if !matched {
         let expected = signature.params.first().map(Type::name).unwrap_or_default();
         reporter.push(Diagnostic::error(
@@ -5866,7 +5732,11 @@ fn infer_operator_method(
     let mut substitutions = generic_substitutions(&signature.generics);
     substitutions.insert("Self".to_string(), receiver_ty.clone());
     if let Some(expected_receiver) = signature.body_params.first() {
-        unify_type(expected_receiver, &named::subsume_dyn(expected_receiver, receiver_ty.clone(), program), &mut substitutions);
+        unify_type(
+            expected_receiver,
+            &named::subsume_dyn(expected_receiver, receiver_ty.clone(), program),
+            &mut substitutions,
+        );
     }
 
     if let Some(arg_ty) = arg_ty {
@@ -5879,7 +5749,15 @@ fn infer_operator_method(
         });
         if let (false, Some(unproved), Some(expected)) = (matched, take_unproved(), signature.params.first()) {
             let expected_now = substitute_generics(expected, &substitutions);
-            reporter.push(unify_mismatch_diagnostic(span, "", &expected_now, arg_ty, &substitutions, Some(unproved), None));
+            reporter.push(unify_mismatch_diagnostic(
+                span,
+                "",
+                &expected_now,
+                arg_ty,
+                &substitutions,
+                Some(unproved),
+                None,
+            ));
             return Some(Type::Error);
         }
         if !matched {
@@ -6027,8 +5905,7 @@ fn infer_binary(
     // — `compatible` treats `Error`/`Unknown` as a wildcard, but the arms
     // below need an exact `Type::Int(_)` match (to require equal widths),
     // which doesn't tolerate `Error` the way the old single-width check did.
-    if matches!(&left_ty, Type::Error | Type::Unknown) || matches!(&right_ty, Type::Error | Type::Unknown)
-    {
+    if matches!(&left_ty, Type::Error | Type::Unknown) || matches!(&right_ty, Type::Error | Type::Unknown) {
         return Type::Error;
     }
     match op {
@@ -6045,7 +5922,9 @@ fn infer_binary(
                     && satisfies(&left_ty, operator_trait_name(op), program, Some(context)))
             {
                 left_ty
-            } else if matches!(&left_ty, Type::Int(_) | Type::Float(_)) && matches!(&right_ty, Type::Int(_) | Type::Float(_)) {
+            } else if matches!(&left_ty, Type::Int(_) | Type::Float(_))
+                && matches!(&right_ty, Type::Int(_) | Type::Float(_))
+            {
                 reporter.push(Diagnostic::error(
                     "PACO-E0301",
                     span,
@@ -6058,8 +5937,16 @@ fn infer_binary(
                 Type::Error
             } else if let Some(result) = {
                 let before = reporter.diagnostics().len();
-                let result =
-                    infer_operator_method(call, operator_method_name(op), &left_ty, Some(&right_ty), span, program, context, reporter);
+                let result = infer_operator_method(
+                    call,
+                    operator_method_name(op),
+                    &left_ty,
+                    Some(&right_ty),
+                    span,
+                    program,
+                    context,
+                    reporter,
+                );
                 if let Some(diagnostic) =
                     reporter.diagnostics_mut()[before..].iter_mut().find(|diagnostic| diagnostic.code() == "PACO-E0342")
                 {
@@ -6131,11 +6018,7 @@ fn infer_binary(
                 reporter.push(Diagnostic::error(
                     "PACO-E0301",
                     span,
-                    format!(
-                        "type mismatch: cannot compare {} and {}",
-                        left_ty.name(),
-                        right_ty.name()
-                    ),
+                    format!("type mismatch: cannot compare {} and {}", left_ty.name(), right_ty.name()),
                 ));
                 Type::Error
             }
@@ -6147,7 +6030,8 @@ fn infer_binary(
             {
                 reporter.push(fp8_arithmetic_diagnostic(span, *width));
                 Type::Error
-            } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool) && compatible(&left_ty, &right_ty))
+            } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool)
+                && compatible(&left_ty, &right_ty))
                 || (matches!(&left_ty, Type::Generic(_))
                     && left_ty == right_ty
                     && satisfies(&left_ty, "Ord", program, Some(context)))
@@ -6186,11 +6070,7 @@ fn infer_binary(
                 reporter.push(Diagnostic::error(
                     "PACO-E0301",
                     span,
-                    format!(
-                        "type mismatch: expected bool and bool, found {} and {}",
-                        left_ty.name(),
-                        right_ty.name()
-                    ),
+                    format!("type mismatch: expected bool and bool, found {} and {}", left_ty.name(), right_ty.name()),
                 ));
                 Type::Error
             }
@@ -6216,8 +6096,9 @@ pub const SLICE_TYPE_NAME: &str = "[]";
 /// family (`wrapping`, `saturating`, `checked`, `overflowing`) and operation.
 pub fn int_overflow_method(method: &str) -> Option<(&str, &str)> {
     let (family, operation) = method.split_once('_')?;
-    (matches!(family, "wrapping" | "saturating" | "checked" | "overflowing") && matches!(operation, "add" | "sub" | "mul"))
-        .then_some((family, operation))
+    (matches!(family, "wrapping" | "saturating" | "checked" | "overflowing")
+        && matches!(operation, "add" | "sub" | "mul"))
+    .then_some((family, operation))
 }
 
 /// Operand count after the receiver of each float math method.
@@ -6318,11 +6199,7 @@ fn check_args(
         reporter.push(Diagnostic::error(
             "PACO-E0305",
             span,
-            format!(
-                "expected {} arguments, found {}",
-                expected.len(),
-                args.len()
-            ),
+            format!("expected {} arguments, found {}", expected.len(), args.len()),
         ));
     }
     let (closures, others): (Vec<_>, Vec<_>) =
@@ -6358,7 +6235,8 @@ fn check_args(
             if unproved.is_none() && has_unbound_dim(&expected_now, substitutions) {
                 deferred.push((arg, expected, actual));
             } else {
-                let diagnostic = unify_mismatch_diagnostic(span, "", &expected_now, &actual, substitutions, unproved, callee);
+                let diagnostic =
+                    unify_mismatch_diagnostic(span, "", &expected_now, &actual, substitutions, unproved, callee);
                 let diagnostic = if diagnostic.code() == "PACO-E0342" {
                     named::argument_fix(diagnostic, arg, &expected_now, &actual, program, context)
                 } else {
@@ -6391,7 +6269,9 @@ fn recache_resolved_arg(
     substitutions: &HashMap<String, Type>,
 ) {
     let expected_now = substitute_generics(expected, substitutions);
-    if type_has_foreign_generic(actual, &context.generics) && !type_has_foreign_generic(&expected_now, &context.generics) {
+    if type_has_foreign_generic(actual, &context.generics)
+        && !type_has_foreign_generic(&expected_now, &context.generics)
+    {
         recache(program, arg, &expected_now);
     }
 }
@@ -6460,11 +6340,7 @@ fn infer_type_value_arg(
             Type::TypeValue(Box::new(Type::Enum(name.to_string(), Vec::new())))
         }
     } else {
-        reporter.push(Diagnostic::error(
-            "PACO-E0319",
-            span,
-            format!("unresolved identifier `{name}`"),
-        ));
+        reporter.push(Diagnostic::error("PACO-E0319", span, format!("unresolved identifier `{name}`")));
         Type::Error
     };
     program.types.borrow_mut().insert(arg as *const Expr, resolved.clone());
@@ -6500,10 +6376,7 @@ fn check_variant_args(
 ) {
     let expected = match &variant.fields {
         VariantFields::Unit => Vec::new(),
-        VariantFields::Tuple(tys) => tys
-            .iter()
-            .map(|ty| instantiate_ty(ty, enum_ty, program, reporter))
-            .collect(),
+        VariantFields::Tuple(tys) => tys.iter().map(|ty| instantiate_ty(ty, enum_ty, program, reporter)).collect(),
         VariantFields::Struct(_) => {
             reporter.push(Diagnostic::error(
                 "PACO-E0306",
@@ -6513,24 +6386,10 @@ fn check_variant_args(
             Vec::new()
         }
     };
-    check_args(
-        args,
-        &expected,
-        variant.span,
-        program,
-        context,
-        reporter,
-        substitutions,
-        None,
-    );
+    check_args(args, &expected, variant.span, program, context, reporter, substitutions, None);
 }
 
-fn mismatch_diagnostic(
-    span: Span,
-    prefix: &str,
-    expected: &Type,
-    actual: &Type,
-) -> Diagnostic {
+fn mismatch_diagnostic(span: Span, prefix: &str, expected: &Type, actual: &Type) -> Diagnostic {
     unify_mismatch_diagnostic(span, prefix, expected, actual, &HashMap::new(), None, None)
 }
 
@@ -6548,10 +6407,15 @@ fn unify_mismatch_diagnostic(
 ) -> Diagnostic {
     let both = format!("expected `{}`, found `{}`", expected.name(), actual.name());
     let cannot_prove = |detail: String, note: String| {
-        Diagnostic::error("PACO-E0342", span, format!("{prefix}cannot prove these dimensions are equal: {detail} ({both})"))
-            .with_note(note)
+        Diagnostic::error(
+            "PACO-E0342",
+            span,
+            format!("{prefix}cannot prove these dimensions are equal: {detail} ({both})"),
+        )
+        .with_note(note)
     };
-    let dyn_note = "`Dyn` extents are never proved equal; name the extent or use a `checked_*` operation that returns `Result`";
+    let dyn_note =
+        "`Dyn` extents are never proved equal; name the extent or use a `checked_*` operation that returns `Result`";
     if let Some(note) = unproved {
         return cannot_prove(note, dyn_note.to_string());
     }
@@ -6611,17 +6475,21 @@ fn unify_mismatch_diagnostic(
                 return diagnostic;
             }
             let opaque = |expr: &ConstExpr| {
-                expr.terms().iter().any(|(_, factors)| factors.iter().any(|(factor, _)| matches!(factor, dims::Factor::Opaque(..))))
+                expr.terms()
+                    .iter()
+                    .any(|(_, factors)| factors.iter().any(|(factor, _)| matches!(factor, dims::Factor::Opaque(..))))
             };
             let diagnostic = match dims::verdict(&expected_expr, &actual_expr) {
-                Verdict::CannotProve if names_differ && !opaque(&expected_expr) && !opaque(&actual_expr) => cannot_prove(
-                    detail,
-                    format!(
-                        "`{}` and `{}` are run-time extents with different names; nothing proves them equal",
-                        expected_expr.normal_form(),
-                        actual_expr.normal_form()
-                    ),
-                ),
+                Verdict::CannotProve if names_differ && !opaque(&expected_expr) && !opaque(&actual_expr) => {
+                    cannot_prove(
+                        detail,
+                        format!(
+                            "`{}` and `{}` are run-time extents with different names; nothing proves them equal",
+                            expected_expr.normal_form(),
+                            actual_expr.normal_form()
+                        ),
+                    )
+                }
                 Verdict::CannotProve => cannot_prove(
                     detail,
                     format!(
@@ -6631,8 +6499,11 @@ fn unify_mismatch_diagnostic(
                     ),
                 ),
                 _ => {
-                    let mut diagnostic = Diagnostic::error("PACO-E0336", span, format!("{prefix}shape mismatch: {detail} ({both})"));
-                    if expected_expr.to_string() != expected_expr.normal_form() || actual_expr.to_string() != actual_expr.normal_form() {
+                    let mut diagnostic =
+                        Diagnostic::error("PACO-E0336", span, format!("{prefix}shape mismatch: {detail} ({both})"));
+                    if expected_expr.to_string() != expected_expr.normal_form()
+                        || actual_expr.to_string() != actual_expr.normal_form()
+                    {
                         diagnostic = diagnostic.with_note(format!(
                             "normal forms `{}` and `{}` differ by a constant",
                             expected_expr.normal_form(),
@@ -6678,8 +6549,11 @@ fn first_dim_mismatch(expected: &Type, actual: &Type) -> Option<DimMismatch> {
                 match (expected, actual) {
                     (Type::Pack(expected_dims), Type::Pack(actual_dims)) => {
                         let spread = matches!(expected_dims.last(), Some(Type::Spread(_)));
-                        let expected_dims = if spread { &expected_dims[..expected_dims.len() - 1] } else { &expected_dims[..] };
-                        if actual_dims.len() < expected_dims.len() || (!spread && actual_dims.len() != expected_dims.len()) {
+                        let expected_dims =
+                            if spread { &expected_dims[..expected_dims.len() - 1] } else { &expected_dims[..] };
+                        if actual_dims.len() < expected_dims.len()
+                            || (!spread && actual_dims.len() != expected_dims.len())
+                        {
                             return Some(DimMismatch::Rank(expected_dims.len(), actual_dims.len()));
                         }
                         for (expected, actual) in expected_dims.iter().zip(actual_dims) {
@@ -6709,11 +6583,7 @@ fn first_dim_mismatch(expected: &Type, actual: &Type) -> Option<DimMismatch> {
     }
 }
 
-fn instantiated_struct_fields(
-    ty: &Type,
-    program: &Program,
-    reporter: &mut Reporter,
-) -> Option<HashMap<String, Type>> {
+fn instantiated_struct_fields(ty: &Type, program: &Program, reporter: &mut Reporter) -> Option<HashMap<String, Type>> {
     let Type::Struct(name, args) = ty else {
         return None;
     };
@@ -6722,26 +6592,12 @@ fn instantiated_struct_fields(
         reporter.push(Diagnostic::error(
             "PACO-E0316",
             Span::new_root(0, 0),
-            format!(
-                "generic arity mismatch for `{name}`: expected {}, found {}",
-                info.generics.len(),
-                args.len()
-            ),
+            format!("generic arity mismatch for `{name}`: expected {}, found {}", info.generics.len(), args.len()),
         ));
         return Some(HashMap::new());
     }
-    let env = info
-        .generics
-        .iter()
-        .cloned()
-        .zip(args.iter().cloned())
-        .collect::<HashMap<_, _>>();
-    Some(
-        info.fields
-            .iter()
-            .map(|(name, ty, _)| (name.clone(), program.ty_from_ast(ty, &env, reporter)))
-            .collect(),
-    )
+    let env = info.generics.iter().cloned().zip(args.iter().cloned()).collect::<HashMap<_, _>>();
+    Some(info.fields.iter().map(|(name, ty, _)| (name.clone(), program.ty_from_ast(ty, &env, reporter))).collect())
 }
 
 fn instantiate_ty(ty: &Ty, owner: &Type, program: &Program, reporter: &mut Reporter) -> Type {
@@ -6750,13 +6606,7 @@ fn instantiate_ty(ty: &Ty, owner: &Type, program: &Program, reporter: &mut Repor
             program
                 .structs
                 .get(name)
-                .map(|info| {
-                    info.generics
-                        .iter()
-                        .cloned()
-                        .zip(args.iter().cloned())
-                        .collect()
-                })
+                .map(|info| info.generics.iter().cloned().zip(args.iter().cloned()).collect())
                 .unwrap_or_default(),
             Some(name.as_str()),
         ),
@@ -6764,13 +6614,7 @@ fn instantiate_ty(ty: &Ty, owner: &Type, program: &Program, reporter: &mut Repor
             program
                 .enums
                 .get(name)
-                .map(|info| {
-                    info.generics
-                        .iter()
-                        .cloned()
-                        .zip(args.iter().cloned())
-                        .collect()
-                })
+                .map(|info| info.generics.iter().cloned().zip(args.iter().cloned()).collect())
                 .unwrap_or_default(),
             Some(name.as_str()),
         ),
@@ -6787,10 +6631,7 @@ fn instantiate_ty(ty: &Ty, owner: &Type, program: &Program, reporter: &mut Repor
 }
 
 fn generic_substitutions(generics: &[String]) -> HashMap<String, Type> {
-    generics
-        .iter()
-        .map(|name| (name.clone(), Type::Generic(name.clone())))
-        .collect()
+    generics.iter().map(|name| (name.clone(), Type::Generic(name.clone()))).collect()
 }
 
 fn nominal_generic_args(ty: &Type) -> &[Type] {
@@ -6806,22 +6647,14 @@ fn resolve_against_expected(expected: &Type, actual: Type, context: &FunctionCon
     unify_type(expected, &actual, &mut substitutions);
     substitutions.retain(|name, _| !context.generics.contains_key(name));
     let resolved = substitute_generics(&actual, &substitutions);
-    if type_has_foreign_generic(&resolved, &context.generics) {
-        expected.clone()
-    } else {
-        resolved
-    }
+    if type_has_foreign_generic(&resolved, &context.generics) { expected.clone() } else { resolved }
 }
 
 fn type_has_foreign_generic(ty: &Type, known: &HashMap<String, Type>) -> bool {
     match ty {
         Type::Generic(name) => !known.contains_key(name) && !is_atom(name) && !is_existential(name),
-        Type::Struct(_, args) | Type::Enum(_, args) => {
-            args.iter().any(|arg| type_has_foreign_generic(arg, known))
-        }
-        Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) => {
-            type_has_foreign_generic(ty, known)
-        }
+        Type::Struct(_, args) | Type::Enum(_, args) => args.iter().any(|arg| type_has_foreign_generic(arg, known)),
+        Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) => type_has_foreign_generic(ty, known),
         Type::Tuple(items) => items.iter().any(|item| type_has_foreign_generic(item, known)),
         _ => false,
     }
@@ -6866,7 +6699,8 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
         {
             true
         }
-        (Type::Generic(name), _) if !is_atom(name) || substitutions.contains_key(name) => match substitutions.get(name) {
+        (Type::Generic(name), _) if !is_atom(name) || substitutions.contains_key(name) => match substitutions.get(name)
+        {
             Some(existing) if is_bound(name, existing) => {
                 let mut decayed = None;
                 let existing = existing.clone();
@@ -6902,24 +6736,12 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
                     .all(|(expected, actual)| unify_type(expected, actual, substitutions))
         }
         (
-            Type::Borrow {
-                mutable: expected_mutable,
-                ty: expected,
-            },
-            Type::Borrow {
-                mutable: actual_mutable,
-                ty: actual,
-            },
+            Type::Borrow { mutable: expected_mutable, ty: expected },
+            Type::Borrow { mutable: actual_mutable, ty: actual },
         ) => expected_mutable == actual_mutable && unify_type(expected, actual, substitutions),
         (
-            Type::RawPointer {
-                mutable: expected_mutable,
-                ty: expected,
-            },
-            Type::RawPointer {
-                mutable: actual_mutable,
-                ty: actual,
-            },
+            Type::RawPointer { mutable: expected_mutable, ty: expected },
+            Type::RawPointer { mutable: actual_mutable, ty: actual },
         ) => expected_mutable == actual_mutable && unify_type(expected, actual, substitutions),
         (Type::Tuple(expected_items), Type::Tuple(actual_items)) => {
             expected_items.len() == actual_items.len()
@@ -6928,9 +6750,7 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
                     .zip(actual_items)
                     .all(|(expected, actual)| unify_type(expected, actual, substitutions))
         }
-        (Type::Slice(expected_elem), Type::Slice(actual_elem)) => {
-            unify_type(expected_elem, actual_elem, substitutions)
-        }
+        (Type::Slice(expected_elem), Type::Slice(actual_elem)) => unify_type(expected_elem, actual_elem, substitutions),
         (
             Type::Fn(expected_params, expected_ret, expected_abi, expected_unsafe),
             Type::Fn(actual_params, actual_ret, actual_abi, actual_unsafe),
@@ -7053,32 +6873,19 @@ pub fn substitute_generics(ty: &Type, substitutions: &HashMap<String, Type>) -> 
             SUBSTITUTING.with(|stack| stack.borrow_mut().pop());
             resolved
         }
-        Type::Struct(name, args) => Type::Struct(
-            name.clone(),
-            args.iter()
-                .map(|arg| substitute_generics(arg, substitutions))
-                .collect(),
-        ),
-        Type::Enum(name, args) => Type::Enum(
-            name.clone(),
-            args.iter()
-                .map(|arg| substitute_generics(arg, substitutions))
-                .collect(),
-        ),
-        Type::Borrow { mutable, ty } => Type::Borrow {
-            mutable: *mutable,
-            ty: Box::new(substitute_generics(ty, substitutions)),
-        },
-        Type::RawPointer { mutable, ty } => Type::RawPointer {
-            mutable: *mutable,
-            ty: Box::new(substitute_generics(ty, substitutions)),
-        },
-        Type::Tuple(items) => Type::Tuple(
-            items
-                .iter()
-                .map(|item| substitute_generics(item, substitutions))
-                .collect(),
-        ),
+        Type::Struct(name, args) => {
+            Type::Struct(name.clone(), args.iter().map(|arg| substitute_generics(arg, substitutions)).collect())
+        }
+        Type::Enum(name, args) => {
+            Type::Enum(name.clone(), args.iter().map(|arg| substitute_generics(arg, substitutions)).collect())
+        }
+        Type::Borrow { mutable, ty } => {
+            Type::Borrow { mutable: *mutable, ty: Box::new(substitute_generics(ty, substitutions)) }
+        }
+        Type::RawPointer { mutable, ty } => {
+            Type::RawPointer { mutable: *mutable, ty: Box::new(substitute_generics(ty, substitutions)) }
+        }
+        Type::Tuple(items) => Type::Tuple(items.iter().map(|item| substitute_generics(item, substitutions)).collect()),
         Type::Slice(elem) => Type::Slice(Box::new(substitute_generics(elem, substitutions))),
         Type::Fn(params, ret, extern_abi, is_unsafe) => Type::Fn(
             params.iter().map(|param| substitute_generics(param, substitutions)).collect(),
@@ -7125,18 +6932,14 @@ fn target_type_name(ty: &Type) -> Option<String> {
     match ty {
         Type::Struct(name, _) | Type::Enum(name, _) => Some(name.clone()),
         Type::Slice(_) => Some(SLICE_TYPE_NAME.to_string()),
-        Type::Int(_) | Type::Float(_) | Type::Bool | Type::String | Type::Char | Type::Code => {
-            Some(ty.name())
-        }
+        Type::Int(_) | Type::Float(_) | Type::Bool | Type::String | Type::Char | Type::Code => Some(ty.name()),
         _ => None,
     }
 }
 
 fn is_mutable_place(expr: &Expr, program: &Program, context: &FunctionContext<'_>) -> bool {
     match expr {
-        Expr::Ident(..) => {
-            lookup(program, &context.scopes, expr).is_some_and(|binding| binding.mutable)
-        }
+        Expr::Ident(..) => lookup(program, &context.scopes, expr).is_some_and(|binding| binding.mutable),
         Expr::Field { base, .. } | Expr::Index { base, .. } => is_assignable_field_base(base, program, context),
         Expr::Unary { op: UnaryOp::Deref, expr: pointer, .. } => match pointer.as_ref() {
             Expr::Ident(..) => lookup(program, &context.scopes, pointer).is_some_and(|binding| {
@@ -7265,11 +7068,7 @@ impl ast::Visit for ExternCallFinder<'_> {
 }
 
 fn unsupported_expr(feature: &str, span: Span, reporter: &mut Reporter) -> Type {
-    reporter.push(Diagnostic::error(
-        "PACO-E0306",
-        span,
-        format!("expression is not supported yet: {feature}"),
-    ));
+    reporter.push(Diagnostic::error("PACO-E0306", span, format!("expression is not supported yet: {feature}")));
     Type::Error
 }
 
@@ -7292,20 +7091,21 @@ fn compatible(actual: &Type, expected: &Type) -> bool {
     actual == expected
         || matches!(actual, Type::Unknown | Type::Error)
         || matches!(expected, Type::Unknown | Type::Error)
-        || matches!(
-            (actual, expected),
-            (Type::TypeValue(_), Type::TypeValue(_))
-        )
+        || matches!((actual, expected), (Type::TypeValue(_), Type::TypeValue(_)))
         || match (actual, expected) {
             (Type::Struct(a, actual_args), Type::Struct(b, expected_args))
             | (Type::Enum(a, actual_args), Type::Enum(b, expected_args)) => {
-                a == b && actual_args.len() == expected_args.len() && actual_args.iter().zip(expected_args).all(|(a, e)| compatible(a, e))
+                a == b
+                    && actual_args.len() == expected_args.len()
+                    && actual_args.iter().zip(expected_args).all(|(a, e)| compatible(a, e))
             }
             (Type::Tuple(actual_items), Type::Tuple(expected_items)) => {
                 actual_items.len() == expected_items.len()
                     && actual_items.iter().zip(expected_items).all(|(a, e)| compatible(a, e))
             }
-            (Type::Borrow { mutable: a, ty: actual }, Type::Borrow { mutable: e, ty: expected }) => a == e && compatible(actual, expected),
+            (Type::Borrow { mutable: a, ty: actual }, Type::Borrow { mutable: e, ty: expected }) => {
+                a == e && compatible(actual, expected)
+            }
             _ => false,
         }
 }
@@ -7464,9 +7264,15 @@ mod unify_alloc_tests {
         let m = ConstExpr::param("M");
         let k = ConstExpr::param("K");
         let pairs = [
-            (Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Mul, &m, &ConstExpr::lit(2)))), Type::Dim(Dim::Const(ConstExpr::lit(6)))),
+            (
+                Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Mul, &m, &ConstExpr::lit(2)))),
+                Type::Dim(Dim::Const(ConstExpr::lit(6))),
+            ),
             (Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Add, &m, &k))), Type::Dim(Dim::Const(ConstExpr::lit(8)))),
-            (Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Add, &m, &m))), Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Mul, &ConstExpr::lit(2), &m)))),
+            (
+                Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Add, &m, &m))),
+                Type::Dim(Dim::Const(ConstExpr::binary(DimOp::Mul, &ConstExpr::lit(2), &m))),
+            ),
             (Type::Dim(Dim::Dyn), Type::Dim(Dim::Dyn)),
         ];
         let mut substitutions = HashMap::from([

@@ -4,8 +4,8 @@ use paco_span::Span;
 use paco_types::{FloatWidth, IntWidth, Type};
 
 use crate::body::{
-    BasicBlock, BasicBlockId, BinOp, BlockSpans, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, BasicBlockId, BinOp, BlockSpans, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Rvalue,
+    Statement, Terminator,
 };
 
 pub struct Builder {

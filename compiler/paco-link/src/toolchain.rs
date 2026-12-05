@@ -44,7 +44,9 @@ impl Toolchain {
     pub fn component(&self, target: &str, file: &str) -> Result<PathBuf, String> {
         let path = match &self.distribution {
             Some(dir) => dir.join(target).join(file),
-            None if file == RUNTIME_ARCHIVE => self.runtime_dir.join("target").join(target).join("release").join(built_archive(target)),
+            None if file == RUNTIME_ARCHIVE => {
+                self.runtime_dir.join("target").join(target).join("release").join(built_archive(target))
+            }
             None => self.rust_sysroot.join("lib/rustlib").join(target).join("lib/self-contained").join(file),
         };
         if path.is_file() { Ok(path) } else { Err(missing_component(file, target, &path)) }
@@ -102,7 +104,11 @@ mod tests {
     fn resolves_every_component_from_a_distribution() {
         let (_root, toolchain) = fake_distribution();
         let linker = toolchain.linker().unwrap();
-        assert!(linker.ends_with(format!("lib/paco/bin/rust-lld{}", std::env::consts::EXE_SUFFIX)), "{}", linker.display());
+        assert!(
+            linker.ends_with(format!("lib/paco/bin/rust-lld{}", std::env::consts::EXE_SUFFIX)),
+            "{}",
+            linker.display()
+        );
         for file in MUSL_FILES {
             let path = toolchain.component("aarch64-unknown-linux-musl", file).unwrap();
             assert!(path.is_file() && path.ends_with(format!("aarch64-unknown-linux-musl/{file}")));

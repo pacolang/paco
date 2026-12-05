@@ -72,8 +72,5 @@ fn select_without_default_is_a_named_not_yet_gap() {
     });
     let error = result.expect_err("select without a default should not lower yet");
     let message = error.downcast_ref::<&str>().copied().unwrap_or_default();
-    assert!(
-        message.contains("default"),
-        "expected a message naming the missing `default` arm, got: {message}"
-    );
+    assert!(message.contains("default"), "expected a message naming the missing `default` arm, got: {message}");
 }

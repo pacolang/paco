@@ -46,7 +46,9 @@ pub fn hidden_slots(owner: &[GenericParam], own: Option<&FnDecl>, args: &[Type])
     let mut slots = Vec::new();
     for (arg, (kind, ty)) in kinds.iter().zip(args).enumerate() {
         match (kind, ty) {
-            (GenericParamKind::Dim, _) | (GenericParamKind::Const(_), Type::Dim(Dim::Dyn)) => slots.push(Slot { arg, item: None }),
+            (GenericParamKind::Dim, _) | (GenericParamKind::Const(_), Type::Dim(Dim::Dyn)) => {
+                slots.push(Slot { arg, item: None })
+            }
             (GenericParamKind::ConstPack(_), Type::Pack(items)) => {
                 for (item, element) in items.iter().enumerate() {
                     if *element == Type::Dim(Dim::Dyn) {

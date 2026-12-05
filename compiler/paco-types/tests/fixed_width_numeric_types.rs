@@ -11,11 +11,7 @@ fn check_source(source: &str) -> Option<String> {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
 
-    if check_module(&module, &mut reporter).is_err() {
-        Some(reporter.emit_to_string(&sources))
-    } else {
-        None
-    }
+    if check_module(&module, &mut reporter).is_err() { Some(reporter.emit_to_string(&sources)) } else { None }
 }
 
 fn parse_source(source: &str) -> paco_syntax::ast::Module {

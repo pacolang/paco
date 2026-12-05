@@ -160,7 +160,12 @@ fn an_existential_dimension_parses_and_round_trips() {
 #[test]
 fn an_existential_outside_a_return_or_field_type_is_rejected() {
     let (_, reporter) = parse("fn f(g: Grid<f32, ?n>) {}");
-    assert!(reporter.diagnostics().iter().any(|d| d.primary().message.contains("only in a return type or a struct field type")));
+    assert!(
+        reporter
+            .diagnostics()
+            .iter()
+            .any(|d| d.primary().message.contains("only in a return type or a struct field type"))
+    );
     let (_, reporter) = parse("fn f() { let g: Grid<f32, ?n> = x; }");
     assert!(reporter.has_errors());
     parse_ok("struct Batch { x: Grid<f32, ?b, 784>, y: Grid<i64, ?b> }");

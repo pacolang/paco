@@ -20,7 +20,10 @@ pub enum LeafKind {
     Float(FloatWidth),
     /// A value whose `Tangent` differs from its own type: its adjoint is a
     /// whole `tangent` value, accumulated with `add`.
-    Opaque { primal: Type, tangent: Type },
+    Opaque {
+        primal: Type,
+        tangent: Type,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +35,9 @@ pub struct Leaf {
 pub fn project(base: Place, path: &[Proj]) -> Place {
     path.iter().fold(base, |place, proj| match proj {
         Proj::Field(field) => Place::Field { base: Box::new(place), field: field.clone() },
-        Proj::Variant(variant, index) => Place::VariantField { base: Box::new(place), variant: variant.clone(), index: *index },
+        Proj::Variant(variant, index) => {
+            Place::VariantField { base: Box::new(place), variant: variant.clone(), index: *index }
+        }
     })
 }
 
@@ -59,15 +64,20 @@ impl Types<'_, '_> {
     /// same struct.
     pub fn same_type(&self, left: &Type, right: &Type) -> bool {
         match (left, right) {
-            (Type::Struct(a, left_args), Type::Struct(b, right_args)) | (Type::Enum(a, left_args), Type::Enum(b, right_args)) => {
-                (a == b || self.layouts.same_struct(a, b) || a.rsplit("::").next() == b.rsplit("::").next() && (a.contains("::") || b.contains("::")))
+            (Type::Struct(a, left_args), Type::Struct(b, right_args))
+            | (Type::Enum(a, left_args), Type::Enum(b, right_args)) => {
+                (a == b
+                    || self.layouts.same_struct(a, b)
+                    || a.rsplit("::").next() == b.rsplit("::").next() && (a.contains("::") || b.contains("::")))
                     && left_args.len() == right_args.len()
                     && left_args.iter().zip(right_args).all(|(left, right)| self.same_type(left, right))
             }
             (Type::Tuple(left), Type::Tuple(right)) | (Type::Pack(left), Type::Pack(right)) => {
                 left.len() == right.len() && left.iter().zip(right).all(|(left, right)| self.same_type(left, right))
             }
-            (Type::Borrow { mutable: a, ty: left }, Type::Borrow { mutable: b, ty: right }) => a == b && self.same_type(left, right),
+            (Type::Borrow { mutable: a, ty: left }, Type::Borrow { mutable: b, ty: right }) => {
+                a == b && self.same_type(left, right)
+            }
             (Type::Slice(left), Type::Slice(right)) => self.same_type(left, right),
             _ => left == right,
         }
@@ -84,7 +94,9 @@ impl Types<'_, '_> {
             return;
         }
         match ty {
-            Type::Float(width) if width.has_arithmetic() => out.push(Leaf { path: path.clone(), kind: LeafKind::Float(*width) }),
+            Type::Float(width) if width.has_arithmetic() => {
+                out.push(Leaf { path: path.clone(), kind: LeafKind::Float(*width) })
+            }
             Type::Struct(name, args) => {
                 if let Some(tangent) = self.opaque_tangent(ty) {
                     out.push(Leaf { path: path.clone(), kind: LeafKind::Opaque { primal: ty.clone(), tangent } });
@@ -107,7 +119,9 @@ impl Types<'_, '_> {
                 }
             }
             Type::Enum(name, args) => {
-                for (variant, (_, fields)) in self.layouts.enum_variant_names(name).into_iter().zip(self.layouts.enum_variants(name, args)) {
+                for (variant, (_, fields)) in
+                    self.layouts.enum_variant_names(name).into_iter().zip(self.layouts.enum_variants(name, args))
+                {
                     for (index, (field_ty, _)) in fields.iter().enumerate() {
                         path.push(Proj::Variant(variant.clone(), index));
                         self.collect(field_ty, path, out, depth + 1);
@@ -134,12 +148,18 @@ impl Types<'_, '_> {
             Type::Struct(name, args) => {
                 self.opaque_tangent(ty).is_some()
                     || self.layouts.has_struct(name)
-                        && self.layouts.struct_field_list(name, args).iter().any(|(_, field)| self.carries(field, depth + 1))
+                        && self
+                            .layouts
+                            .struct_field_list(name, args)
+                            .iter()
+                            .any(|(_, field)| self.carries(field, depth + 1))
             }
             Type::Tuple(items) => items.iter().any(|item| self.carries(item, depth + 1)),
-            Type::Enum(name, args) => {
-                self.layouts.enum_variants(name, args).iter().any(|(_, fields)| fields.iter().any(|(field, _)| self.carries(field, depth + 1)))
-            }
+            Type::Enum(name, args) => self
+                .layouts
+                .enum_variants(name, args)
+                .iter()
+                .any(|(_, fields)| fields.iter().any(|(field, _)| self.carries(field, depth + 1))),
             _ => false,
         }
     }
@@ -162,9 +182,11 @@ impl Types<'_, '_> {
                     && self.layouts.struct_field_list(name, args).iter().any(|(_, field)| self.heap(field, depth + 1))
             }
             Type::Tuple(items) => items.iter().any(|item| self.heap(item, depth + 1)),
-            Type::Enum(name, args) => {
-                self.layouts.enum_variants(name, args).iter().any(|(_, fields)| fields.iter().any(|(field, _)| self.heap(field, depth + 1)))
-            }
+            Type::Enum(name, args) => self
+                .layouts
+                .enum_variants(name, args)
+                .iter()
+                .any(|(_, fields)| fields.iter().any(|(field, _)| self.heap(field, depth + 1))),
             _ => false,
         }
     }
@@ -209,8 +231,12 @@ impl Types<'_, '_> {
                 .find(|(name, _)| name == field)
                 .map(|(_, ty)| ty)
                 .unwrap_or(Type::Unknown),
-            (Type::Tuple(items), Proj::Field(field)) => field.parse::<usize>().ok().and_then(|index| items.get(index).cloned()).unwrap_or(Type::Unknown),
-            (Type::Enum(name, args), Proj::Variant(variant, index)) => self.layouts.enum_variant_field(name, args, variant, *index).0,
+            (Type::Tuple(items), Proj::Field(field)) => {
+                field.parse::<usize>().ok().and_then(|index| items.get(index).cloned()).unwrap_or(Type::Unknown)
+            }
+            (Type::Enum(name, args), Proj::Variant(variant, index)) => {
+                self.layouts.enum_variant_field(name, args, variant, *index).0
+            }
             _ => Type::Unknown,
         }
     }

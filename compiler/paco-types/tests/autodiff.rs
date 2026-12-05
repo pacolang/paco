@@ -259,13 +259,17 @@ fn derivative_error(derivative: &str) -> (String, String) {
 
 #[test]
 fn a_derivative_of_an_unknown_function_is_rejected() {
-    let (error, at) = derivative_error("#[derivative(of = nope)]\nfn d(v: &Vec2) -> (f64, NormPullback) { (0.0, NormPullback { v: Vec2 { x: 0.0, y: 0.0 }, n: 1.0 }) }");
+    let (error, at) = derivative_error(
+        "#[derivative(of = nope)]\nfn d(v: &Vec2) -> (f64, NormPullback) { (0.0, NormPullback { v: Vec2 { x: 0.0, y: 0.0 }, n: 1.0 }) }",
+    );
     assert!(error.contains(&at) && error.contains("no function or method named `nope`"), "{error}");
 }
 
 #[test]
 fn a_derivative_with_different_parameters_names_both_signatures() {
-    let (error, at) = derivative_error("#[derivative(of = norm)]\nfn d(v: Vec2) -> (f64, NormPullback) { (0.0, NormPullback { v: v, n: 1.0 }) }");
+    let (error, at) = derivative_error(
+        "#[derivative(of = norm)]\nfn d(v: Vec2) -> (f64, NormPullback) { (0.0, NormPullback { v: v, n: 1.0 }) }",
+    );
     assert!(error.contains(&at), "{error}");
     assert!(error.contains("`(Vec2) -> (float, NormPullback)`") && error.contains("`(&Vec2) -> float`"), "{error}");
 }
@@ -274,7 +278,8 @@ fn a_derivative_with_different_parameters_names_both_signatures() {
 fn a_derivative_must_return_the_result_and_a_pullback() {
     let (error, at) = derivative_error("#[derivative(of = norm)]\nfn d(v: &Vec2) -> f64 { 0.0 }");
     assert!(error.contains(&at) && error.contains("must return `(float, P)`"), "{error}");
-    let (error, _) = derivative_error("#[derivative(of = norm)]\nfn d(v: &Vec2) -> (f64, Vec2) { (0.0, Vec2 { x: 0.0, y: 0.0 }) }");
+    let (error, _) =
+        derivative_error("#[derivative(of = norm)]\nfn d(v: &Vec2) -> (f64, Vec2) { (0.0, Vec2 { x: 0.0, y: 0.0 }) }");
     assert!(error.contains("does not satisfy `stdlib::autodiff::Pullback`"), "{error}");
 }
 

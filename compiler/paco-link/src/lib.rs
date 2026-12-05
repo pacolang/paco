@@ -85,9 +85,8 @@ pub fn link_program(request: &LinkRequest<'_>) -> Result<(), String> {
 
 pub fn static_arguments(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<Vec<String>, String> {
     let component = |file: &str| toolchain.component(request.target, file).map(|path| path.display().to_string());
-    let mut arguments: Vec<String> = ["-static", "--threads=1", "--eh-frame-hdr", "--gc-sections", "-z", "noexecstack"]
-        .map(String::from)
-        .to_vec();
+    let mut arguments: Vec<String> =
+        ["-static", "--threads=1", "--eh-frame-hdr", "--gc-sections", "-z", "noexecstack"].map(String::from).to_vec();
     arguments.extend(["--defsym=main=paco_rt_main".to_string(), "--undefined=paco_rt_main".to_string()]);
     arguments.extend([component("crt1.o")?, component("crti.o")?, component("crtbegin.o")?]);
     arguments.extend(request.objects.iter().map(|path| path.display().to_string()));
@@ -270,7 +269,9 @@ fn macos_sdk() -> Result<PathBuf, String> {
         .ok()
         .filter(|output| output.status.success())
         .map(|output| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
-        .ok_or_else(|| "no macOS SDK found: install the Xcode command line tools (`xcode-select --install`)".to_string())
+        .ok_or_else(|| {
+            "no macOS SDK found: install the Xcode command line tools (`xcode-select --install`)".to_string()
+        })
 }
 
 /// Links a Mach-O executable with `rust-lld -flavor darwin` against the
@@ -307,16 +308,21 @@ fn link_macho(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<(), St
             command.arg(found);
         }
     }
-    command.args(["-lSystem", "-liconv", "-dead_strip_dylibs", "-alias", "_paco_rt_main", "_main", "-o"]).arg(request.output);
+    command
+        .args(["-lSystem", "-liconv", "-dead_strip_dylibs", "-alias", "_paco_rt_main", "_main", "-o"])
+        .arg(request.output);
     run(&mut command, &linker.display().to_string())?;
     let dwarf = PathBuf::from(format!("{}.dwarf", request.output.display()));
     let _ = std::fs::remove_file(&dwarf);
     if request.debug {
         let developer = developer_dir();
-        let dsymutil = [developer.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/dsymutil"), developer.join("usr/bin/dsymutil")]
-            .into_iter()
-            .find(|path| path.is_file())
-            .unwrap_or_else(|| PathBuf::from("dsymutil"));
+        let dsymutil = [
+            developer.join("Toolchains/XcodeDefault.xctoolchain/usr/bin/dsymutil"),
+            developer.join("usr/bin/dsymutil"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("dsymutil"));
         run(Command::new(dsymutil).arg("--flat").arg("-o").arg(&dwarf).arg(request.output), "dsymutil")?;
     }
     Ok(())
@@ -442,7 +448,11 @@ fn msvc_environment(_target: &str) -> Vec<(std::ffi::OsString, std::ffi::OsStrin
 fn run(command: &mut Command, name: &str) -> Result<(), String> {
     let output = command.output().map_err(|error| format!("failed to invoke `{name}`: {error}"))?;
     if !output.status.success() {
-        return Err(format!("`{name}` exited with {}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!(
+            "`{name}` exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
     Ok(())
 }
@@ -460,8 +470,11 @@ mod tests {
         for file in ["crt1.o", "crti.o", "crtn.o", "crtbegin.o", "crtend.o", "libc.a", "libunwind.a", RUNTIME_ARCHIVE] {
             std::fs::write(lib.join(target).join(file), "").unwrap();
         }
-        let toolchain =
-            Toolchain { distribution: Some(lib.clone()), rust_sysroot: root.path().into(), runtime_dir: root.path().into() };
+        let toolchain = Toolchain {
+            distribution: Some(lib.clone()),
+            rust_sysroot: root.path().into(),
+            runtime_dir: root.path().into(),
+        };
         let objects = [PathBuf::from("/p/main.o")];
         let request = LinkRequest {
             objects: &objects,

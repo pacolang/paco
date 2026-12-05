@@ -107,7 +107,13 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
         g.builder.position_at_end(exit);
     }
 
-    fn each_element(&self, data: PointerValue<'ctx>, len: IntValue<'ctx>, elem_size: u64, function: FunctionValue<'ctx>) {
+    fn each_element(
+        &self,
+        data: PointerValue<'ctx>,
+        len: IntValue<'ctx>,
+        elem_size: u64,
+        function: FunctionValue<'ctx>,
+    ) {
         let g = self.generator;
         let counter = g.entry_alloca(self.entry, 8, 8);
         g.store(counter, 0, g.int(0).into());
@@ -130,7 +136,13 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
 
     /// Adjusts the reference count of the non-null shared block `counted`
     /// points at, calling `release` when a drop brings it to zero.
-    fn refcounted(&self, pointer: PointerValue<'ctx>, header_offset: i64, is_drop: bool, release: impl FnOnce(PointerValue<'ctx>)) {
+    fn refcounted(
+        &self,
+        pointer: PointerValue<'ctx>,
+        header_offset: i64,
+        is_drop: bool,
+        release: impl FnOnce(PointerValue<'ctx>),
+    ) {
         let g = self.generator;
         let live = g.block(self.function);
         let exit = g.block(self.function);
@@ -222,7 +234,8 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
                     _ => 1,
                 };
                 let bytes = g.builder.build_int_mul(len, g.int(elem_size as i64), "").expect("mul");
-                let copy = g.as_ptr(g.call_runtime("paco_alloc", &[bytes.into()], Some(g.ptr().into())).expect("paco_alloc"));
+                let copy =
+                    g.as_ptr(g.call_runtime("paco_alloc", &[bytes.into()], Some(g.ptr().into())).expect("paco_alloc"));
                 g.builder.build_memcpy(copy, 1, data, 1, bytes).expect("memcpy");
                 g.store(address, 0, copy.into());
                 if let Type::Slice(elem) = ty

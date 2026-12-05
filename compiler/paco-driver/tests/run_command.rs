@@ -11,8 +11,10 @@ fn paco(cache: &Path, args: &[&str]) -> Command {
 /// The entries in `dir`, not counting the `.dwarf` line tables macOS keeps
 /// beside each cached binary (checked to match the binaries one to one).
 fn entries(cache: &Path, dir: &str) -> usize {
-    let paths: Vec<_> = fs::read_dir(cache.join(dir)).map_or(Vec::new(), |entries| entries.map(|entry| entry.unwrap().path()).collect());
-    let (dwarf, rest): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.extension().is_some_and(|ext| ext == "dwarf"));
+    let paths: Vec<_> = fs::read_dir(cache.join(dir))
+        .map_or(Vec::new(), |entries| entries.map(|entry| entry.unwrap().path()).collect());
+    let (dwarf, rest): (Vec<_>, Vec<_>) =
+        paths.into_iter().partition(|path| path.extension().is_some_and(|ext| ext == "dwarf"));
     if dir == "bin" {
         assert_eq!(dwarf.len(), if cfg!(target_os = "macos") { rest.len() } else { 0 }, "{rest:?} {dwarf:?}");
     }
@@ -35,7 +37,8 @@ fn run_and_build_produce_the_same_output() {
     let run = paco(&cache, &["run", file.to_str().unwrap(), "--", "x", "y z"]).output().unwrap();
     let build = paco(&cache, &["build", file.to_str().unwrap()]).output().unwrap();
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
-    let binary: Output = Command::new(file.with_extension(std::env::consts::EXE_EXTENSION)).args(["x", "y z"]).output().unwrap();
+    let binary: Output =
+        Command::new(file.with_extension(std::env::consts::EXE_EXTENSION)).args(["x", "y z"]).output().unwrap();
     assert_eq!(run.stdout, binary.stdout);
     assert_eq!(run.stderr, binary.stderr);
     assert_eq!(run.status.code(), binary.status.code());
@@ -71,7 +74,10 @@ fn paco_cache_selects_the_cache_directory() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "1\n");
     assert_eq!(entries(&cache, "bin"), 1);
     assert_eq!(entries(&cache, "index"), 1);
-    assert!(!file.with_extension(std::env::consts::EXE_EXTENSION).exists(), "`paco run` writes nothing next to the source");
+    assert!(
+        !file.with_extension(std::env::consts::EXE_EXTENSION).exists(),
+        "`paco run` writes nothing next to the source"
+    );
 }
 
 #[test]

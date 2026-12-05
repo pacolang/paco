@@ -26,13 +26,7 @@ macro_rules! run_numeric_type_test {
 run_numeric_type_test!(run_declares_and_prints_i8, "i8", "100", "27", "127");
 run_numeric_type_test!(run_declares_and_prints_i16, "i16", "30000", "2767", "32767");
 run_numeric_type_test!(run_declares_and_prints_i32, "i32", "2000000000", "147483647", "2147483647");
-run_numeric_type_test!(
-    run_declares_and_prints_i64,
-    "i64",
-    "4611686018427387903",
-    "1",
-    "4611686018427387904"
-);
+run_numeric_type_test!(run_declares_and_prints_i64, "i64", "4611686018427387903", "1", "4611686018427387904");
 run_numeric_type_test!(run_declares_and_prints_u8, "u8", "200", "55", "255");
 run_numeric_type_test!(run_declares_and_prints_u16, "u16", "60000", "5535", "65535");
 run_numeric_type_test!(run_declares_and_prints_u32, "u32", "4000000000", "294967295", "4294967295");
@@ -111,19 +105,11 @@ fn check_rejects_uint_with_dedicated_diagnostic() {
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_fixed_width_numeric_types_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_fixed_width_numeric_types_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

@@ -12,12 +12,14 @@ pub fn format_float(value: f64, round: impl Fn(f64) -> f64) -> String {
             let (mantissa, exponent) = nearest.split_once('e').expect("`{:e}` has an exponent");
             let digits: i64 = mantissa.replace('.', "").parse().expect("integer digits");
             let exponent = exponent.parse::<i32>().expect("integer exponent") - precision as i32;
-            [digits, digits - 1, digits + 1].map(|digits| format!("{digits}e{exponent}").parse::<f64>().expect("decimal"))
+            [digits, digits - 1, digits + 1]
+                .map(|digits| format!("{digits}e{exponent}").parse::<f64>().expect("decimal"))
         })
         .find(|candidate| round(*candidate).to_bits() == value.to_bits())
         .unwrap_or(value);
     let scientific = format!("{shortest:e}");
-    let exponent: i32 = scientific.split_once('e').expect("`{:e}` has an exponent").1.parse().expect("integer exponent");
+    let exponent: i32 =
+        scientific.split_once('e').expect("`{:e}` has an exponent").1.parse().expect("integer exponent");
     if (-7 < exponent) && (exponent < 21) { shortest.to_string() } else { scientific }
 }
 

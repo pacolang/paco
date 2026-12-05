@@ -78,7 +78,8 @@ fn main() {
     let file = write_temp_paco("dyn", source);
     let run_output = run(Cli::try_parse_from(["paco", "run", file.to_str().unwrap()]).unwrap()).unwrap();
     assert_eq!(run_output.stdout, "0\n3\n4\n1\n");
-    run(Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", file.to_str().unwrap()]).unwrap()).unwrap();
+    run(Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", file.to_str().unwrap()]).unwrap())
+        .unwrap();
     let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
     let compiled = Command::new(&binary).output().unwrap();
     let _ = fs::remove_file(&binary);

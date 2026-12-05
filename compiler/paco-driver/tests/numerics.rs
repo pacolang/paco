@@ -25,7 +25,10 @@ fn copy_to_temp(case: &std::path::Path) -> PathBuf {
 #[cfg_attr(not(feature = "llvm"), ignore = "needs the LLVM backend (the `llvm` feature)")]
 #[test]
 fn run_cases_build_and_print_their_expected_output() {
-    for case in cases().into_iter().filter(|case| case.join("expected.stdout").exists() && !case.join("expected.stderr").exists()) {
+    for case in cases()
+        .into_iter()
+        .filter(|case| case.join("expected.stdout").exists() && !case.join("expected.stderr").exists())
+    {
         let file = copy_to_temp(&case);
         run(Cli::try_parse_from(["paco", "build", file.to_str().unwrap()]).unwrap())
             .unwrap_or_else(|error| panic!("`paco build` failed for {}: {error}", case.display()));
@@ -45,7 +48,10 @@ fn run_cases_build_and_print_their_expected_output() {
 
 #[test]
 fn fail_cases_are_rejected_by_build_without_a_binary() {
-    for case in cases().into_iter().filter(|case| case.join("expected.stderr").exists() && !case.join("expected.stdout").exists()) {
+    for case in cases()
+        .into_iter()
+        .filter(|case| case.join("expected.stderr").exists() && !case.join("expected.stdout").exists())
+    {
         let file = copy_to_temp(&case);
         let error = run(Cli::try_parse_from(["paco", "build", file.to_str().unwrap()]).unwrap())
             .expect_err(&format!("{} should not build", case.display()));
@@ -72,7 +78,8 @@ fn check_reports_a_static_shape_mismatch_at_the_call() {
 #[test]
 fn a_dim_parameter_is_instantiated_once_for_every_extent() {
     use object::{Object, ObjectSymbol};
-    let case = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/numerics/dim_param_runtime_extents");
+    let case =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/numerics/dim_param_runtime_extents");
     let file = copy_to_temp(&case);
     run(Cli::try_parse_from(["paco", "build", file.to_str().unwrap()]).unwrap()).unwrap();
     let binary = file.with_extension(std::env::consts::EXE_EXTENSION);

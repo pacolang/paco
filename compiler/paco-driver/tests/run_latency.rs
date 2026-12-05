@@ -53,7 +53,9 @@ pub fn measure() -> Latency {
     timed(&mut run_cmd(&file, &cache));
     let hit = median((0..RUNS).map(|_| timed(&mut run_cmd(&file, &cache))).collect());
     let build = median((0..RUNS).map(|_| timed(Command::new(paco()).arg("build").arg(&file))).collect());
-    let binary = median((0..RUNS).map(|_| timed(&mut Command::new(file.with_extension(std::env::consts::EXE_EXTENSION)))).collect());
+    let binary = median(
+        (0..RUNS).map(|_| timed(&mut Command::new(file.with_extension(std::env::consts::EXE_EXTENSION)))).collect(),
+    );
     Latency { hit, miss, build, binary }
 }
 
@@ -62,6 +64,9 @@ pub fn measure() -> Latency {
 fn run_latency() {
     let Latency { hit, miss, build, binary } = measure();
     println!("paco run (hit): {hit:?}\npaco run (miss): {miss:?}\npaco build: {build:?}\nbinary: {binary:?}");
-    assert!(hit <= binary + Duration::from_millis(10), "a cache hit costs {hit:?} against {binary:?} for the binary alone");
+    assert!(
+        hit <= binary + Duration::from_millis(10),
+        "a cache hit costs {hit:?} against {binary:?} for the binary alone"
+    );
     assert!(miss <= Duration::from_millis(150), "a hello-world miss takes {miss:?}");
 }
