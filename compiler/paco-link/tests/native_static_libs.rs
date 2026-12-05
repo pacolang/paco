@@ -24,7 +24,12 @@ fn the_link_lines_supply_every_native_library_rust_std_needs() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let toolchain = paco_link::toolchain::Toolchain::locate();
     let targets: &[&str] = if cfg!(target_os = "linux") {
-        &["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-musl", "aarch64-unknown-linux-gnu"]
+        &[
+            "x86_64-unknown-linux-musl",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-musl",
+            "aarch64-unknown-linux-gnu",
+        ]
     } else {
         &[paco_link::host_triple()]
     };
@@ -60,7 +65,10 @@ fn the_link_lines_supply_every_native_library_rust_std_needs() {
             .collect();
         assert!(libs.contains(&if target.ends_with("-msvc") { "msvcrt" } else { "c" }), "{target}: {line}");
         for lib in &libs {
-            assert!(supplied(target).contains(lib), "{target} needs `{lib}`, which the link line does not supply: {line}");
+            assert!(
+                supplied(target).contains(lib),
+                "{target} needs `{lib}`, which the link line does not supply: {line}"
+            );
         }
     }
 }

@@ -44,7 +44,17 @@ fn cargo_build(runtime: &Path, target: &str, target_dir: &Path, features: &[&str
 fn windows_native_libs(runtime: &Path, target: &str, target_dir: &Path) -> String {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
-        .args(["rustc", "--release", "--quiet", "-p", "paco-runtime-ffi", "--crate-type", "staticlib", "--target", target])
+        .args([
+            "rustc",
+            "--release",
+            "--quiet",
+            "-p",
+            "paco-runtime-ffi",
+            "--crate-type",
+            "staticlib",
+            "--target",
+            target,
+        ])
         .arg("--manifest-path")
         .arg(runtime.join("Cargo.toml"))
         .arg("--target-dir")
@@ -54,9 +64,17 @@ fn windows_native_libs(runtime: &Path, target: &str, target_dir: &Path) -> Strin
         .env_remove("RUSTFLAGS")
         .output()
         .expect("failed to run cargo rustc for native-static-libs");
-    assert!(output.status.success(), "reading native-static-libs for `{target}` failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "reading native-static-libs for `{target}` failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let line = stderr.lines().find_map(|line| line.split_once("native-static-libs: ")).expect("rustc prints native-static-libs").1;
+    let line = stderr
+        .lines()
+        .find_map(|line| line.split_once("native-static-libs: "))
+        .expect("rustc prints native-static-libs")
+        .1;
     line.split_whitespace()
         .map(|flag| flag.trim_start_matches("-l").trim_start_matches("/defaultlib:").trim_end_matches(".lib"))
         .collect::<Vec<_>>()
@@ -117,7 +135,11 @@ fn main() {
         cargo_build(&runtime, &host.replace("-gnu", "-musl"), &target_dir, &[]);
     }
     cargo_build(&runtime, &host, &target_dir.join("system-alloc"), &["system-alloc"]);
-    let windows_native_libs = if host.ends_with("-pc-windows-msvc") { windows_native_libs(&runtime, &host, &target_dir) } else { String::new() };
+    let windows_native_libs = if host.ends_with("-pc-windows-msvc") {
+        windows_native_libs(&runtime, &host, &target_dir)
+    } else {
+        String::new()
+    };
     println!("cargo:rustc-env=PACO_WINDOWS_NATIVE_LIBS={windows_native_libs}");
     let windows_lib_dirs = if host.ends_with("-pc-windows-msvc") { windows_registry_lib_dirs() } else { String::new() };
     println!("cargo:rustc-env=PACO_WINDOWS_LIB_DIRS={windows_lib_dirs}");

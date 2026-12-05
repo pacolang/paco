@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 #[cfg(target_os = "linux")]
-use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
-#[cfg(target_os = "linux")]
 use object::Endianness;
+#[cfg(target_os = "linux")]
+use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use paco_driver::{LinkChoice, resolve_target};
 use paco_link::LinkMode;
 use paco_test_harness::{TargetRun, run_for_target};
@@ -176,7 +176,10 @@ fn builds_without_any_c_toolchain_or_cargo_on_path() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(run_output(&input.with_extension(std::env::consts::EXE_EXTENSION), host_arch(), None).unwrap(), paco_run(&input));
+        assert_eq!(
+            run_output(&input.with_extension(std::env::consts::EXE_EXTENSION), host_arch(), None).unwrap(),
+            paco_run(&input)
+        );
     }
 }
 
@@ -236,7 +239,10 @@ fn cross_builds_a_program_with_an_extern_block_against_a_sysroot() {
         return;
     }
     let (_dir, input) = scratch("cross-cos", COS);
-    let binary = build(&["--target", &format!("{}-unknown-linux", foreign_arch()), "--sysroot", sysroot.to_str().unwrap()], &input);
+    let binary = build(
+        &["--target", &format!("{}-unknown-linux", foreign_arch()), "--sysroot", sysroot.to_str().unwrap()],
+        &input,
+    );
     let (interp, needed, _) = dynamic_info(&binary);
     assert!(interp && needed.contains(&"libm.so.6".to_string()), "{needed:?}");
     if let Some(stdout) = run_output(&binary, &target, Some(&sysroot)) {
@@ -252,7 +258,8 @@ fn a_static_binary_runs_alone_in_an_empty_root() {
     let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
     fs::copy(&binary, root.join("program")).unwrap();
-    let output = Command::new("unshare").args(["--user", "--map-root-user", "chroot"]).arg(&root).arg("/program").output();
+    let output =
+        Command::new("unshare").args(["--user", "--map-root-user", "chroot"]).arg(&root).arg("/program").output();
     match output {
         Ok(output) if output.status.success() => {
             assert_eq!(String::from_utf8_lossy(&output.stdout), "1.5\n42\n");
@@ -278,7 +285,12 @@ fn stdout_is_flushed_before_each_stderr_write() {
 fn loaded_libraries(binary: &Path) -> Vec<String> {
     let output = Command::new("otool").arg("-L").arg(binary).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout).unwrap().lines().skip(1).map(|line| line.trim().split(' ').next().unwrap().to_string()).collect()
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|line| line.trim().split(' ').next().unwrap().to_string())
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -301,9 +313,17 @@ fn macos_builds_need_no_c_compiler_on_path() {
     let empty = tempfile::tempdir().unwrap();
     for (name, source) in [("macos-no-cc", PURE), ("macos-no-cc-extern", COS)] {
         let (_dir, input) = scratch(name, source);
-        let output = Command::new(env!("CARGO_BIN_EXE_paco")).env("PATH", empty.path()).arg("build").arg(&input).output().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_paco"))
+            .env("PATH", empty.path())
+            .arg("build")
+            .arg(&input)
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(run_output(&input.with_extension(std::env::consts::EXE_EXTENSION), host_arch(), None).unwrap(), paco_run(&input));
+        assert_eq!(
+            run_output(&input.with_extension(std::env::consts::EXE_EXTENSION), host_arch(), None).unwrap(),
+            paco_run(&input)
+        );
     }
 }
 
@@ -319,7 +339,10 @@ fn macos_extern_libraries_resolve_from_the_sdk_or_report_the_searched_directorie
     let output = paco(&[], &input);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("PACO-E0803") && stderr.contains("libnosuchlib") && stderr.contains("/usr/lib`"), "{stderr}");
+    assert!(
+        stderr.contains("PACO-E0803") && stderr.contains("libnosuchlib") && stderr.contains("/usr/lib`"),
+        "{stderr}"
+    );
 }
 
 #[cfg(windows)]
@@ -329,7 +352,12 @@ fn windows_programs_link_without_a_c_compiler_and_match_paco_run() {
     for (name, source) in [("windows-pure", PURE), ("windows-extern", COS)] {
         let (_dir, input) = scratch(name, source);
         let expected = paco_run(&input);
-        let output = Command::new(env!("CARGO_BIN_EXE_paco")).env("PATH", empty.path()).arg("build").arg(&input).output().unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_paco"))
+            .env("PATH", empty.path())
+            .arg("build")
+            .arg(&input)
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{name}: {}", String::from_utf8_lossy(&output.stderr));
         let binary = input.with_extension(std::env::consts::EXE_EXTENSION);
         assert_eq!(run_output(&binary, host_arch(), None).unwrap(), expected, "{name}");

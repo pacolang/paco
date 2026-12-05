@@ -19,8 +19,7 @@ fn compiled_ir_text(source: &str, profile: Profile) -> String {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
     let layouts = TypeLayouts::from_module(&module);
 
@@ -37,20 +36,14 @@ fn compiled_ir_text(source: &str, profile: Profile) -> String {
     let mut flag_builder = cranelift_codegen::settings::builder();
     flag_builder.set("is_pic", "false").unwrap();
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder
-        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
-        .unwrap();
+    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
     let mut jit_module = JITModule::new(crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names())));
     let sig = {
         let mut sig = jit_module.make_signature();
-        sig.returns.push(cranelift_codegen::ir::AbiParam::new(
-            cranelift_codegen::ir::types::I64,
-        ));
+        sig.returns.push(cranelift_codegen::ir::AbiParam::new(cranelift_codegen::ir::types::I64));
         sig
     };
-    let func_id = jit_module
-        .declare_function("main", cranelift_module::Linkage::Export, &sig)
-        .unwrap();
+    let func_id = jit_module.declare_function("main", cranelift_module::Linkage::Export, &sig).unwrap();
 
     let mut ctx = Context::new();
     ctx.func.signature = sig;
@@ -79,10 +72,7 @@ fn release_build_emits_a_plain_wrapping_add() {
 
 #[test]
 fn debug_build_emits_an_unsigned_overflow_check_for_a_u8_addition() {
-    let ir = compiled_ir_text(
-        "fn main() -> i64 { let a: u8 = 200; let b: u8 = 100; (a + b) as i64 }",
-        Profile::Debug,
-    );
+    let ir = compiled_ir_text("fn main() -> i64 { let a: u8 = 200; let b: u8 = 100; (a + b) as i64 }", Profile::Debug);
     assert!(ir.contains("uadd_overflow"), "{ir}");
     assert!(!ir.contains("sadd_overflow"), "{ir}");
     assert!(ir.contains("cold:") && ir.contains("call fn1"), "{ir}");
@@ -90,10 +80,8 @@ fn debug_build_emits_an_unsigned_overflow_check_for_a_u8_addition() {
 
 #[test]
 fn release_build_wraps_a_u8_addition_without_a_check() {
-    let ir = compiled_ir_text(
-        "fn main() -> i64 { let a: u8 = 200; let b: u8 = 100; (a + b) as i64 }",
-        Profile::Release,
-    );
+    let ir =
+        compiled_ir_text("fn main() -> i64 { let a: u8 = 200; let b: u8 = 100; (a + b) as i64 }", Profile::Release);
     assert!(!ir.contains("overflow"), "{ir}");
     assert!(!ir.contains("cold:"), "{ir}");
     assert!(ir.contains("iadd"), "{ir}");

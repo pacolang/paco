@@ -24,11 +24,7 @@ fn infer_module_attaches_a_type_to_a_sample_expression() {
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
-    let tail = function
-        .body
-        .tail
-        .as_deref()
-        .expect("expected tail expression");
+    let tail = function.body.tail.as_deref().expect("expected tail expression");
     assert!(matches!(tail, Expr::Binary { .. }));
     assert_eq!(typed.type_of(tail), Some(&Type::Int(IntWidth::I64)));
 }
@@ -44,8 +40,5 @@ fn infer_module_returns_the_same_diagnostics_as_check_module() {
 
     assert!(infer_result.is_err());
     assert!(check_result.is_err());
-    assert_eq!(
-        infer_reporter.diagnostics()[0].code(),
-        check_reporter.diagnostics()[0].code()
-    );
+    assert_eq!(infer_reporter.diagnostics()[0].code(), check_reporter.diagnostics()[0].code());
 }

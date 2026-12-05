@@ -9,18 +9,16 @@ fn hir_lowers_struct_fields_and_methods_to_type_namespace() {
 
     let hir = lower_module(&module).unwrap();
 
-    let point = hir
-        .defs
-        .iter()
-        .find(|def| def.name == "Point")
-        .expect("expected Point definition");
+    let point = hir.defs.iter().find(|def| def.name == "Point").expect("expected Point definition");
     assert_eq!(point.kind, DefKind::Struct);
-    assert!(hir.defs.iter().any(|def| {
-        def.parent == Some(point.id) && def.name == "x" && def.kind == DefKind::Field
-    }));
-    assert!(hir.defs.iter().any(|def| {
-        def.parent == Some(point.id) && def.name == "value" && def.kind == DefKind::Method
-    }));
+    assert!(
+        hir.defs.iter().any(|def| { def.parent == Some(point.id) && def.name == "x" && def.kind == DefKind::Field })
+    );
+    assert!(
+        hir.defs
+            .iter()
+            .any(|def| { def.parent == Some(point.id) && def.name == "value" && def.kind == DefKind::Method })
+    );
 }
 
 #[test]
@@ -29,16 +27,8 @@ fn hir_resolves_module_local_type_paths() {
 
     let hir = lower_module(&module).unwrap();
 
-    let point = hir
-        .defs
-        .iter()
-        .find(|def| def.name == "Point")
-        .expect("expected Point definition");
-    let make = hir
-        .defs
-        .iter()
-        .find(|def| def.name == "make")
-        .expect("expected make definition");
+    let point = hir.defs.iter().find(|def| def.name == "Point").expect("expected Point definition");
+    let make = hir.defs.iter().find(|def| def.name == "make").expect("expected make definition");
     assert_eq!(make.references, vec![point.id]);
 }
 
@@ -82,19 +72,13 @@ fn parse_source(source: &str) -> paco_syntax::ast::Module {
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).unwrap();
-    assert!(
-        !reporter.has_errors(),
-        "{}",
-        reporter.emit_to_string(&sources)
-    );
+    assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
     module
 }
 
 #[test]
 fn derivable_traits_records_a_derivable_attribute_s_own_fn_name() {
-    let module = parse_source(
-        "#[derivable(derive_display)]\ntrait Display { fn fmt(&self) -> string; }",
-    );
+    let module = parse_source("#[derivable(derive_display)]\ntrait Display { fn fmt(&self) -> string; }");
 
     let derivable = paco_hir::derivable_traits(&module);
 

@@ -46,7 +46,14 @@ pub fn splice_sites(body: &QuoteBody) -> Vec<(Span, &Expr)> {
                         self.ty(return_ty);
                     }
                 }
-                Ty::Path(..) | Ty::Dyn { .. } | Ty::Infer(_) | Ty::Never(_) | Ty::Const(..) | Ty::DynDim(_) | Ty::Expand(..) | Ty::Existential(..) => {}
+                Ty::Path(..)
+                | Ty::Dyn { .. }
+                | Ty::Infer(_)
+                | Ty::Never(_)
+                | Ty::Const(..)
+                | Ty::DynDim(_)
+                | Ty::Expand(..)
+                | Ty::Existential(..) => {}
             }
         }
 
@@ -117,7 +124,9 @@ pub fn splice_sites(body: &QuoteBody) -> Vec<(Span, &Expr)> {
                 }
                 Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
                 Expr::Call { type_args, .. } => type_args.iter().for_each(|ty| self.ty(ty)),
-                Expr::Closure { params, .. } => params.iter().filter_map(|param| param.ty.as_ref()).for_each(|ty| self.ty(ty)),
+                Expr::Closure { params, .. } => {
+                    params.iter().filter_map(|param| param.ty.as_ref()).for_each(|ty| self.ty(ty))
+                }
                 _ => {}
             }
             let (exprs, blocks) = children(expr);

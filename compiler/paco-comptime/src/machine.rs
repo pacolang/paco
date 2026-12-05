@@ -147,7 +147,11 @@ fn small_code(width: FloatWidth) -> Option<i32> {
 }
 
 fn format_code(width: FloatWidth) -> i32 {
-    small_code(width).unwrap_or(if width == FloatWidth::F32 { paco_runtime::FLOAT_CODE_F32 } else { paco_runtime::FLOAT_CODE_F64 })
+    small_code(width).unwrap_or(if width == FloatWidth::F32 {
+        paco_runtime::FLOAT_CODE_F32
+    } else {
+        paco_runtime::FLOAT_CODE_F64
+    })
 }
 
 fn float_value(bytes: &[u8], width: FloatWidth) -> f64 {
@@ -262,7 +266,8 @@ impl<'p, 'b> Machine<'p, 'b> {
     fn tick(&mut self) -> Result<(), Error> {
         self.executed += 1;
         if self.executed > self.limits.instructions {
-            return self.fail(format!("exceeded the comptime instruction budget ({} instructions)", self.limits.instructions));
+            return self
+                .fail(format!("exceeded the comptime instruction budget ({} instructions)", self.limits.instructions));
         }
         Ok(())
     }
@@ -279,7 +284,9 @@ impl<'p, 'b> Machine<'p, 'b> {
     fn size_of(&self, ty: &Type) -> usize {
         match ty {
             Type::Unit | Type::Never => 0,
-            Type::Struct(name, args) if self.layouts.has_struct(name) => self.layouts.struct_layout(name, args).size as usize,
+            Type::Struct(name, args) if self.layouts.has_struct(name) => {
+                self.layouts.struct_layout(name, args).size as usize
+            }
             Type::Enum(name, args) => self.layouts.enum_layout(name, args).size as usize,
             Type::Tuple(items) => self.layouts.tuple_layout(items).size as usize,
             Type::Slice(_) | Type::String => 16,
@@ -371,11 +378,7 @@ impl<'p, 'b> Machine<'p, 'b> {
                 self.limits.call_depth
             ));
         }
-        let borrowed = self
-            .borrowed
-            .entry(name.to_string())
-            .or_insert_with(|| Rc::new(borrowed_locals(&body)))
-            .clone();
+        let borrowed = self.borrowed.entry(name.to_string()).or_insert_with(|| Rc::new(borrowed_locals(&body))).clone();
         let mut locals = Vec::with_capacity(body.locals.len());
         for local in &body.locals {
             locals.push(self.memory.alloc(self.size_of(&local.ty), false));
@@ -838,7 +841,8 @@ impl<'p, 'b> Machine<'p, 'b> {
     fn statement(&mut self, statement: &Statement) -> Result<(), Error> {
         match statement {
             Statement::Assign(place, rvalue) => {
-                if matches!(place, Place::Local(local) if matches!(self.frame().body.locals[local.0 as usize].ty, Type::Unit | Type::Never)) {
+                if matches!(place, Place::Local(local) if matches!(self.frame().body.locals[local.0 as usize].ty, Type::Unit | Type::Never))
+                {
                     return Ok(());
                 }
                 let value = match rvalue {
@@ -1175,7 +1179,11 @@ impl<'p, 'b> Machine<'p, 'b> {
     fn shift(&mut self, op: BinOp, value: i128, amount: i128, width: IntWidth) -> Result<Vec<u8>, Error> {
         let bits = (width.bytes() * 8) as i128;
         if self.frame().body.profile == Profile::Debug && !(0..bits).contains(&amount) {
-            let message = if op == BinOp::Shl { "attempt to shift left with overflow" } else { "attempt to shift right with overflow" };
+            let message = if op == BinOp::Shl {
+                "attempt to shift left with overflow"
+            } else {
+                "attempt to shift right with overflow"
+            };
             return Err(self.located(Error::new(message)));
         }
         let amount = amount & (bits - 1);
@@ -1250,7 +1258,8 @@ impl<'p, 'b> Machine<'p, 'b> {
         let mut values = Vec::with_capacity(args.len());
         for (index, arg) in args.iter().enumerate() {
             let param = body.locals.get(index).filter(|_| index < body.param_count).map(|local| local.ty.clone());
-            let auto_ref = matches!(param, Some(Type::Borrow { .. })) && !matches!(self.operand_ty(arg), Type::Borrow { .. });
+            let auto_ref =
+                matches!(param, Some(Type::Borrow { .. })) && !matches!(self.operand_ty(arg), Type::Borrow { .. });
             values.push(match param {
                 Some(param) if !auto_ref => self.owned_as(arg, &param)?,
                 Some(_) => self.operand_address(arg)?.to_le_bytes().to_vec(),
@@ -1266,7 +1275,12 @@ impl<'p, 'b> Machine<'p, 'b> {
 
     /// Runs `name` when it is a built-in or runtime entry point; the inner
     /// `Option` is the value for the destination, if any.
-    fn builtin(&mut self, name: &str, args: &[Operand], destination: Option<&Place>) -> Result<Option<Option<Vec<u8>>>, Error> {
+    fn builtin(
+        &mut self,
+        name: &str,
+        args: &[Operand],
+        destination: Option<&Place>,
+    ) -> Result<Option<Option<Vec<u8>>>, Error> {
         let dest_ty = destination.map(|place| self.place_ty(place));
         let value = match name {
             _ if name == paco_mir::PANIC_SYMBOL => {
@@ -1287,18 +1301,29 @@ impl<'p, 'b> Machine<'p, 'b> {
             }
             "fs_read_to_string" => return Err(not_allowed("file I/O")),
             "arg_count" | "arg_at" => return Err(not_allowed("reading the process arguments")),
-            "rt_sleep_ns" | "rt_monotonic_ns" | "rt_wall_ns" => return Err(not_allowed("reading the clock or sleeping")),
+            "rt_sleep_ns" | "rt_monotonic_ns" | "rt_wall_ns" => {
+                return Err(not_allowed("reading the clock or sleeping"));
+            }
             "rt_wait_fd" => return Err(not_allowed("waiting on a file descriptor")),
-            "tcp_listen" | "TcpListener::accept" | "TcpStream::read" | "TcpStream::write" => return Err(not_allowed("network I/O")),
+            "tcp_listen" | "TcpListener::accept" | "TcpStream::read" | "TcpStream::write" => {
+                return Err(not_allowed("network I/O"));
+            }
             "paco_rt_spawn" | "paco_rt_spawn_blocking" | "paco_rt_join" => return Err(not_allowed("spawning a task")),
-            "paco_rt_channel" | "paco_rt_send" | "paco_rt_recv" | "paco_rt_sender_close" | "paco_rt_receiver_close"
+            "paco_rt_channel"
+            | "paco_rt_send"
+            | "paco_rt_recv"
+            | "paco_rt_sender_close"
+            | "paco_rt_receiver_close"
             | "paco_rt_receiver_is_ready" => return Err(not_allowed("using a channel")),
             "paco_rt_generator_new" | "paco_rt_generator_next" | "paco_rt_generator_yield" => {
                 return Err(not_allowed("running a generator (`iter fn`)"));
             }
             "paco_calloc" | "paco_alloc" => {
                 let size = match args {
-                    [count, size] => (self.int_operand(count, &Type::Int(IntWidth::I64))? * self.int_operand(size, &Type::Int(IntWidth::I64))?) as usize,
+                    [count, size] => {
+                        (self.int_operand(count, &Type::Int(IntWidth::I64))?
+                            * self.int_operand(size, &Type::Int(IntWidth::I64))?) as usize
+                    }
                     [size] => self.int_operand(size, &Type::Int(IntWidth::I64))? as usize,
                     _ => return self.fail(format!("`{name}` expects a size")),
                 };
@@ -1394,7 +1419,9 @@ impl<'p, 'b> Machine<'p, 'b> {
             }
             "float_to_string" => {
                 let ty = self.operand_ty(&args[0]);
-                let Type::Float(width) = strip_borrow(&ty).clone() else { return self.fail("float_to_string expects a float") };
+                let Type::Float(width) = strip_borrow(&ty).clone() else {
+                    return self.fail("float_to_string expects a float");
+                };
                 let value = float_value(&self.operand(&args[0])?, width);
                 Some(self.new_string(paco_runtime::format_float_code(value, format_code(width)).as_bytes())?)
             }
@@ -1427,7 +1454,9 @@ impl<'p, 'b> Machine<'p, 'b> {
                 Some(self.new_string(text.as_bytes())?)
             }
             "Code::join" => Some(self.code_join(&args[0], &args[1])?),
-            _ if name.starts_with("$cell::") => return self.cell(&name["$cell::".len()..], args, dest_ty.as_ref()).map(Some),
+            _ if name.starts_with("$cell::") => {
+                return self.cell(&name["$cell::".len()..], args, dest_ty.as_ref()).map(Some);
+            }
             _ => return Ok(None),
         };
         Ok(Some(value))
@@ -1521,8 +1550,12 @@ impl<'p, 'b> Machine<'p, 'b> {
             }
             Type::Int(IntWidth::U64) => paco_runtime::text::uint_to_string(int_value(&value, IntWidth::U64) as u64),
             Type::Int(width) => paco_runtime::text::int_to_string(int_value(&value, *width) as i64),
-            Type::TypeValue(_) => self.type_of_handle(u64::from_le_bytes(value[..8].try_into().expect("a handle")))?.name(),
-            Type::Code => crate::quote::render(self.code(u64::from_le_bytes(value[..8].try_into().expect("a handle")))?),
+            Type::TypeValue(_) => {
+                self.type_of_handle(u64::from_le_bytes(value[..8].try_into().expect("a handle")))?.name()
+            }
+            Type::Code => {
+                crate::quote::render(self.code(u64::from_le_bytes(value[..8].try_into().expect("a handle")))?)
+            }
             other => return self.fail(format!("`print` is not supported for {}", other.name())),
         })
     }
@@ -1538,7 +1571,8 @@ impl<'p, 'b> Machine<'p, 'b> {
             Type::TypeValue(_) => Splice::Type(self.type_of_handle(handle())?),
             Type::Code => Splice::Code(Box::new(self.code(handle())?.clone())),
             Type::String => {
-                let descriptor = if matches!(ty, Type::Borrow { .. }) { self.memory.read(handle(), 16)? } else { value.to_vec() };
+                let descriptor =
+                    if matches!(ty, Type::Borrow { .. }) { self.memory.read(handle(), 16)? } else { value.to_vec() };
                 Splice::String(String::from_utf8_lossy(&self.descriptor_bytes(&descriptor)?).into_owned())
             }
             Type::Int(width) => Splice::Int(int_value(value, *width) as i64),
@@ -1618,7 +1652,8 @@ impl<'p, 'b> Machine<'p, 'b> {
     }
 
     fn decode(&mut self, ty: &Type, bytes: &[u8]) -> Result<ComptimeValue, Error> {
-        let embed = |what: &str| Error::new(format!("a compile-time value of type `{what}` cannot be embedded in the program"));
+        let embed =
+            |what: &str| Error::new(format!("a compile-time value of type `{what}` cannot be embedded in the program"));
         Ok(match ty {
             Type::Unit => ComptimeValue::Scalar(Constant::Unit),
             Type::Int(width) => {
@@ -1630,11 +1665,15 @@ impl<'p, 'b> Machine<'p, 'b> {
             Type::Char => ComptimeValue::Scalar(Constant::Char(
                 char::from_u32(int_value(bytes, IntWidth::U32) as u32).ok_or_else(|| embed("char"))?,
             )),
-            Type::String => {
-                ComptimeValue::Scalar(Constant::Str(String::from_utf8_lossy(&self.descriptor_bytes(bytes)?).into_owned()))
+            Type::String => ComptimeValue::Scalar(Constant::Str(
+                String::from_utf8_lossy(&self.descriptor_bytes(bytes)?).into_owned(),
+            )),
+            Type::TypeValue(_) => {
+                ComptimeValue::Type(self.type_of_handle(u64::from_le_bytes(bytes[..8].try_into().expect("a handle")))?)
             }
-            Type::TypeValue(_) => ComptimeValue::Type(self.type_of_handle(u64::from_le_bytes(bytes[..8].try_into().expect("a handle")))?),
-            Type::Code => ComptimeValue::Code(Box::new(self.code(u64::from_le_bytes(bytes[..8].try_into().expect("a handle")))?.clone())),
+            Type::Code => ComptimeValue::Code(Box::new(
+                self.code(u64::from_le_bytes(bytes[..8].try_into().expect("a handle")))?.clone(),
+            )),
             Type::Slice(elem) => {
                 let data = u64::from_le_bytes(bytes[..8].try_into().expect("a pointer"));
                 let len = u64::from_le_bytes(bytes[8..16].try_into().expect("a length"));
@@ -1753,7 +1792,11 @@ fn cast(value: &[u8], source: &Type, target: &Type) -> Vec<u8> {
         }
         _ => {
             let from = width_of(source, value.len());
-            let int = if signed(source) { int_value(value, from) } else { int_value(value, IntWidth::U64.min_bytes(value.len())) };
+            let int = if signed(source) {
+                int_value(value, from)
+            } else {
+                int_value(value, IntWidth::U64.min_bytes(value.len()))
+            };
             int_bytes(int, target_bytes(target))
         }
     }

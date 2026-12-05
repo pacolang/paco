@@ -151,19 +151,11 @@ fn main() {
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_pattern_matching_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_pattern_matching_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

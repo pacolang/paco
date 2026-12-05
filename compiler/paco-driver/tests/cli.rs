@@ -5,10 +5,7 @@ use paco_driver::{Cli, Commands, run};
 #[test]
 fn cli_exposes_core_subcommands() {
     let command = Cli::command();
-    let names: Vec<_> = command
-        .get_subcommands()
-        .map(|subcommand| subcommand.get_name().to_string())
-        .collect();
+    let names: Vec<_> = command.get_subcommands().map(|subcommand| subcommand.get_name().to_string()).collect();
 
     assert_eq!(
         names,
@@ -76,7 +73,10 @@ fn number_after(text: &str, key: &str) -> usize {
 
 /// The edits of the first fix of the first diagnostic with `code`.
 fn first_fix(json: &str, code: &str) -> Vec<(usize, usize, String)> {
-    let line = json.lines().find(|line| line.contains(&format!("\"code\":\"{code}\""))).unwrap_or_else(|| panic!("no {code} in {json}"));
+    let line = json
+        .lines()
+        .find(|line| line.contains(&format!("\"code\":\"{code}\"")))
+        .unwrap_or_else(|| panic!("no {code} in {json}"));
     let fix = &line[line.find("\"rank\":1").expect("a rank-1 fix")..];
     let edits = &fix[..fix.find("]}").expect("end of the edits")];
     let mut out = Vec::new();
@@ -217,6 +217,10 @@ fn every_named_dimension_code_is_explained() {
     for code in ["E0336", "E0342", "E0343", "E0344", "E0345", "E0346", "E0347", "E0348"] {
         let output = run(Cli::try_parse_from(["paco", "explain", code]).unwrap()).unwrap();
         assert!(output.stdout.starts_with(&format!("PACO-{code}: ")), "{}", output.stdout);
-        assert!(output.stdout.contains("ADR: docs/design/decisions/0029-named-dynamic-dimensions.md"), "{code}: {}", output.stdout);
+        assert!(
+            output.stdout.contains("ADR: docs/design/decisions/0029-named-dynamic-dimensions.md"),
+            "{code}: {}",
+            output.stdout
+        );
     }
 }

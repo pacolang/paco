@@ -6,7 +6,8 @@ use paco_syntax::ast::{Item, Module};
 use paco_syntax::{lex::lex, parse::parse_module};
 
 fn conformance_source(path: &str) -> String {
-    std::fs::read_to_string(format!("{}/../../tests/conformance/{path}/input.paco", env!("CARGO_MANIFEST_DIR"))).unwrap()
+    std::fs::read_to_string(format!("{}/../../tests/conformance/{path}/input.paco", env!("CARGO_MANIFEST_DIR")))
+        .unwrap()
 }
 
 fn parse(source: &str) -> Module {
@@ -87,11 +88,17 @@ fn release_pipeline_shrinks_a_compute_heavy_program() {
 
 #[test]
 fn release_arithmetic_wraps_instead_of_trapping() {
-    let module = parse("fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() { let a: i32 = 2147483647; let b: i32 = 1; print(add(a, b)); }");
+    let module = parse(
+        "fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() { let a: i32 = 2147483647; let b: i32 = 1; print(add(a, b)); }",
+    );
     let layouts = TypeLayouts::from_module(&module);
-    let ir = backend(&lower(&module, Profile::Release), &layouts).ir(&Target { triple: None, profile: Profile::Release }).unwrap();
+    let ir = backend(&lower(&module, Profile::Release), &layouts)
+        .ir(&Target { triple: None, profile: Profile::Release })
+        .unwrap();
     assert!(!ir.contains("with.overflow") && !ir.contains("llvm.trap"), "{ir}");
-    let ir = backend(&lower(&module, Profile::Debug), &layouts).ir(&Target { triple: None, profile: Profile::Debug }).unwrap();
+    let ir = backend(&lower(&module, Profile::Debug), &layouts)
+        .ir(&Target { triple: None, profile: Profile::Debug })
+        .unwrap();
     assert!(ir.contains("llvm.sadd.with.overflow.i32"), "{ir}");
 }
 
@@ -121,7 +128,9 @@ fn an_unknown_target_triple_is_a_diagnostic() {
 fn allocations_go_through_the_runtime_allocator_not_libc() {
     {
         let case = "slices, strings and closures";
-        let module = parse("fn main() {\n    let mut cells: []i64 = slice_of_zeros<i64>(4);\n    cells[1] = 2;\n    let text = string_concat(&\"a\", &\"b\");\n    let offset = cells[1];\n    let add = |n: i64| n + offset;\n    print(add(1));\n    print(text)\n}\n");
+        let module = parse(
+            "fn main() {\n    let mut cells: []i64 = slice_of_zeros<i64>(4);\n    cells[1] = 2;\n    let text = string_concat(&\"a\", &\"b\");\n    let offset = cells[1];\n    let add = |n: i64| n + offset;\n    print(add(1));\n    print(text)\n}\n",
+        );
         let layouts = TypeLayouts::from_module(&module);
         let bodies = lower(&module, Profile::Debug);
         let ir = backend(&bodies, &layouts).ir(&Target { triple: None, profile: Profile::Debug }).unwrap();

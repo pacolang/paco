@@ -15,7 +15,8 @@ struct PanicSite {
 
 fn report(message: &str, site: &PanicSite) {
     flush_stdout();
-    let file = if site.file.is_null() { "<unknown>".into() } else { unsafe { CStr::from_ptr(site.file) }.to_string_lossy() };
+    let file =
+        if site.file.is_null() { "<unknown>".into() } else { unsafe { CStr::from_ptr(site.file) }.to_string_lossy() };
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "panic at {file}:{}:{}: {message}", site.line, site.column);
     if site.frame != 0 {

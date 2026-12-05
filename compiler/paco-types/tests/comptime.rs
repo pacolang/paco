@@ -55,10 +55,7 @@ fn an_ordinary_program_with_no_type_valued_parameters_is_unaffected() {
 #[test]
 fn a_bare_struct_name_resolves_as_a_type_value_call_argument() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "struct Foo { x: i64 }\nfn f(t: type) {}\nfn main() { f(Foo) }",
-    );
+    let file = sources.add_file("main.paco", "struct Foo { x: i64 }\nfn f(t: type) {}\nfn main() { f(Foo) }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
@@ -74,10 +71,7 @@ fn a_bare_struct_name_resolves_as_a_type_value_call_argument() {
     let paco_syntax::ast::Expr::Call { args, .. } = call_stmt else {
         panic!("expected a call expression, found {call_stmt:?}");
     };
-    assert_eq!(
-        typed.type_of(&args[0]),
-        Some(&Type::TypeValue(Box::new(Type::Struct("Foo".to_string(), Vec::new()))))
-    );
+    assert_eq!(typed.type_of(&args[0]), Some(&Type::TypeValue(Box::new(Type::Struct("Foo".to_string(), Vec::new())))));
 }
 
 #[test]
@@ -94,10 +88,7 @@ fn a_bare_identifier_used_as_an_ordinary_value_is_unaffected() {
 #[test]
 fn a_generic_struct_name_as_a_type_argument_is_a_type_error() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "struct Box<T> { value: T }\nfn f(t: type) {}\nfn main() { f(Box) }",
-    );
+    let file = sources.add_file("main.paco", "struct Box<T> { value: T }\nfn f(t: type) {}\nfn main() { f(Box) }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
@@ -110,10 +101,7 @@ fn a_generic_struct_name_as_a_type_argument_is_a_type_error() {
 #[test]
 fn calling_a_comptime_fn_outside_comptime_is_rejected() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "comptime fn helper() -> i64 { 1 }\nfn main() { helper() }",
-    );
+    let file = sources.add_file("main.paco", "comptime fn helper() -> i64 { 1 }\nfn main() { helper() }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
@@ -126,10 +114,8 @@ fn calling_a_comptime_fn_outside_comptime_is_rejected() {
 #[test]
 fn calling_a_comptime_fn_inside_a_comptime_block_is_accepted() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "comptime fn helper() -> i64 { 1 }\nfn main() -> i64 { comptime { helper() } }",
-    );
+    let file =
+        sources.add_file("main.paco", "comptime fn helper() -> i64 { 1 }\nfn main() -> i64 { comptime { helper() } }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
@@ -140,10 +126,7 @@ fn calling_a_comptime_fn_inside_a_comptime_block_is_accepted() {
 #[test]
 fn a_quote_expression_type_checks_as_code_inside_comptime() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "fn main() { let c = comptime { quote { 1 + 2 } }; }",
-    );
+    let file = sources.add_file("main.paco", "fn main() { let c = comptime { quote { 1 + 2 } }; }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");

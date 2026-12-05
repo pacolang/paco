@@ -1,7 +1,7 @@
 use paco_borrow::analyze_module;
 use paco_diag::Reporter;
-use paco_span::SourceMap;
 use paco_resolve::LocalId;
+use paco_span::SourceMap;
 use paco_syntax::ast::{Expr, Item, Stmt, Visit, walk_stmt};
 use paco_syntax::{lex::lex, parse::parse_module};
 
@@ -84,9 +84,7 @@ fn reverse_declaration_order_on_multi_binding_scope_exit() {
     let plan = analyze_module(&module, &mut reporter).expect("module should borrow-check");
 
     let function = main_fn(&module);
-    assert_eq!(names(&module, plan.drops_at_block_end(&function.body)),
-        ["b".to_string(), "a".to_string()]
-    );
+    assert_eq!(names(&module, plan.drops_at_block_end(&function.body)), ["b".to_string(), "a".to_string()]);
 }
 
 #[test]
@@ -116,9 +114,7 @@ fn destructor_call_on_early_return() {
             _ => None,
         })
         .expect("expected a return statement");
-    assert_eq!(names(&module, plan.drops_at_control_transfer(return_expr)),
-        ["a".to_string()]
-    );
+    assert_eq!(names(&module, plan.drops_at_control_transfer(return_expr)), ["a".to_string()]);
 }
 
 #[test]

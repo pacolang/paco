@@ -97,23 +97,12 @@ pub struct Token {
 
 impl Token {
     fn new(kind: TokenKind, lexeme: impl Into<String>, span: Span) -> Self {
-        Self {
-            kind,
-            lexeme: lexeme.into(),
-            span,
-        }
+        Self { kind, lexeme: lexeme.into(), span }
     }
 }
 
 pub fn lex(source: &str, file_id: FileId, reporter: &mut Reporter) -> Vec<Token> {
-    Lexer {
-        source,
-        file_id,
-        reporter,
-        tokens: Vec::new(),
-        offset: 0,
-    }
-    .run()
+    Lexer { source, file_id, reporter, tokens: Vec::new(), offset: 0 }.run()
 }
 
 struct Lexer<'a, 'reporter> {
@@ -129,11 +118,7 @@ impl Lexer<'_, '_> {
         while !self.is_at_end() {
             self.scan_token();
         }
-        self.tokens.push(Token::new(
-            TokenKind::Eof,
-            "",
-            Span::new(self.file_id, self.offset, self.offset),
-        ));
+        self.tokens.push(Token::new(TokenKind::Eof, "", Span::new(self.file_id, self.offset, self.offset)));
         self.tokens
     }
 
@@ -201,16 +186,8 @@ impl Lexer<'_, '_> {
             ch if is_identifier_start(ch) => self.identifier(start),
             _ => {
                 let span = Span::new(self.file_id, start, self.offset);
-                self.tokens.push(Token::new(
-                    TokenKind::Error,
-                    &self.source[start..self.offset],
-                    span,
-                ));
-                self.reporter.push(Diagnostic::error(
-                    "PACO-E0100",
-                    span,
-                    format!("invalid character `{ch}`"),
-                ));
+                self.tokens.push(Token::new(TokenKind::Error, &self.source[start..self.offset], span));
+                self.reporter.push(Diagnostic::error("PACO-E0100", span, format!("invalid character `{ch}`")));
             }
         }
     }
@@ -237,13 +214,8 @@ impl Lexer<'_, '_> {
 
         if self.is_at_end() {
             let span = Span::new(self.file_id, start, self.offset);
-            self.tokens.push(Token::new(
-                TokenKind::Error,
-                &self.source[start..self.offset],
-                span,
-            ));
-            self.reporter
-                .push(Diagnostic::error("PACO-E0101", span, "unterminated string"));
+            self.tokens.push(Token::new(TokenKind::Error, &self.source[start..self.offset], span));
+            self.reporter.push(Diagnostic::error("PACO-E0101", span, "unterminated string"));
             return;
         }
 
@@ -431,11 +403,7 @@ impl Lexer<'_, '_> {
         }
 
         let span = Span::new(self.file_id, start, self.offset);
-        self.reporter.push(Diagnostic::error(
-            "PACO-E0102",
-            span,
-            "unterminated block comment",
-        ));
+        self.reporter.push(Diagnostic::error("PACO-E0102", span, "unterminated block comment"));
     }
 
     fn push(&mut self, kind: TokenKind, start: usize) {

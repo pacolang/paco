@@ -79,8 +79,7 @@ where
     let abandon_slot = slot.clone();
     runtime.spawn_raw(
         move || {
-            let result =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(TaskPanic::from_payload);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(TaskPanic::from_payload);
             complete(&body_slot, result);
         },
         Box::new(move |message| complete(&abandon_slot, Err(TaskPanic { message }))),

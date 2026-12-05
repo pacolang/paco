@@ -39,7 +39,11 @@ fn statements_terminators_and_bodies_carry_their_source_spans() {
     }
     assert_eq!(
         seen,
-        [(format!("{:?}", BinOp::Add), "1 + 2"), (format!("{:?}", BinOp::Mul), "a * 3"), ("print".to_string(), "print(b)")]
+        [
+            (format!("{:?}", BinOp::Add), "1 + 2"),
+            (format!("{:?}", BinOp::Mul), "a * 3"),
+            ("print".to_string(), "print(b)")
+        ]
     );
 }
 

@@ -37,7 +37,11 @@ pub(crate) struct Lowered {
 }
 
 impl<'s, 'm> Session<'s, 'm> {
-    pub(crate) fn new(contexts: &'s [ModuleContext<'m>], layouts: &'s paco_mir::TypeLayouts<'m>, profile: Profile) -> Self {
+    pub(crate) fn new(
+        contexts: &'s [ModuleContext<'m>],
+        layouts: &'s paco_mir::TypeLayouts<'m>,
+        profile: Profile,
+    ) -> Self {
         Self::with_source_text(contexts, layouts, profile, HashMap::new())
     }
 
@@ -47,7 +51,14 @@ impl<'s, 'm> Session<'s, 'm> {
         profile: Profile,
         source_text: HashMap<Span, String>,
     ) -> Self {
-        Self { contexts, profile, instantiations: InstantiationRegistry::new(), done: RefCell::new(HashSet::new()), source_text, layouts }
+        Self {
+            contexts,
+            profile,
+            instantiations: InstantiationRegistry::new(),
+            done: RefCell::new(HashSet::new()),
+            source_text,
+            layouts,
+        }
     }
 
     fn lower(
@@ -59,13 +70,28 @@ impl<'s, 'm> Session<'s, 'm> {
     ) -> (Body, Vec<(String, Body)>) {
         if function.is_iter {
             paco_mir::lower_iter_fn_with_substitutions(
-                function, &context.typed, &context.registry, &context.drops, self.layouts,
-                self.profile, substitutions, &self.instantiations, &self.source_text,
+                function,
+                &context.typed,
+                &context.registry,
+                &context.drops,
+                self.layouts,
+                self.profile,
+                substitutions,
+                &self.instantiations,
+                &self.source_text,
             )
         } else {
             paco_mir::lower_instance(
-                function, &context.typed, &context.registry, &context.drops, self.layouts,
-                self.profile, substitutions, hidden, &self.instantiations, &self.source_text,
+                function,
+                &context.typed,
+                &context.registry,
+                &context.drops,
+                self.layouts,
+                self.profile,
+                substitutions,
+                hidden,
+                &self.instantiations,
+                &self.source_text,
             )
         }
     }
@@ -107,7 +133,9 @@ impl<'s, 'm> Session<'s, 'm> {
                 if !self.done.borrow_mut().insert((method_name.clone(), type_args.clone())) {
                     continue;
                 }
-                let Some((function, context, substitutions, hidden)) = self.instance(&method_name, &type_args) else { continue };
+                let Some((function, context, substitutions, hidden)) = self.instance(&method_name, &type_args) else {
+                    continue;
+                };
                 let (body, outlined) = self.lower(function, context, &substitutions, &hidden);
                 bodies.push((paco_mir::mangled_name(&method_name, &type_args), body));
                 bodies.extend(outlined);
@@ -115,11 +143,7 @@ impl<'s, 'm> Session<'s, 'm> {
         }
     }
 
-    fn instance(
-        &self,
-        method_name: &str,
-        type_args: &[Type],
-    ) -> Option<Instance<'s, 'm>> {
+    fn instance(&self, method_name: &str, type_args: &[Type]) -> Option<Instance<'s, 'm>> {
         let free_function = self.contexts.iter().find_map(|context| {
             context.module.items.iter().find_map(|item| match item {
                 Item::Fn(function)
@@ -139,10 +163,15 @@ impl<'s, 'm> Session<'s, 'm> {
         }
         let (type_name, method) = method_name.rsplit_once("::")?;
         let local_type_name = |context: &ModuleContext<'_>| {
-            if context.qualifier.is_empty() { Some(type_name) } else { type_name.strip_prefix(&format!("{}::", context.qualifier)) }
+            if context.qualifier.is_empty() {
+                Some(type_name)
+            } else {
+                type_name.strip_prefix(&format!("{}::", context.qualifier))
+            }
         };
         let Some((function, generics, context)) = self.contexts.iter().find_map(|context| {
-            module_owns_method(context.module, local_type_name(context)?, method).map(|(function, generics)| (function, generics, context))
+            module_owns_method(context.module, local_type_name(context)?, method)
+                .map(|(function, generics)| (function, generics, context))
         }) else {
             panic!("no declaration found for generic method `{method_name}` (instantiated with {type_args:?})");
         };
@@ -184,7 +213,11 @@ impl<'s, 'm> Session<'s, 'm> {
 
 /// An instance's type arguments with each hidden dimension replaced by a
 /// fresh name, and those names in argument order.
-fn symbolic_args(owner: &[paco_syntax::ast::GenericParam], function: &FnDecl, type_args: &[Type]) -> (Vec<Type>, Vec<String>) {
+fn symbolic_args(
+    owner: &[paco_syntax::ast::GenericParam],
+    function: &FnDecl,
+    type_args: &[Type],
+) -> (Vec<Type>, Vec<String>) {
     let mut args = type_args.to_vec();
     let mut hidden = Vec::new();
     for slot in paco_mir::dims::hidden_slots(owner, Some(function), type_args) {
@@ -327,7 +360,12 @@ fn differentiate(
     if !paco_mir::autodiff::has_grad_sites(&lowered.bodies) {
         return Ok(lowered);
     }
-    let mut host = SessionHost { session, derivatives: derivatives(session.contexts), lowered: HashSet::new(), pending: Vec::new() };
+    let mut host = SessionHost {
+        session,
+        derivatives: derivatives(session.contexts),
+        lowered: HashSet::new(),
+        pending: Vec::new(),
+    };
     host.lowered.extend(lowered.bodies.iter().map(|(name, _)| name.clone()));
     let errors = paco_mir::autodiff::differentiate(&mut lowered.bodies, layouts, externs, &mut host);
     let failed = !errors.is_empty();
@@ -393,11 +431,18 @@ impl paco_mir::autodiff::Host for SessionHost<'_, '_, '_> {
             _ => return None,
         };
         let declared = self.session.contexts.iter().find_map(|context| {
-            let local = if context.qualifier.is_empty() { Some(name.as_str()) } else { name.strip_prefix(&format!("{}::", context.qualifier)) };
-            let local = local.filter(|local| module_owns_method(context.module, local, method).is_some()).or_else(|| {
-                (!context.qualifier.is_empty() && !name.contains("::") && module_owns_method(context.module, &name, method).is_some())
+            let local = if context.qualifier.is_empty() {
+                Some(name.as_str())
+            } else {
+                name.strip_prefix(&format!("{}::", context.qualifier))
+            };
+            let local =
+                local.filter(|local| module_owns_method(context.module, local, method).is_some()).or_else(|| {
+                    (!context.qualifier.is_empty()
+                        && !name.contains("::")
+                        && module_owns_method(context.module, &name, method).is_some())
                     .then_some(name.as_str())
-            })?;
+                })?;
             Some(resolve_key(&context.qualifier, &format!("{local}::{method}")))
         })?;
         Some(self.ensure(&declared, &args))
@@ -412,7 +457,11 @@ impl paco_mir::autodiff::Host for SessionHost<'_, '_, '_> {
             .done
             .borrow()
             .iter()
-            .find(|(name, args)| !args.is_empty() && paco_mir::mangled_name(name, args) == function && self.derivatives.contains_key(name))
+            .find(|(name, args)| {
+                !args.is_empty()
+                    && paco_mir::mangled_name(name, args) == function
+                    && self.derivatives.contains_key(name)
+            })
             .cloned();
         let (name, args) = instance?;
         let derivative = self.derivatives[&name].clone();
@@ -435,7 +484,9 @@ pub(crate) fn has_comptime(modules: &[&Module]) -> bool {
         fn visit_expr(&mut self, expr: &Expr) {
             match expr {
                 Expr::Comptime { .. } => self.0 = true,
-                Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident(name, _) if self.1.contains(name)) => self.0 = true,
+                Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident(name, _) if self.1.contains(name)) => {
+                    self.0 = true
+                }
                 _ => {}
             }
             if !self.0 {
@@ -472,8 +523,17 @@ pub(crate) fn has_comptime(modules: &[&Module]) -> bool {
 /// `stdlib::test`'s nine `#[builtin(name)]`-tagged assertion functions
 /// (`compiler/paco-mir`'s own copy of this same closed set, per
 /// `#[builtin(grad)]`'s own precedent — see `unit-testing`'s design.md).
-const TEST_ASSERT_BUILTINS: &[&str] =
-    &["assert", "assert_eq", "assert_ne", "assert_true", "assert_false", "assert_some", "assert_none", "assert_ok", "assert_err"];
+const TEST_ASSERT_BUILTINS: &[&str] = &[
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "assert_true",
+    "assert_false",
+    "assert_some",
+    "assert_none",
+    "assert_ok",
+    "assert_err",
+];
 
 /// `span`'s raw source text, or `None` for a span this `SourceMap` cannot
 /// resolve (an unknown file, or a byte range outside the file's text).
@@ -560,7 +620,10 @@ pub(crate) fn type_decls(modules: &[&Module]) -> (paco_comptime::StructFields, H
         for item in &module.items {
             match item {
                 Item::Struct(decl) => {
-                    structs.insert(decl.name.clone(), decl.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect());
+                    structs.insert(
+                        decl.name.clone(),
+                        decl.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect(),
+                    );
                 }
                 Item::Enum(decl) => {
                     enums.insert(decl.name.clone());

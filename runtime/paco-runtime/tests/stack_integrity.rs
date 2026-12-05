@@ -1,11 +1,7 @@
 use paco_runtime::{Runtime, spawn};
 
 fn sum_to(n: u64, frame_padding: [u64; 64]) -> u64 {
-    if n == 0 {
-        frame_padding.iter().sum::<u64>().min(1)
-    } else {
-        n + sum_to(n - 1, frame_padding)
-    }
+    if n == 0 { frame_padding.iter().sum::<u64>().min(1) } else { n + sum_to(n - 1, frame_padding) }
 }
 
 #[test]

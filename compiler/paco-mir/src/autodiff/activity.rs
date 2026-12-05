@@ -16,7 +16,8 @@ use super::types::Types;
 /// Runtime entry points that move values through a tape: every value pushed
 /// may come back from any pop of the same kind.
 pub fn is_tape_call(target: &str) -> bool {
-    target.starts_with("paco_ad_") && !matches!(target, "paco_ad_tape_new" | "paco_ad_tape_free" | "paco_ad_tape_retire")
+    target.starts_with("paco_ad_")
+        && !matches!(target, "paco_ad_tape_new" | "paco_ad_tape_free" | "paco_ad_tape_retire")
 }
 
 /// Which parameters flow into a body's outputs: its result and the final
@@ -34,7 +35,8 @@ pub fn ref_targets(body: &Body) -> HashMap<Local, Place> {
     for block in &body.blocks {
         for statement in &block.statements {
             let Statement::Assign(Place::Local(local), rvalue) = statement else { continue };
-            if (local.0 as usize) < body.param_count || !matches!(body.locals[local.0 as usize].ty, Type::Borrow { .. }) {
+            if (local.0 as usize) < body.param_count || !matches!(body.locals[local.0 as usize].ty, Type::Borrow { .. })
+            {
                 continue;
             }
             let target = match rvalue {
@@ -51,8 +53,8 @@ pub fn ref_targets(body: &Body) -> HashMap<Local, Place> {
                 *entry = None;
             }
         }
-        if let Terminator::Call { destination: Some(Place::Local(local)), .. } | Terminator::CallIndirect { destination: Some(Place::Local(local)), .. } =
-            &block.terminator
+        if let Terminator::Call { destination: Some(Place::Local(local)), .. }
+        | Terminator::CallIndirect { destination: Some(Place::Local(local)), .. } = &block.terminator
             && matches!(body.locals[local.0 as usize].ty, Type::Borrow { .. })
         {
             targets.insert(*local, None);
@@ -138,7 +140,12 @@ pub trait Callees {
 /// For each argument of a call, the local its value (or, for a borrow
 /// parameter, the value behind it) lives in, and whether the callee may
 /// write through it.
-pub fn call_arg_roots(args: &[Operand], params: Option<&[Type]>, body: &Body, targets: &HashMap<Local, Place>) -> Vec<Option<(Local, bool)>> {
+pub fn call_arg_roots(
+    args: &[Operand],
+    params: Option<&[Type]>,
+    body: &Body,
+    targets: &HashMap<Local, Place>,
+) -> Vec<Option<(Local, bool)>> {
     args.iter()
         .enumerate()
         .map(|(index, arg)| {
@@ -314,7 +321,8 @@ pub fn activity(body: &Body, mask: &[bool], types: &Types<'_, '_>, callees: &dyn
     let seeds: Vec<usize> = mask.iter().enumerate().filter(|(_, varied)| **varied).map(|(index, _)| index).collect();
     let varied = reach(&graph, &seeds, true);
     let useful = reach(&graph, &graph.sinks, false);
-    let carries = |index: usize| types.can_be_active(&body.locals[index].ty) || is_tape_local(body, Local(index as u32));
+    let carries =
+        |index: usize| types.can_be_active(&body.locals[index].ty) || is_tape_local(body, Local(index as u32));
     Activity {
         varied: (0..graph.locals).map(|index| varied.contains(&index) && carries(index)).collect(),
         useful: (0..graph.locals).map(|index| useful.contains(&index) && carries(index)).collect(),
@@ -356,7 +364,12 @@ pub fn summarize(body: &Body, types: &Types<'_, '_>, callees: &dyn Callees) -> S
 
 /// Summaries of `names` and everything they call, iterated to a fixed
 /// point from "nothing flows", so mutually recursive functions converge.
-pub fn summaries(names: &[String], bodies: &HashMap<String, &Body>, types: &Types<'_, '_>, params: &dyn Fn(&str) -> Option<Vec<Type>>) -> HashMap<String, Summary> {
+pub fn summaries(
+    names: &[String],
+    bodies: &HashMap<String, &Body>,
+    types: &Types<'_, '_>,
+    params: &dyn Fn(&str) -> Option<Vec<Type>>,
+) -> HashMap<String, Summary> {
     let mut reachable: Vec<String> = Vec::new();
     let mut pending: Vec<String> = names.to_vec();
     while let Some(name) = pending.pop() {
@@ -383,7 +396,8 @@ pub fn summaries(names: &[String], bodies: &HashMap<String, &Body>, types: &Type
             self.summaries.get(target).cloned()
         }
     }
-    let mut current: HashMap<String, Summary> = reachable.iter().map(|name| (name.clone(), Summary::default())).collect();
+    let mut current: HashMap<String, Summary> =
+        reachable.iter().map(|name| (name.clone(), Summary::default())).collect();
     loop {
         let mut changed = false;
         for name in &reachable {

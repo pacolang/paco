@@ -65,12 +65,7 @@ impl Runtime {
             })
             .collect();
 
-        Self {
-            shared,
-            workers: handles,
-            blocking: BlockingPool::new(),
-            io: IoDriver::start(),
-        }
+        Self { shared, workers: handles, blocking: BlockingPool::new(), io: IoDriver::start() }
     }
 
     pub fn spawn_blocking<T, F>(&self, f: F) -> JoinHandle<T>
@@ -187,9 +182,7 @@ fn park(shared: &Arc<SchedulerShared>) {
     let (lock, cv) = &shared.parked;
     let mut parked = lock.lock().unwrap();
     *parked += 1;
-    let (guard, _timeout) = cv
-        .wait_timeout(parked, std::time::Duration::from_millis(10))
-        .unwrap();
+    let (guard, _timeout) = cv.wait_timeout(parked, std::time::Duration::from_millis(10)).unwrap();
     parked = guard;
     *parked -= 1;
 }

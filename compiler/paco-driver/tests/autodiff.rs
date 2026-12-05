@@ -79,7 +79,10 @@ fn every_non_differentiable_construct_is_rejected_by_check_run_and_build() {
             assert!(error.starts_with(&format!("error[{code}]")), "{case} under `paco {command}`: {error}");
             assert!(primary_text(&error, &source).starts_with(text), "{case} under `paco {command}`: {error}");
             assert_eq!(error.trim_end(), expected.trim_end(), "{case} under `paco {command}`");
-            assert!(!input.with_extension(std::env::consts::EXE_EXTENSION).exists(), "{case} under `paco {command}` produced a binary");
+            assert!(
+                !input.with_extension(std::env::consts::EXE_EXTENSION).exists(),
+                "{case} under `paco {command}` produced a binary"
+            );
         }
     }
 }

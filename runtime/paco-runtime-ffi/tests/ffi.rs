@@ -4,12 +4,15 @@
 use std::sync::Once;
 
 use paco_runtime_ffi::{
-    PacoStr, paco_print_int, paco_rt_panic, paco_rt_panic_bounds, paco_rt_spawn_blocking, paco_rt_channel, paco_rt_generator_new, paco_rt_generator_next, paco_rt_generator_release,
-    paco_rt_generator_yield, paco_rt_init, paco_rt_join, paco_rt_join_handle_release, paco_rt_receiver_release,
-    paco_rt_recv, paco_rt_send, paco_rt_sender_release, paco_rt_sender_retain, paco_rt_spawn,
+    PacoStr, paco_print_int, paco_rt_channel, paco_rt_generator_new, paco_rt_generator_next, paco_rt_generator_release,
+    paco_rt_generator_yield, paco_rt_init, paco_rt_join, paco_rt_join_handle_release, paco_rt_panic,
+    paco_rt_panic_bounds, paco_rt_receiver_release, paco_rt_recv, paco_rt_send, paco_rt_sender_release,
+    paco_rt_sender_retain, paco_rt_spawn, paco_rt_spawn_blocking,
 };
 
-unsafe fn make_channel(capacity: usize) -> (*mut paco_runtime_ffi::SenderOpaque, *mut paco_runtime_ffi::ReceiverOpaque) {
+unsafe fn make_channel(
+    capacity: usize,
+) -> (*mut paco_runtime_ffi::SenderOpaque, *mut paco_runtime_ffi::ReceiverOpaque) {
     let mut sender = std::ptr::null_mut();
     let mut receiver = std::ptr::null_mut();
     unsafe { paco_rt_channel(capacity, &mut sender, &mut receiver) };
@@ -96,14 +99,8 @@ fn channel_send_and_recv_hand_off_between_a_spawned_task_and_the_caller() {
     }
 
     let captures = Captures { sender };
-    let handle = unsafe {
-        paco_rt_spawn(
-            producer,
-            std::ptr::from_ref(&captures).cast(),
-            std::mem::size_of::<Captures>(),
-            0,
-        )
-    };
+    let handle =
+        unsafe { paco_rt_spawn(producer, std::ptr::from_ref(&captures).cast(), std::mem::size_of::<Captures>(), 0) };
 
     let mut received = [0u8; 8];
     let recv_status = unsafe { paco_rt_recv(receiver, received.as_mut_ptr(), 8) };

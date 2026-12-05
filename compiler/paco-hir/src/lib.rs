@@ -151,9 +151,7 @@ impl Lowerer {
                             .defs
                             .iter()
                             .find(|def| {
-                                def.parent == Some(parent)
-                                    && def.name == method.name
-                                    && def.kind == DefKind::Method
+                                def.parent == Some(parent) && def.name == method.name && def.kind == DefKind::Method
                             })
                             .map(|def| def.id)
                         else {
@@ -205,13 +203,7 @@ impl Lowerer {
 
     fn push_def(&mut self, parent: Option<DefId>, name: String, kind: DefKind) -> DefId {
         let id = DefId(self.defs.len());
-        self.defs.push(Def {
-            id,
-            parent,
-            name,
-            kind,
-            references: Vec::new(),
-        });
+        self.defs.push(Def { id, parent, name, kind, references: Vec::new() });
         id
     }
 
@@ -258,12 +250,7 @@ impl Lowerer {
             }
             Expr::Block(block) => self.record_block_refs(owner, block),
             Expr::Unsafe(block, _) => self.record_block_refs(owner, block),
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
+            Expr::If { condition, then_branch, else_branch, .. } => {
                 self.record_expr_ref(owner, condition);
                 self.record_block_refs(owner, then_branch);
                 if let Some(else_branch) = else_branch {
@@ -271,9 +258,7 @@ impl Lowerer {
                 }
             }
             Expr::Loop { body, .. } => self.record_block_refs(owner, body),
-            Expr::While {
-                condition, body, ..
-            } => {
+            Expr::While { condition, body, .. } => {
                 self.record_expr_ref(owner, condition);
                 self.record_block_refs(owner, body);
             }
@@ -355,18 +340,13 @@ impl Lowerer {
 
     fn resolve_ty(&self, ty: &Ty) -> Option<DefId> {
         match ty {
-            Ty::Path(path, _) | Ty::Generic { path, .. } if path.len() == 1 => {
-                self.top_level.get(&path[0]).copied()
-            }
+            Ty::Path(path, _) | Ty::Generic { path, .. } if path.len() == 1 => self.top_level.get(&path[0]).copied(),
             _ => None,
         }
     }
 
     fn find_child(&self, parent_name: &str, child_name: &str) -> Option<DefId> {
         let parent = self.top_level.get(parent_name).copied()?;
-        self.defs
-            .iter()
-            .find(|def| def.parent == Some(parent) && def.name == child_name)
-            .map(|def| def.id)
+        self.defs.iter().find(|def| def.parent == Some(parent) && def.name == child_name).map(|def| def.id)
     }
 }

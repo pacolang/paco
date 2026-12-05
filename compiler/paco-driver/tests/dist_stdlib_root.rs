@@ -78,7 +78,12 @@ fn resolves_std_from_an_unpacked_distribution_with_no_checkout_and_no_env() {
         .arg(&input)
         .output()
         .unwrap();
-    assert!(output.status.success(), "stdout: {}\nstderr: {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// The same fake distribution, but without `stdlib::marker` — proves a program
@@ -106,5 +111,10 @@ fn a_prelude_only_program_needs_nothing_but_the_distribution_core() {
         .arg(&input)
         .output()
         .unwrap();
-    assert!(output.status.success(), "stdout: {}\nstderr: {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

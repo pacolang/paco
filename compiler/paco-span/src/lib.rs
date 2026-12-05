@@ -26,11 +26,7 @@ pub struct Span {
 
 impl Span {
     pub fn new(file_id: FileId, start: usize, end: usize) -> Self {
-        Self {
-            file_id,
-            start,
-            end,
-        }
+        Self { file_id, start, end }
     }
 
     pub fn new_root(start: usize, end: usize) -> Self {
@@ -71,11 +67,7 @@ pub struct Location {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SourceMapError {
     UnknownFile(FileId),
-    InvalidSpan {
-        start: usize,
-        end: usize,
-        len: usize,
-    },
+    InvalidSpan { start: usize, end: usize, len: usize },
 }
 
 impl fmt::Display for SourceMapError {
@@ -109,37 +101,23 @@ impl SourceMap {
 
     pub fn add_file(&mut self, name: impl Into<String>, text: impl Into<String>) -> FileId {
         let id = FileId::new(self.files.len() as u32);
-        self.files.push(SourceFile {
-            name: name.into(),
-            text: text.into(),
-        });
+        self.files.push(SourceFile { name: name.into(), text: text.into() });
         id
     }
 
     pub fn source(&self, file_id: FileId) -> Option<&str> {
-        self.files
-            .get(file_id.index())
-            .map(|file| file.text.as_str())
+        self.files.get(file_id.index()).map(|file| file.text.as_str())
     }
 
     pub fn file_name(&self, file_id: FileId) -> Option<&str> {
-        self.files
-            .get(file_id.index())
-            .map(|file| file.name.as_str())
+        self.files.get(file_id.index()).map(|file| file.name.as_str())
     }
 
     pub fn location(&self, span: Span) -> Result<Location, SourceMapError> {
-        let file = self
-            .files
-            .get(span.file_id.index())
-            .ok_or(SourceMapError::UnknownFile(span.file_id))?;
+        let file = self.files.get(span.file_id.index()).ok_or(SourceMapError::UnknownFile(span.file_id))?;
         let len = file.text.len();
         if span.start > span.end || span.end > len {
-            return Err(SourceMapError::InvalidSpan {
-                start: span.start,
-                end: span.end,
-                len,
-            });
+            return Err(SourceMapError::InvalidSpan { start: span.start, end: span.end, len });
         }
 
         Ok(Location {

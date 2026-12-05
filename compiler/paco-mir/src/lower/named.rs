@@ -53,7 +53,12 @@ impl<'a> Lowerer<'a> {
 
     /// The instance a call with these type arguments reaches, and the hidden
     /// dimension arguments it takes.
-    pub(super) fn instance_of(&self, owner: Option<&str>, callee: Option<&FnDecl>, symbolic_args: &[Type]) -> (Vec<Type>, Vec<Slot>) {
+    pub(super) fn instance_of(
+        &self,
+        owner: Option<&str>,
+        callee: Option<&FnDecl>,
+        symbolic_args: &[Type],
+    ) -> (Vec<Type>, Vec<Slot>) {
         let owner_params = self.callee_params(owner);
         let key = instance_args(owner_params, callee, symbolic_args);
         let slots = hidden_slots(owner_params, callee, &key);
@@ -108,7 +113,9 @@ impl<'a> Lowerer<'a> {
     }
 
     fn extent_of_argument(&mut self, callee: &FnDecl, name: &str, args: &[(Operand, Type)]) -> Option<Operand> {
-        let offset = usize::from(callee.params.first().is_some_and(|param| matches!(&param.pattern, Pat::Ident(name, _) if name == "self")));
+        let offset = usize::from(
+            callee.params.first().is_some_and(|param| matches!(&param.pattern, Pat::Ident(name, _) if name == "self")),
+        );
         for (index, param) in callee.params.iter().enumerate().skip(offset) {
             let Some(axis) = ty_axis(&param.ty, name, self.registry) else { continue };
             let (operand, ty) = args.get(index)?.clone();
@@ -193,7 +200,11 @@ impl<'a> Lowerer<'a> {
     fn panic_if(&mut self, condition: Operand, message: &str) {
         let fail = self.reserve_block();
         let next = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: condition, targets: vec![(1, fail)], otherwise: next });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: condition,
+            targets: vec![(1, fail)],
+            otherwise: next,
+        });
         self.switch_to(fail);
         self.lower_panic(Operand::Constant(Constant::Str(message.to_string())));
         self.finish_current(Terminator::Goto(next));
@@ -250,24 +261,41 @@ impl<'a> Lowerer<'a> {
     /// Whether `left * right` overflows, decided with divisions that cannot.
     fn mul_overflows(&mut self, left: Operand, right: Operand) -> Operand {
         let result = self.declare_local(None, Type::Bool, false);
-        let set = |this: &mut Self, value: Operand| this.push(Statement::Assign(Place::Local(result), Rvalue::Use(value)));
+        let set =
+            |this: &mut Self, value: Operand| this.push(Statement::Assign(Place::Local(result), Rvalue::Use(value)));
         set(self, Operand::Constant(Constant::Bool(false)));
         let join = self.reserve_block();
         let left_zero = self.compare(BinOp::Eq, left.clone(), int(0));
         let right_zero = self.compare(BinOp::Eq, right.clone(), int(0));
         let trivial = self.compare(BinOp::Or, left_zero, right_zero);
         let check = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: trivial, targets: vec![(1, join)], otherwise: check });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: trivial,
+            targets: vec![(1, join)],
+            otherwise: check,
+        });
         self.switch_to(check);
         let left_positive = self.compare(BinOp::Gt, left.clone(), int(0));
         let right_positive = self.compare(BinOp::Gt, right.clone(), int(0));
         let (pp, pn, np, nn) = (self.reserve_block(), self.reserve_block(), self.reserve_block(), self.reserve_block());
         let (left_pos, left_neg) = (self.reserve_block(), self.reserve_block());
-        self.finish_current(Terminator::SwitchInt { discriminant: left_positive, targets: vec![(1, left_pos)], otherwise: left_neg });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: left_positive,
+            targets: vec![(1, left_pos)],
+            otherwise: left_neg,
+        });
         self.switch_to(left_pos);
-        self.finish_current(Terminator::SwitchInt { discriminant: right_positive.clone(), targets: vec![(1, pp)], otherwise: pn });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: right_positive.clone(),
+            targets: vec![(1, pp)],
+            otherwise: pn,
+        });
         self.switch_to(left_neg);
-        self.finish_current(Terminator::SwitchInt { discriminant: right_positive, targets: vec![(1, np)], otherwise: nn });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: right_positive,
+            targets: vec![(1, np)],
+            otherwise: nn,
+        });
         let (max, min) = (int(i64::MAX), int(i64::MIN));
         let cases = [
             (pp, left.clone(), BinOp::Gt, max.clone(), right.clone()),
@@ -315,7 +343,10 @@ impl<'a> Lowerer<'a> {
                 None => Place::Local(local),
                 Some(field) => {
                     let base = match &base_ty {
-                        Type::Borrow { .. } => Place::Deref { address: Box::new(Operand::Copy(Place::Local(local))), ty: strip_borrow(&base_ty).clone() },
+                        Type::Borrow { .. } => Place::Deref {
+                            address: Box::new(Operand::Copy(Place::Local(local))),
+                            ty: strip_borrow(&base_ty).clone(),
+                        },
                         _ => Place::Local(local),
                     };
                     Place::Field { base: Box::new(base), field: field.clone() }
@@ -356,7 +387,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn store_dimension_captures(&mut self, base: Local, offset: i64, dims: &[(String, Operand)]) {
         for (index, (_, value)) in dims.iter().enumerate() {
             let slot = self.offset_address(base, offset + (index as i64) * 8);
-            self.push(Statement::Store { address: Operand::Copy(Place::Local(slot)), value: value.clone(), ty: Type::Int(I64) });
+            self.push(Statement::Store {
+                address: Operand::Copy(Place::Local(slot)),
+                value: value.clone(),
+                ty: Type::Int(I64),
+            });
         }
     }
 
@@ -364,7 +399,10 @@ impl<'a> Lowerer<'a> {
         for (index, (name, _)) in dims.iter().enumerate() {
             let slot = self.offset_address(base, offset + (index as i64) * 8);
             let value = self.declare_local(None, Type::Int(I64), false);
-            self.push(Statement::Assign(Place::Local(value), Rvalue::Load { address: Operand::Copy(Place::Local(slot)), ty: Type::Int(I64) }));
+            self.push(Statement::Assign(
+                Place::Local(value),
+                Rvalue::Load { address: Operand::Copy(Place::Local(slot)), ty: Type::Int(I64) },
+            ));
             self.atom_values.insert(name.clone(), Operand::Copy(Place::Local(value)));
         }
     }
@@ -374,7 +412,13 @@ impl<'a> Lowerer<'a> {
     }
 
     /// `dim`, `with_dims`, `as_dims`, `assume_dims` and `erase_dims`.
-    pub(super) fn lower_dim_intrinsic(&mut self, receiver: &Expr, method: &str, args: &[Expr], call_expr: &Expr) -> Operand {
+    pub(super) fn lower_dim_intrinsic(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[Expr],
+        call_expr: &Expr,
+    ) -> Operand {
         let receiver_symbolic = self.symbolic_type_of(receiver);
         let receiver_ty = self.type_of(receiver);
         let result_ty = self.type_of(call_expr);
@@ -384,7 +428,8 @@ impl<'a> Lowerer<'a> {
                     [Expr::Literal(Literal::Int(axis), _)] => *axis as usize,
                     _ => panic!("`dim` takes a literal axis, checked by the type checker"),
                 };
-                let slot = slots_of(&receiver_symbolic, self.registry).get(axis).cloned().unwrap_or(Type::Dim(Dim::Dyn));
+                let slot =
+                    slots_of(&receiver_symbolic, self.registry).get(axis).cloned().unwrap_or(Type::Dim(Dim::Dyn));
                 if slot == Type::Dim(Dim::Dyn) {
                     let place = self.lower_place(receiver);
                     return self.emit_extent(Operand::Copy(place), &receiver_ty, axis).unwrap_or(int(-1));
@@ -401,7 +446,14 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn lower_refinement(&mut self, receiver: &Expr, source: &Type, receiver_ty: &Type, method: &str, call_expr: &Expr) -> Operand {
+    fn lower_refinement(
+        &mut self,
+        receiver: &Expr,
+        source: &Type,
+        receiver_ty: &Type,
+        method: &str,
+        call_expr: &Expr,
+    ) -> Operand {
         let result_ty = self.type_of(call_expr);
         let result_symbolic = self.symbolic_type_of(call_expr);
         let target = match &result_symbolic {
@@ -422,7 +474,9 @@ impl<'a> Lowerer<'a> {
         if checked {
             for (axis, from, to) in &checks {
                 let observed = match from {
-                    Type::Dim(Dim::Dyn) => self.emit_extent(Operand::Copy(place.clone()), receiver_ty, *axis).unwrap_or(int(-1)),
+                    Type::Dim(Dim::Dyn) => {
+                        self.emit_extent(Operand::Copy(place.clone()), receiver_ty, *axis).unwrap_or(int(-1))
+                    }
                     _ => self.dim_value(from, &from.name()),
                 };
                 let expected = self.dim_value(to, &to.name());
@@ -436,7 +490,11 @@ impl<'a> Lowerer<'a> {
                 let bad = self.compare(BinOp::Or, negative, differ);
                 let fail = self.reserve_block();
                 let next = self.reserve_block();
-                self.finish_current(Terminator::SwitchInt { discriminant: bad, targets: vec![(1, fail)], otherwise: next });
+                self.finish_current(Terminator::SwitchInt {
+                    discriminant: bad,
+                    targets: vec![(1, fail)],
+                    otherwise: next,
+                });
                 self.switch_to(fail);
                 let error = self.dim_error(&result_ty, *axis, to, expected, observed);
                 self.push(Statement::Assign(
@@ -469,7 +527,14 @@ impl<'a> Lowerer<'a> {
         if is_copy(&result_ty) { Operand::Copy(Place::Local(out)) } else { Operand::Move(Place::Local(out)) }
     }
 
-    fn dim_error(&mut self, result_ty: &Type, axis: usize, target: &Type, bound: Operand, observed: Operand) -> Operand {
+    fn dim_error(
+        &mut self,
+        result_ty: &Type,
+        axis: usize,
+        target: &Type,
+        bound: Operand,
+        observed: Operand,
+    ) -> Operand {
         let Type::Enum(_, args) = result_ty else { panic!("a refinement returns `Result`") };
         let error_ty = args[1].clone();
         let Type::Struct(error_name, _) = &error_ty else { panic!("`DimError` is a struct") };
@@ -477,7 +542,8 @@ impl<'a> Lowerer<'a> {
             Type::Generic(name) => self.typed.atom(name).map(|info| info.origin_text.clone()).unwrap_or_default(),
             _ => String::new(),
         };
-        let order = self.registry.struct_field_order(error_name).unwrap_or_else(|| panic!("unknown struct `{error_name}`"));
+        let order =
+            self.registry.struct_field_order(error_name).unwrap_or_else(|| panic!("unknown struct `{error_name}`"));
         let fields = order
             .iter()
             .map(|field| match *field {
@@ -501,8 +567,11 @@ fn ty_axis(ty: &Ty, name: &str, registry: &TypeRegistry<'_>) -> Option<usize> {
     match ty {
         Ty::Borrow { ty, .. } => ty_axis(ty, name, registry),
         Ty::Generic { path, args, .. } => {
-            let params: Vec<&GenericParam> =
-                registry.owner_generics(&path.join("::")).iter().filter(|param| param.kind != GenericParamKind::Lifetime).collect();
+            let params: Vec<&GenericParam> = registry
+                .owner_generics(&path.join("::"))
+                .iter()
+                .filter(|param| param.kind != GenericParamKind::Lifetime)
+                .collect();
             let has_pack = params.last().is_some_and(|param| param.is_pack());
             let mut axis = 0;
             for (index, arg) in args.iter().enumerate() {

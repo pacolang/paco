@@ -18,11 +18,7 @@ fn monotonic_suffix() -> u128 {
 fn a_qualified_function_call_resolves_and_runs() {
     let dir = temp_dir("qualified_call_run");
     fs::write(dir.join("a.paco"), "pub fn double(x: i64) -> i64 { x * 2 }\n").unwrap();
-    fs::write(
-        dir.join("b.paco"),
-        "use a;\n\nfn main() {\n    print(a::double(3))\n}\n",
-    )
-    .unwrap();
+    fs::write(dir.join("b.paco"), "use a;\n\nfn main() {\n    print(a::double(3))\n}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "run", dir.join("b.paco").to_str().unwrap()]).unwrap();
     let output = run(cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
@@ -42,7 +38,8 @@ fn a_qualified_function_call_matches_run_and_release_build() {
     let run_cli = Cli::try_parse_from(["paco", "run", entry.to_str().unwrap()]).unwrap();
     let run_output = run(run_cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
 
-    let build_cli = Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", entry.to_str().unwrap()]).unwrap();
+    let build_cli =
+        Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", entry.to_str().unwrap()]).unwrap();
     run(build_cli).unwrap_or_else(|error| panic!("`paco build` failed: {error}"));
 
     let binary_path = entry.with_extension(std::env::consts::EXE_EXTENSION);
@@ -101,11 +98,7 @@ fn a_missing_use_target_is_a_clear_compile_error_not_a_panic() {
 fn a_transitive_import_resolves() {
     let dir = temp_dir("transitive");
     fs::write(dir.join("a.paco"), "pub fn helper() -> i64 { 42 }\n").unwrap();
-    fs::write(
-        dir.join("b.paco"),
-        "use a;\n\npub fn forward() -> i64 { a::helper() }\n",
-    )
-    .unwrap();
+    fs::write(dir.join("b.paco"), "use a;\n\npub fn forward() -> i64 { a::helper() }\n").unwrap();
     let entry = dir.join("c.paco");
     fs::write(&entry, "use b;\n\nfn main() {\n    print(b::forward())\n}\n").unwrap();
 
@@ -135,11 +128,7 @@ fn a_circular_use_is_rejected_with_a_clear_error_not_a_hang() {
 fn a_pub_item_from_the_same_file_remains_usable_without_use() {
     let dir = temp_dir("same_file");
     let entry = dir.join("main.paco");
-    fs::write(
-        &entry,
-        "pub fn helper() -> i64 { 7 }\n\nfn main() {\n    print(helper())\n}\n",
-    )
-    .unwrap();
+    fs::write(&entry, "pub fn helper() -> i64 { 7 }\n\nfn main() {\n    print(helper())\n}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "run", entry.to_str().unwrap()]).unwrap();
     let output = run(cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
@@ -153,7 +142,11 @@ fn a_prelude_injected_function_resolves_and_runs_with_no_use() {
     let std = tempfile::tempdir().unwrap();
     let source_std = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stdlib");
     copy_dir(&source_std, std.path());
-    fs::write(std.path().join("core/prelude_probe.paco"), "module core;\n\npub fn prelude_probe() -> i64 {\n    99\n}\n").unwrap();
+    fs::write(
+        std.path().join("core/prelude_probe.paco"),
+        "module core;\n\npub fn prelude_probe() -> i64 {\n    99\n}\n",
+    )
+    .unwrap();
 
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("main.paco");

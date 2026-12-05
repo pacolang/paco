@@ -35,8 +35,10 @@ impl Lowerer<'_> {
                 ));
             }
             "checked" => {
-                let none = Rvalue::Aggregate { ty: result_ty.clone(), variant: Some("None".to_string()), fields: Vec::new() };
-                let some = Rvalue::Aggregate { ty: result_ty, variant: Some("Some".to_string()), fields: vec![wrapped] };
+                let none =
+                    Rvalue::Aggregate { ty: result_ty.clone(), variant: Some("None".to_string()), fields: Vec::new() };
+                let some =
+                    Rvalue::Aggregate { ty: result_ty, variant: Some("Some".to_string()), fields: vec![wrapped] };
                 self.assign_by_condition(overflowed, result, none, some);
             }
             _ => {
@@ -74,7 +76,11 @@ impl Lowerer<'_> {
         let then_id = self.reserve_block();
         let else_id = self.reserve_block();
         let join_id = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: condition, targets: vec![(1, then_id)], otherwise: else_id });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: condition,
+            targets: vec![(1, then_id)],
+            otherwise: else_id,
+        });
         self.switch_to(then_id);
         self.push(Statement::Assign(Place::Local(target), when_true));
         self.finish_current(Terminator::Goto(join_id));

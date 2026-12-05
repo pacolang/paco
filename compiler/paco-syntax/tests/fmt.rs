@@ -1,8 +1,6 @@
 use paco_diag::Reporter;
 use paco_span::{SourceMap, Span};
-use paco_syntax::ast::{
-    AssocTypeDecl, Block, FnSignature, Item, Module, Param, Pat, TraitDecl, Ty,
-};
+use paco_syntax::ast::{AssocTypeDecl, Block, FnSignature, Item, Module, Param, Pat, TraitDecl, Ty};
 use paco_syntax::fmt::format_module;
 use paco_syntax::{lex::lex, parse::parse_module};
 
@@ -33,21 +31,13 @@ fn formats_a_trait_with_abstract_method_default_method_and_assoc_type() {
                     generics: Vec::new(),
                     params: Vec::new(),
                     return_ty: None,
-                    body: Some(Block {
-                        stmts: Vec::new(),
-                        tail: None,
-                        span,
-                    }),
+                    body: Some(Block { stmts: Vec::new(), tail: None, span }),
                     attrs: Vec::new(),
                     span,
                 },
             ],
             consts: Vec::new(),
-            assoc_types: vec![AssocTypeDecl {
-                name: "Output".to_string(),
-                default: None,
-                span,
-            }],
+            assoc_types: vec![AssocTypeDecl { name: "Output".to_string(), default: None, span }],
             is_pub: false,
             attrs: Vec::new(),
             span,
@@ -164,7 +154,8 @@ fn formatter_emits_semicolons_and_is_idempotent() {
 
 #[test]
 fn bitwise_operators_round_trip_through_parse_and_fmt() {
-    let source = "fn main() {\n    let m = (a | b) & ~c ^ d << 2 >> e;\n    let n = a & b == 0;\n    let o = (a + b) << 1;\n}\n";
+    let source =
+        "fn main() {\n    let m = (a | b) & ~c ^ d << 2 >> e;\n    let n = a & b == 0;\n    let o = (a + b) << 1;\n}\n";
     let formatted = format_module(&parse_source(source), Some(source));
     assert!(formatted.contains("(a | b) & ~c ^ d << 2 >> e"), "{formatted}");
     assert!(formatted.contains("a & b == 0"), "{formatted}");

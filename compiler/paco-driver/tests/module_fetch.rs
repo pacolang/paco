@@ -1,7 +1,11 @@
 use std::{fs, path::PathBuf, process::Command};
 
 use clap::Parser;
-use paco_driver::{Cli, git, manifest, pkg_cache::{self, RefKind}, run};
+use paco_driver::{
+    Cli, git, manifest,
+    pkg_cache::{self, RefKind},
+    run,
+};
 
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
@@ -12,7 +16,8 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
+    let output =
+        Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
     assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -93,7 +98,11 @@ fn mod_tidy_with_no_manifest_present_is_a_clear_error_not_a_panic() {
 fn mod_tidy_reports_an_unused_manifest_entry() {
     let dir = temp_dir("tidy_unused");
     let manifest_path = dir.join("paco.mod");
-    fs::write(&manifest_path, "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n").unwrap();
+    fs::write(
+        &manifest_path,
+        "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n",
+    )
+    .unwrap();
     fs::write(dir.join("main.paco"), "fn main() {}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "mod", "tidy", manifest_path.to_str().unwrap()]).unwrap();
@@ -124,7 +133,11 @@ fn mod_tidy_reports_a_used_dependency_missing_from_the_manifest() {
 fn mod_tidy_reports_nothing_when_every_dependency_is_used() {
     let dir = temp_dir("tidy_clean");
     let manifest_path = dir.join("paco.mod");
-    fs::write(&manifest_path, "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n").unwrap();
+    fs::write(
+        &manifest_path,
+        "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n",
+    )
+    .unwrap();
     fs::write(dir.join("main.paco"), "use example.com/team/json;\n\nfn main() {}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "mod", "tidy", manifest_path.to_str().unwrap()]).unwrap();
@@ -153,24 +166,43 @@ fn paco() -> Command {
 
 #[test]
 fn a_fetched_dependencys_item_is_usable_after_use() {
-    let repo = throwaway_dependency_repo("e2e_single_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 42 }\n")]);
+    let repo =
+        throwaway_dependency_repo("e2e_single_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 42 }\n")]);
     let cache_root = temp_dir("e2e_single_cache");
     let program_dir = temp_dir("e2e_single_program");
 
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/json", "v1.0.0", RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/json",
+        "v1.0.0",
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     fs::write(
         program_dir.join("paco.mod"),
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.0.0\"\n",
     )
     .unwrap();
     manifest::Lockfile {
-        packages: vec![manifest::LockedPackage { path: "example.com/team/json".to_string(), tag: Some("v1.0.0".to_string()), commit: fetched.commit, ..Default::default() }],
+        packages: vec![manifest::LockedPackage {
+            path: "example.com/team/json".to_string(),
+            tag: Some("v1.0.0".to_string()),
+            commit: fetched.commit,
+            ..Default::default()
+        }],
     }
     .write(&program_dir.join("paco.lock"))
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n",
+    )
+    .unwrap();
 
-    let output = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let output =
+        paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
@@ -184,7 +216,8 @@ fn a_fetched_dependencys_item_is_usable_after_use() {
 
 #[test]
 fn a_dependency_requiring_a_newer_compiler_fails_before_compiling() {
-    let repo = throwaway_dependency_repo("e2e_version_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 42 }\n")]);
+    let repo =
+        throwaway_dependency_repo("e2e_version_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 42 }\n")]);
     // The throwaway "dependency" declares its own paco.mod (committed
     // alongside src/), the way a real fetched dependency might.
     fs::write(repo.join("paco.mod"), "module = \"example.com/team/json\"\npaco = \">=0.4\"\n").unwrap();
@@ -194,18 +227,35 @@ fn a_dependency_requiring_a_newer_compiler_fails_before_compiling() {
 
     let cache_root = temp_dir("e2e_version_cache");
     let program_dir = temp_dir("e2e_version_program");
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/json", "v1.0.0", RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/json",
+        "v1.0.0",
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     fs::write(
         program_dir.join("paco.mod"),
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.0.0\"\n",
     )
     .unwrap();
     manifest::Lockfile {
-        packages: vec![manifest::LockedPackage { path: "example.com/team/json".to_string(), tag: Some("v1.0.0".to_string()), commit: fetched.commit, ..Default::default() }],
+        packages: vec![manifest::LockedPackage {
+            path: "example.com/team/json".to_string(),
+            tag: Some("v1.0.0".to_string()),
+            commit: fetched.commit,
+            ..Default::default()
+        }],
     }
     .write(&program_dir.join("paco.lock"))
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n",
+    )
+    .unwrap();
 
     let output = paco()
         .arg("run")
@@ -228,21 +278,39 @@ fn a_dependency_requiring_a_newer_compiler_fails_before_compiling() {
 
 #[test]
 fn no_paco_field_anywhere_builds_with_no_version_check() {
-    let repo = throwaway_dependency_repo("e2e_no_range_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 7 }\n")]);
+    let repo =
+        throwaway_dependency_repo("e2e_no_range_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 7 }\n")]);
     let cache_root = temp_dir("e2e_no_range_cache");
     let program_dir = temp_dir("e2e_no_range_program");
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/json", "v1.0.0", RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/json",
+        "v1.0.0",
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     fs::write(
         program_dir.join("paco.mod"),
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.0.0\"\n",
     )
     .unwrap();
     manifest::Lockfile {
-        packages: vec![manifest::LockedPackage { path: "example.com/team/json".to_string(), tag: Some("v1.0.0".to_string()), commit: fetched.commit, ..Default::default() }],
+        packages: vec![manifest::LockedPackage {
+            path: "example.com/team/json".to_string(),
+            tag: Some("v1.0.0".to_string()),
+            commit: fetched.commit,
+            ..Default::default()
+        }],
     }
     .write(&program_dir.join("paco.lock"))
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use example.com/team/json;\n\nfn main() {\n    print(json::value())\n}\n",
+    )
+    .unwrap();
 
     let output = paco()
         .arg("run")
@@ -270,7 +338,15 @@ fn each_module_in_a_multi_module_dependency_is_independently_importable() {
     let cache_root = temp_dir("e2e_multi_cache");
     let program_dir = temp_dir("e2e_multi_program");
 
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/toolkit", "v1.0.0", RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/toolkit",
+        "v1.0.0",
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     fs::write(
         program_dir.join("paco.mod"),
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/toolkit\" = \"v1.0.0\"\n",
@@ -292,7 +368,8 @@ fn each_module_in_a_multi_module_dependency_is_independently_importable() {
     )
     .unwrap();
 
-    let output = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let output =
+        paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n");
@@ -347,12 +424,17 @@ fn a_path_dependency_resolves_and_runs_with_no_paco_get_and_no_cache() {
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/local\" = { path = \"local\" }\n",
     )
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/local;\n\nfn main() {\n    print(local::value())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use example.com/team/local;\n\nfn main() {\n    print(local::value())\n}\n",
+    )
+    .unwrap();
 
     // No `paco get` run at all, and PACO_PKG_CACHE points at a directory
     // that does not exist -- a path dependency must never touch it.
     let unused_cache_dir = program_dir.join("this-directory-does-not-exist");
-    let output = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &unused_cache_dir).output().unwrap();
+    let output =
+        paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &unused_cache_dir).output().unwrap();
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "9\n");
@@ -369,7 +451,15 @@ fn a_branch_dependencys_item_is_usable_after_use() {
     let cache_root = temp_dir("branch_e2e_cache");
     let program_dir = temp_dir("branch_e2e_program");
 
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/dev", "dev", RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/dev",
+        "dev",
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     fs::write(
         program_dir.join("paco.mod"),
         "module = \"example.com/myprogram\"\n\n[dependencies]\n\"example.com/team/dev\" = { branch = \"dev\" }\n",
@@ -385,9 +475,11 @@ fn a_branch_dependencys_item_is_usable_after_use() {
     }
     .write(&program_dir.join("paco.lock"))
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/dev;\n\nfn main() {\n    print(dev::value())\n}\n").unwrap();
+    fs::write(program_dir.join("main.paco"), "use example.com/team/dev;\n\nfn main() {\n    print(dev::value())\n}\n")
+        .unwrap();
 
-    let output = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let output =
+        paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
@@ -404,7 +496,15 @@ fn a_rev_dependencys_item_is_usable_after_use() {
     let cache_root = temp_dir("rev_e2e_cache");
     let program_dir = temp_dir("rev_e2e_program");
 
-    let fetched = pkg_cache::fetch_into_cache(&cache_root, "example.com/team/pinned", &commit, RefKind::Commit, repo.to_str().unwrap(), None).unwrap();
+    let fetched = pkg_cache::fetch_into_cache(
+        &cache_root,
+        "example.com/team/pinned",
+        &commit,
+        RefKind::Commit,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
     assert_eq!(fetched.commit, commit);
     fs::write(
         program_dir.join("paco.mod"),
@@ -421,9 +521,14 @@ fn a_rev_dependencys_item_is_usable_after_use() {
     }
     .write(&program_dir.join("paco.lock"))
     .unwrap();
-    fs::write(program_dir.join("main.paco"), "use example.com/team/pinned;\n\nfn main() {\n    print(pinned::value())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use example.com/team/pinned;\n\nfn main() {\n    print(pinned::value())\n}\n",
+    )
+    .unwrap();
 
-    let output = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let output =
+        paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "6\n");
@@ -469,9 +574,13 @@ fn mod_tidy_recognizes_every_dependency_kind_as_declared_and_satisfied() {
 fn a_tag_only_manifest_and_lockfile_round_trip_unchanged() {
     // git-module-fetch task 8.6: the pre-task-8 shape (a bare-string tag,
     // no branch/rev/path table) is completely unaffected.
-    let manifest_source = "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n";
+    let manifest_source =
+        "module = \"example.com/myproject\"\n\n[dependencies]\n\"example.com/team/json\" = \"v1.2.0\"\n";
     let manifest = manifest::Manifest::parse(manifest_source).unwrap();
-    assert_eq!(manifest.dependencies, vec![("example.com/team/json".to_string(), manifest::DependencySource::Tag("v1.2.0".to_string()))]);
+    assert_eq!(
+        manifest.dependencies,
+        vec![("example.com/team/json".to_string(), manifest::DependencySource::Tag("v1.2.0".to_string()))]
+    );
 
     let lockfile = manifest::Lockfile {
         packages: vec![manifest::LockedPackage {
@@ -568,7 +677,12 @@ methods<T: Numeric + Add, const D: int...> Tensor<T, D...> {
 }
 "#;
 
-fn write_fake_library_path_dependency(program_dir: &std::path::Path, dependency_key: &str, module_source: &str, module_file_name: &str) {
+fn write_fake_library_path_dependency(
+    program_dir: &std::path::Path,
+    dependency_key: &str,
+    module_source: &str,
+    module_file_name: &str,
+) {
     fs::create_dir_all(program_dir.join("library_lib/src")).unwrap();
     fs::write(program_dir.join("library_lib/src").join(module_file_name), module_source).unwrap();
     fs::write(
@@ -620,7 +734,11 @@ fn old_blas_import_without_the_dependency_declared_is_a_build_error() {
 fn unmoved_std_modules_are_unaffected_by_the_alias_table() {
     let program_dir = temp_dir("unmoved_unaffected");
     // No `paco.mod` at all -- `stdlib::string` must resolve exactly as before.
-    fs::write(program_dir.join("main.paco"), "use stdlib::string;\n\nfn main() {\n    print(\"abc\".as_bytes().len())\n}\n").unwrap();
+    fs::write(
+        program_dir.join("main.paco"),
+        "use stdlib::string;\n\nfn main() {\n    print(\"abc\".as_bytes().len())\n}\n",
+    )
+    .unwrap();
 
     let output = paco().arg("run").arg(program_dir.join("main.paco")).output().unwrap();
 

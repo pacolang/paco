@@ -1,8 +1,8 @@
 //! AST → MIR lowering.
 
+mod hash;
 mod named;
 mod overflow;
-mod hash;
 
 use std::collections::HashMap;
 
@@ -10,11 +10,11 @@ use paco_borrow::DropPlan;
 use paco_resolve::LocalId;
 use paco_span::Span;
 use paco_syntax::ast::UnaryOp as AstUnOp;
-use paco_syntax::parse::expr_span;
 use paco_syntax::ast::{
-    BinaryOp, Block, ClosureParam, EnumDecl, Expr, FnDecl, GenericParam, GenericParamKind, Item, Literal, MatchArm, Module,
-    Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, walk_expr,
+    BinaryOp, Block, ClosureParam, EnumDecl, Expr, FnDecl, GenericParam, GenericParamKind, Item, Literal, MatchArm,
+    Module, Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, walk_expr,
 };
+use paco_syntax::parse::expr_span;
 use paco_types::{FloatWidth, IntWidth, Type, TypedModule};
 
 use crate::body::{
@@ -184,7 +184,9 @@ impl<'a> TypeRegistry<'a> {
                 Item::Methods(block) if matches!(block.target, Ty::Slice(..)) => {
                     self.slice_generics = &block.generics;
                     for method in &block.methods {
-                        self.extensions.entry((paco_types::SLICE_TYPE_NAME.to_string(), method.name.clone())).or_insert(method);
+                        self.extensions
+                            .entry((paco_types::SLICE_TYPE_NAME.to_string(), method.name.clone()))
+                            .or_insert(method);
                     }
                 }
                 Item::Methods(block) => {
@@ -305,8 +307,12 @@ impl<'a> TypeRegistry<'a> {
                             [Ty::Expand(name, _)] if generics.contains(name) => Type::Generic(name.clone()),
                             rest => Type::Pack(rest.iter().map(dimension).collect()),
                         },
-                        GenericParamKind::Const(_) | GenericParamKind::Dim => args.get(index).map_or(Type::Unknown, dimension),
-                        _ => args.get(index).map_or(Type::Unknown, |arg| self.resolve_ty_identity_with_generics(arg, generics)),
+                        GenericParamKind::Const(_) | GenericParamKind::Dim => {
+                            args.get(index).map_or(Type::Unknown, dimension)
+                        }
+                        _ => args
+                            .get(index)
+                            .map_or(Type::Unknown, |arg| self.resolve_ty_identity_with_generics(arg, generics)),
                     });
                 }
                 if self.structs.contains_key(&key) { Type::Struct(key, out) } else { Type::Enum(key, out) }
@@ -356,22 +362,11 @@ impl<'a> TypeRegistry<'a> {
     }
 
     fn struct_field_order(&self, struct_name: &str) -> Option<Vec<&str>> {
-        Some(
-            self.structs
-                .get(struct_name)?
-                .fields
-                .iter()
-                .map(|field| field.name.as_str())
-                .collect(),
-        )
+        Some(self.structs.get(struct_name)?.fields.iter().map(|field| field.name.as_str()).collect())
     }
 
     fn variant_index(&self, enum_name: &str, variant_name: &str) -> Option<usize> {
-        self.enums
-            .get(enum_name)?
-            .variants
-            .iter()
-            .position(|variant| variant.name == variant_name)
+        self.enums.get(enum_name)?.variants.iter().position(|variant| variant.name == variant_name)
     }
 
     fn find_enum_by_variant(&self, variant_name: &str) -> Option<&str> {
@@ -458,12 +453,7 @@ impl InstantiationRegistry {
         let mangled = mangled_name(method_name, type_args);
         let is_new = self.seen.borrow_mut().insert(key.clone());
         if is_new {
-            let count = self
-                .seen
-                .borrow()
-                .iter()
-                .filter(|(name, _)| name == method_name)
-                .count();
+            let count = self.seen.borrow().iter().filter(|(name, _)| name == method_name).count();
             if count >= self.max_instantiations.get() {
                 panic!(
                     "generic method `{method_name}` exceeded the instantiation cap ({} distinct sets of \
@@ -568,7 +558,9 @@ fn mangle_type(ty: &Type) -> String {
             Some(value) => format!("d{value}"),
             None => format!("dexpr{}", expr.normal_form().replace(' ', "")),
         },
-        Type::Pack(items) => format!("pack{}_{}", items.len(), items.iter().map(mangle_type).collect::<Vec<_>>().join("_")),
+        Type::Pack(items) => {
+            format!("pack{}_{}", items.len(), items.iter().map(mangle_type).collect::<Vec<_>>().join("_"))
+        }
         _ => "unknown".to_string(),
     }
 }
@@ -580,10 +572,7 @@ struct LoopTargets {
 }
 
 fn placeholder_block() -> BasicBlock {
-    BasicBlock {
-        statements: Vec::new(),
-        terminator: Terminator::Unreachable,
-    }
+    BasicBlock { statements: Vec::new(), terminator: Terminator::Unreachable }
 }
 
 /// A process-unique name for a `spawn`/`iter fn` thunk's outlined
@@ -709,7 +698,8 @@ impl<'a> Lowerer<'a> {
     /// scope in reverse binding order. Codegen skips locals that no longer
     /// own a value.
     fn drop_scopes_from(&mut self, depth: usize) {
-        let locals: Vec<Local> = self.scope_locals[depth..].iter().rev().flat_map(|scope| scope.iter().rev().copied()).collect();
+        let locals: Vec<Local> =
+            self.scope_locals[depth..].iter().rev().flat_map(|scope| scope.iter().rev().copied()).collect();
         for local in locals {
             self.drop_local(local);
         }
@@ -778,7 +768,8 @@ impl<'a> Lowerer<'a> {
             self.lower_panic(Operand::Constant(Constant::Str(message)));
             return Some(Operand::Constant(Constant::Int(0, IntWidth::I64)));
         }
-        let is_value = |ty: &Type| matches!(ty, Type::Dim(_)) || matches!(ty, Type::Generic(name) if paco_types::is_atom(name));
+        let is_value =
+            |ty: &Type| matches!(ty, Type::Dim(_)) || matches!(ty, Type::Generic(name) if paco_types::is_atom(name));
         match &bound {
             Type::Pack(items) => {
                 if !items.iter().all(is_value) {
@@ -817,11 +808,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_const(&mut self, name: &str) -> Operand {
-        let init = *self
-            .registry
-            .consts
-            .get(name)
-            .unwrap_or_else(|| panic!("unresolved local `{name}`"));
+        let init = *self.registry.consts.get(name).unwrap_or_else(|| panic!("unresolved local `{name}`"));
         match fold_const(init, &self.registry.consts, self.typed) {
             Some(constant) => Operand::Constant(constant),
             None => self.lower_operand(init),
@@ -860,10 +847,7 @@ impl<'a> Lowerer<'a> {
 
     fn finish_current(&mut self, terminator: Terminator) {
         let statements = std::mem::take(&mut self.statements);
-        self.blocks[self.current.0 as usize] = BasicBlock {
-            statements,
-            terminator,
-        };
+        self.blocks[self.current.0 as usize] = BasicBlock { statements, terminator };
         self.spans[self.current.0 as usize] =
             BlockSpans { statements: std::mem::take(&mut self.statement_spans), terminator: Some(self.span) };
     }
@@ -875,8 +859,15 @@ impl<'a> Lowerer<'a> {
         result
     }
 
-    fn into_body(self, profile: Profile, param_count: usize, return_ty: Type, span: Span) -> (Body, Vec<(String, Body)>) {
-        let body = Body { locals: self.locals, blocks: self.blocks, profile, param_count, return_ty, span, spans: self.spans };
+    fn into_body(
+        self,
+        profile: Profile,
+        param_count: usize,
+        return_ty: Type,
+        span: Span,
+    ) -> (Body, Vec<(String, Body)>) {
+        let body =
+            Body { locals: self.locals, blocks: self.blocks, profile, param_count, return_ty, span, spans: self.spans };
         (body, self.outlined)
     }
 
@@ -935,7 +926,8 @@ impl<'a> Lowerer<'a> {
                     let value = let_stmt.value.as_ref().expect("let without initializer");
                     let name = match &let_stmt.pattern {
                         Pat::Ident(name, _) => name.clone(),
-                        Pat::Tuple(patterns, _) if matches!(value, Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "channel")) => {
+                        Pat::Tuple(patterns, _) if matches!(value, Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "channel")) =>
+                        {
                             self.lower_channel_let(patterns, value);
                             return;
                         }
@@ -974,13 +966,7 @@ impl<'a> Lowerer<'a> {
     /// compiler's `Result` has no source-independent prelude enum
     /// registration, only a prelude *type name* used for signatures; see
     /// `lower_try`, which resolves `?` against the identical convention).
-    fn lower_ffi_result(
-        &mut self,
-        status: Operand,
-        result_ty: Type,
-        ok_value: Operand,
-        err_value: Operand,
-    ) -> Operand {
+    fn lower_ffi_result(&mut self, status: Operand, result_ty: Type, ok_value: Operand, err_value: Operand) -> Operand {
         assert!(matches!(result_ty, Type::Enum(..)), "expected an enum-typed FFI result, found {result_ty:?}");
         let result_local = self.declare_local(None, result_ty.clone(), false);
 
@@ -1018,10 +1004,7 @@ impl<'a> Lowerer<'a> {
     fn lower_empty_error_struct(&mut self, name: &str) -> Operand {
         let ty = Type::Struct(name.to_string(), Vec::new());
         let local = self.declare_local(None, ty.clone(), false);
-        self.push(Statement::Assign(
-            Place::Local(local),
-            Rvalue::Aggregate { ty, variant: None, fields: Vec::new() },
-        ));
+        self.push(Statement::Assign(Place::Local(local), Rvalue::Aggregate { ty, variant: None, fields: Vec::new() }));
         Operand::Move(Place::Local(local))
     }
 
@@ -1218,7 +1201,10 @@ impl<'a> Lowerer<'a> {
         self.push(Statement::Assign(Place::Local(value_ptr), pointer));
         let message = self.declare_local(None, Type::String, false);
         let message_ptr = self.declare_local(None, Type::Int(IntWidth::I64), false);
-        self.push(Statement::Assign(Place::Local(message_ptr), Rvalue::Ref { mutable: true, place: Place::Local(message) }));
+        self.push(Statement::Assign(
+            Place::Local(message_ptr),
+            Rvalue::Ref { mutable: true, place: Place::Local(message) },
+        ));
 
         let status_local = self.declare_local(None, Type::Int(IntWidth::I32), false);
         let resume = self.reserve_block();
@@ -1252,7 +1238,11 @@ impl<'a> Lowerer<'a> {
             Rvalue::Aggregate {
                 ty: result_ty,
                 variant: Some("Ok".to_string()),
-                fields: vec![if unit { Operand::Constant(Constant::Unit) } else { Operand::Move(Place::Local(value_local)) }],
+                fields: vec![if unit {
+                    Operand::Constant(Constant::Unit)
+                } else {
+                    Operand::Move(Place::Local(value_local))
+                }],
             },
         ));
         self.finish_current(Terminator::Goto(join_block));
@@ -1304,9 +1294,7 @@ impl<'a> Lowerer<'a> {
         };
 
         let (sender_ty, receiver_ty) = match self.type_of(value) {
-            Type::Tuple(elements) if elements.len() == 2 => {
-                (elements[0].clone(), elements[1].clone())
-            }
+            Type::Tuple(elements) if elements.len() == 2 => (elements[0].clone(), elements[1].clone()),
             other => panic!("channel<T>(...) should type-check to a 2-tuple, found {other:?}"),
         };
 
@@ -1328,11 +1316,7 @@ impl<'a> Lowerer<'a> {
         let resume = self.reserve_block();
         self.finish_current(Terminator::Call {
             target: CallTarget("paco_rt_channel".to_string()),
-            args: vec![
-                capacity,
-                Operand::Copy(Place::Local(sender_ptr)),
-                Operand::Copy(Place::Local(receiver_ptr)),
-            ],
+            args: vec![capacity, Operand::Copy(Place::Local(sender_ptr)), Operand::Copy(Place::Local(receiver_ptr))],
             destination: None,
             resume,
         });
@@ -1341,7 +1325,10 @@ impl<'a> Lowerer<'a> {
         let sender_local = self.declare_local(Some(tx_name.clone()), sender_ty, false);
         let receiver_local = self.declare_local(Some(rx_name.clone()), receiver_ty, false);
         self.push(Statement::Assign(Place::Local(sender_local), Rvalue::Use(Operand::Copy(Place::Local(raw_sender)))));
-        self.push(Statement::Assign(Place::Local(receiver_local), Rvalue::Use(Operand::Copy(Place::Local(raw_receiver)))));
+        self.push(Statement::Assign(
+            Place::Local(receiver_local),
+            Rvalue::Use(Operand::Copy(Place::Local(raw_receiver))),
+        ));
 
         self.bind(self.binding_id(tx), sender_local);
         self.bind(self.binding_id(rx), receiver_local);
@@ -1398,24 +1385,15 @@ impl<'a> Lowerer<'a> {
     /// exactly once, not per call site the way `lower_spawn` outlines a
     /// fresh thunk per `spawn` expression).
     fn lower_iter_fn_call(&mut self, name: &str, args: &[Expr], call_expr: &Expr) -> Operand {
-        let arg_values: Vec<(Type, Operand)> = args
-            .iter()
-            .map(|arg| (self.type_of(arg), self.lower_operand(arg)))
-            .collect();
+        let arg_values: Vec<(Type, Operand)> =
+            args.iter().map(|arg| (self.type_of(arg), self.lower_operand(arg))).collect();
 
         let captures_size = (arg_values.len() as i64) * 8;
         let buffer = self.declare_local(None, Type::Int(IntWidth::I64), false);
-        self.push(Statement::Assign(
-            Place::Local(buffer),
-            Rvalue::RawAlloc { size: captures_size as u64 },
-        ));
+        self.push(Statement::Assign(Place::Local(buffer), Rvalue::RawAlloc { size: captures_size as u64 }));
         for (index, (ty, operand)) in arg_values.into_iter().enumerate() {
             let slot_addr = self.offset_address(buffer, (index as i64) * 8);
-            self.push(Statement::Store {
-                address: Operand::Copy(Place::Local(slot_addr)),
-                value: operand,
-                ty,
-            });
+            self.push(Statement::Store { address: Operand::Copy(Place::Local(slot_addr)), value: operand, ty });
         }
 
         let thunk_addr = self.declare_local(None, Type::Int(IntWidth::I64), false);
@@ -1503,10 +1481,7 @@ impl<'a> Lowerer<'a> {
 
         let captures_size = ((captures.len() + dims.len()) as i64) * 8;
         let buffer = self.declare_local(None, Type::Int(IntWidth::I64), false);
-        self.push(Statement::Assign(
-            Place::Local(buffer),
-            Rvalue::RawAlloc { size: captures_size as u64 },
-        ));
+        self.push(Statement::Assign(Place::Local(buffer), Rvalue::RawAlloc { size: captures_size as u64 }));
         for (index, (_, local)) in captures.iter().enumerate() {
             let capture_ty = self.locals[local.0 as usize].ty.clone();
             let slot_addr = self.offset_address(buffer, (index as i64) * 8);
@@ -1515,18 +1490,15 @@ impl<'a> Lowerer<'a> {
             } else {
                 Operand::Move(Place::Local(*local))
             };
-            self.push(Statement::Store {
-                address: Operand::Copy(Place::Local(slot_addr)),
-                value,
-                ty: capture_ty,
-            });
+            self.push(Statement::Store { address: Operand::Copy(Place::Local(slot_addr)), value, ty: capture_ty });
         }
         self.store_dimension_captures(buffer, (captures.len() as i64) * 8, &dims);
 
         let thunk_addr = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(Place::Local(thunk_addr), Rvalue::FuncAddr(thunk_name)));
 
-        let result_len = if matches!(result_ty, Type::Unit | Type::Never) { 0 } else { self.layouts.size_of(&result_ty) as i64 };
+        let result_len =
+            if matches!(result_ty, Type::Unit | Type::Never) { 0 } else { self.layouts.size_of(&result_ty) as i64 };
 
         let handle_ty = Type::Struct("JoinHandle".to_string(), vec![result_ty]);
         let handle_local = self.declare_local(None, handle_ty, false);
@@ -1587,7 +1559,13 @@ impl<'a> Lowerer<'a> {
     /// captured variable from its 8-byte slot, lowers `operand` itself in
     /// that freshly bound scope, and writes the result through
     /// `result_out` (`Statement::Store`) instead of `Terminator::Return`.
-    fn outline_thunk(&mut self, operand: &Expr, captures: &[(LocalId, Local)], dims: &[(String, Operand)], result_ty: &Type) -> Body {
+    fn outline_thunk(
+        &mut self,
+        operand: &Expr,
+        captures: &[(LocalId, Local)],
+        dims: &[(String, Operand)],
+        result_ty: &Type,
+    ) -> Body {
         let mut thunk = Lowerer::new(
             self.typed,
             self.registry,
@@ -1643,7 +1621,10 @@ impl<'a> Lowerer<'a> {
             target: CallTarget("paco_calloc".to_string()),
             args: vec![
                 Operand::Constant(Constant::Int(1, IntWidth::I64)),
-                Operand::Constant(Constant::Int(8 + CLOSURE_CAPTURES_OFFSET + ((captures.len() + dims.len()) as i64) * 8, IntWidth::I64)),
+                Operand::Constant(Constant::Int(
+                    8 + CLOSURE_CAPTURES_OFFSET + ((captures.len() + dims.len()) as i64) * 8,
+                    IntWidth::I64,
+                )),
             ],
             destination: Some(Place::Local(header)),
             resume,
@@ -1663,7 +1644,8 @@ impl<'a> Lowerer<'a> {
             value: Operand::Copy(Place::Local(thunk_addr)),
             ty: Type::Int(IntWidth::I64),
         });
-        let capture_tys: Vec<Type> = captures.iter().map(|(_, local)| self.locals[local.0 as usize].ty.clone()).collect();
+        let capture_tys: Vec<Type> =
+            captures.iter().map(|(_, local)| self.locals[local.0 as usize].ty.clone()).collect();
         if capture_tys.iter().any(|ty| !is_copy(ty)) {
             let drop_name = fresh_thunk_name("drop");
             let drop_body = outline_env_drop(&capture_tys, self.profile, self.span);
@@ -1716,10 +1698,9 @@ impl<'a> Lowerer<'a> {
         let env = thunk.declare_local(Some("__env".to_string()), Type::Int(IntWidth::I64), false);
         let mut param_locals = Vec::with_capacity(params.len());
         for (param, ty) in params.iter().zip(param_tys) {
-            let Pat::Ident(name, _) = &param.pattern else {
-                panic!("only identifier closure parameters are lowered")
-            };
-            param_locals.push((self.binding_id(&param.pattern), thunk.declare_local(Some(name.clone()), ty.clone(), false)));
+            let Pat::Ident(name, _) = &param.pattern else { panic!("only identifier closure parameters are lowered") };
+            param_locals
+                .push((self.binding_id(&param.pattern), thunk.declare_local(Some(name.clone()), ty.clone(), false)));
         }
         thunk.load_dimension_captures(env, CLOSURE_CAPTURES_OFFSET + (captures.len() as i64) * 8, dims);
         for (index, (id, outer_local)) in captures.iter().enumerate() {
@@ -1802,9 +1783,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_call(&mut self, expr: &Expr) -> Operand {
-        let Expr::Call { callee, args, .. } = expr else {
-            unreachable!()
-        };
+        let Expr::Call { callee, args, .. } = expr else { unreachable!() };
         let Expr::Ident(name, _) = callee.as_ref() else {
             let place = self.lower_place(callee);
             return match self.type_of(callee) {
@@ -1828,10 +1807,16 @@ impl<'a> Lowerer<'a> {
         if (name == "ptr_null" || name == "ptr_null_mut") && self.registry.function(name).is_none() && args.is_empty() {
             return Operand::Constant(Constant::Int(0, IntWidth::I64));
         }
-        if name == "hash_of" && self.registry.function(name).is_none() && let [arg] = args.as_slice() {
+        if name == "hash_of"
+            && self.registry.function(name).is_none()
+            && let [arg] = args.as_slice()
+        {
             return self.lower_hash_of(arg);
         }
-        if name == "slice_sort_native" && self.registry.function(name).is_none() && let [xs, len] = args.as_slice() {
+        if name == "slice_sort_native"
+            && self.registry.function(name).is_none()
+            && let [xs, len] = args.as_slice()
+        {
             return self.lower_slice_sort_native(xs, len);
         }
         if name == "panic" && self.registry.function(name).is_none() {
@@ -1867,7 +1852,8 @@ impl<'a> Lowerer<'a> {
             }
             None => (CallTarget(self.registry.symbol(name)), Vec::new(), Vec::new()),
         };
-        let lowered: Vec<(Operand, Type)> = args.iter().map(|arg| (self.lower_operand(arg), self.type_of(arg))).collect();
+        let lowered: Vec<(Operand, Type)> =
+            args.iter().map(|arg| (self.lower_operand(arg), self.type_of(arg))).collect();
         let mut args = self.hidden_values(None, callee, &slots, &symbolic, &lowered);
         args.extend(lowered.into_iter().map(|(operand, _)| operand));
         let ty = self.type_of(expr);
@@ -1877,12 +1863,7 @@ impl<'a> Lowerer<'a> {
             Some(Place::Local(self.declare_local(None, ty.clone(), false)))
         };
         let resume = self.reserve_block();
-        self.finish_current(Terminator::Call {
-            target,
-            args,
-            destination: destination.clone(),
-            resume,
-        });
+        self.finish_current(Terminator::Call { target, args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
             Some(place) if is_copy(&ty) => Operand::Copy(place),
@@ -1901,7 +1882,9 @@ impl<'a> Lowerer<'a> {
         let target = self.instantiations.record(&self.registry.symbol(name), &key);
         let lowered: Vec<(Operand, Type)> = match (callee.params.len(), inputs) {
             (1, input) => vec![(self.lower_operand(input), self.type_of(input))],
-            (_, Expr::Tuple(items, _)) => items.iter().map(|item| (self.lower_operand(item), self.type_of(item))).collect(),
+            (_, Expr::Tuple(items, _)) => {
+                items.iter().map(|item| (self.lower_operand(item), self.type_of(item))).collect()
+            }
             (_, tuple) => {
                 let Type::Tuple(items) = self.type_of(tuple) else { unreachable!("checked by the type checker") };
                 let place = self.lower_place(tuple);
@@ -1968,8 +1951,13 @@ impl<'a> Lowerer<'a> {
         };
         let true_block = self.reserve_block();
         let false_block = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: cond_operand, targets: vec![(1, true_block)], otherwise: false_block });
-        let (panic_block, pass_block) = if panic_on_true { (true_block, false_block) } else { (false_block, true_block) };
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: cond_operand,
+            targets: vec![(1, true_block)],
+            otherwise: false_block,
+        });
+        let (panic_block, pass_block) =
+            if panic_on_true { (true_block, false_block) } else { (false_block, true_block) };
         self.switch_to(panic_block);
         let text = self.expr_text(cond).unwrap_or_else(|| "<condition>".to_string());
         let mut parts = vec![Operand::Constant(Constant::Str(format!("assertion failed: {text}")))];
@@ -1985,16 +1973,28 @@ impl<'a> Lowerer<'a> {
 
     /// `assert_eq`/`assert_ne`: the failing side panics naming both
     /// operands' source text and values.
-    fn lower_eq_assert(&mut self, ne: bool, left: &Expr, right: &Expr, message: Option<&Expr>, call_expr: &Expr) -> Operand {
+    fn lower_eq_assert(
+        &mut self,
+        ne: bool,
+        left: &Expr,
+        right: &Expr,
+        message: Option<&Expr>,
+        call_expr: &Expr,
+    ) -> Operand {
         let cond = self.lower_eq_condition(ne, left, right, call_expr);
         let pass_block = self.reserve_block();
         let fail_block = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: cond, targets: vec![(1, pass_block)], otherwise: fail_block });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: cond,
+            targets: vec![(1, pass_block)],
+            otherwise: fail_block,
+        });
         self.switch_to(fail_block);
         let left_text = self.expr_text(left).unwrap_or_else(|| "<left>".to_string());
         let right_text = self.expr_text(right).unwrap_or_else(|| "<right>".to_string());
         let verb = if ne { "!=" } else { "==" };
-        let mut parts = vec![Operand::Constant(Constant::Str(format!("assertion failed: `{left_text}` {verb} `{right_text}`")))];
+        let mut parts =
+            vec![Operand::Constant(Constant::Str(format!("assertion failed: `{left_text}` {verb} `{right_text}`")))];
         self.push_comparison_values(&mut parts, left, right);
         let built = self.concat_strings(parts);
         let message = self.with_optional_message(built, message);
@@ -2016,12 +2016,22 @@ impl<'a> Lowerer<'a> {
             && type_name_of(&self.type_of(left)).is_some()
         {
             let by_ref = self.method_takes_ref_operand(left, method, right);
-            return self.lower_method_call_with(left, method, std::slice::from_ref(right), call_expr, by_ref, Some(Type::Bool));
+            return self.lower_method_call_with(
+                left,
+                method,
+                std::slice::from_ref(right),
+                call_expr,
+                by_ref,
+                Some(Type::Bool),
+            );
         }
         let left_operand = self.lower_operand(left);
         let right_operand = self.lower_operand(right);
         let test = self.declare_local(None, Type::Bool, false);
-        self.push(Statement::Assign(Place::Local(test), Rvalue::BinaryOp(lower_binary_op(op), left_operand, right_operand)));
+        self.push(Statement::Assign(
+            Place::Local(test),
+            Rvalue::BinaryOp(lower_binary_op(op), left_operand, right_operand),
+        ));
         Operand::Copy(Place::Local(test))
     }
 
@@ -2049,17 +2059,27 @@ impl<'a> Lowerer<'a> {
     /// side panics naming `receiver`'s source text and the variant it
     /// actually held (plus, for `assert_ok`/`assert_err`, that variant's
     /// payload value, per `specs/stdlib/test/spec.md`'s own scenario).
-    fn lower_option_result_assert(&mut self, kind: &str, receiver: &Expr, message: Option<&Expr>, call_expr: &Expr) -> Operand {
+    fn lower_option_result_assert(
+        &mut self,
+        kind: &str,
+        receiver: &Expr,
+        message: Option<&Expr>,
+        call_expr: &Expr,
+    ) -> Operand {
         let receiver_ty = self.type_of(receiver);
-        let Type::Enum(enum_name, type_args) = strip_borrow(&receiver_ty) else { unreachable!("checked by the type checker") };
+        let Type::Enum(enum_name, type_args) = strip_borrow(&receiver_ty) else {
+            unreachable!("checked by the type checker")
+        };
         let enum_name = enum_name.clone();
         let type_args = type_args.clone();
         let option_like = matches!(kind, "assert_some" | "assert_none");
         let expect_success = matches!(kind, "assert_some" | "assert_ok");
         let success = if option_like { "Some" } else { "Ok" };
         let failure = if option_like { "None" } else { "Err" };
-        let success_index =
-            self.registry.variant_index(&enum_name, success).unwrap_or_else(|| panic!("unknown variant `{enum_name}::{success}`"));
+        let success_index = self
+            .registry
+            .variant_index(&enum_name, success)
+            .unwrap_or_else(|| panic!("unknown variant `{enum_name}::{success}`"));
         let receiver_operand = self.lower_operand(receiver);
         let scrutinee = self.declare_local(None, receiver_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(scrutinee), Rvalue::Use(receiver_operand)));
@@ -2072,15 +2092,23 @@ impl<'a> Lowerer<'a> {
             targets: vec![(success_index as i128, success_block)],
             otherwise: failure_block,
         });
-        let (panic_block, pass_block, panic_variant) =
-            if expect_success { (failure_block, success_block, failure) } else { (success_block, failure_block, success) };
+        let (panic_block, pass_block, panic_variant) = if expect_success {
+            (failure_block, success_block, failure)
+        } else {
+            (success_block, failure_block, success)
+        };
         self.switch_to(panic_block);
         let text = self.expr_text(receiver).unwrap_or_else(|| "<expression>".to_string());
-        let mut parts =
-            vec![Operand::Constant(Constant::Str(format!("assertion failed: `{text}` was `{panic_variant}`, expected `{success}`")))];
+        let mut parts = vec![Operand::Constant(Constant::Str(format!(
+            "assertion failed: `{text}` was `{panic_variant}`, expected `{success}`"
+        )))];
         if matches!(kind, "assert_ok" | "assert_err") {
             let payload_ty = if expect_success { type_args[1].clone() } else { type_args[0].clone() };
-            let payload = Place::VariantField { base: Box::new(Place::Local(scrutinee)), variant: panic_variant.to_string(), index: 0 };
+            let payload = Place::VariantField {
+                base: Box::new(Place::Local(scrutinee)),
+                variant: panic_variant.to_string(),
+                index: 0,
+            };
             let payload_operand = if is_copy(&payload_ty) { Operand::Copy(payload) } else { Operand::Move(payload) };
             let described = self.describe_value(payload_operand, &payload_ty);
             parts.push(Operand::Constant(Constant::Str(": ".to_string())));
@@ -2177,8 +2205,11 @@ impl<'a> Lowerer<'a> {
         );
         body.in_comptime = true;
         body.span = expr_span(inner);
-        let captured: Vec<String> =
-            self.free_variables(inner).iter().filter_map(|(_, local)| self.locals[local.0 as usize].name.clone()).collect();
+        let captured: Vec<String> = self
+            .free_variables(inner)
+            .iter()
+            .filter_map(|(_, local)| self.locals[local.0 as usize].name.clone())
+            .collect();
         if let Some(variable) = captured.first() {
             let message = format!("a `comptime` block cannot use the runtime variable `{variable}`");
             body.lower_panic(Operand::Constant(Constant::Str(message)));
@@ -2190,7 +2221,12 @@ impl<'a> Lowerer<'a> {
         self.outlined.append(&mut body.outlined);
         let (outlined, _) = body.into_body(self.profile, 0, ty.clone(), expr_span(expr));
         self.outlined.push((name.clone(), outlined));
-        self.instantiations.record_comptime_site(ComptimeSite { name: name.clone(), key, span: expr_span(expr), ty: ty.clone() });
+        self.instantiations.record_comptime_site(ComptimeSite {
+            name: name.clone(),
+            key,
+            span: expr_span(expr),
+            ty: ty.clone(),
+        });
         self.emit_call(CallTarget(name), Vec::new(), ty)
     }
 
@@ -2281,13 +2317,7 @@ impl<'a> Lowerer<'a> {
         self.emit_call(CallTarget(builtin.to_string()), vec![operand], Type::String)
     }
 
-    fn lower_if(
-        &mut self,
-        condition: &Expr,
-        then_branch: &Block,
-        else_branch: Option<&Expr>,
-        ty: Type,
-    ) -> Operand {
+    fn lower_if(&mut self, condition: &Expr, then_branch: &Block, else_branch: Option<&Expr>, ty: Type) -> Operand {
         let cond = self.lower_operand(condition);
         let result = (!matches!(ty, Type::Unit)).then(|| self.declare_local(None, ty.clone(), false));
 
@@ -2304,10 +2334,7 @@ impl<'a> Lowerer<'a> {
         self.switch_to(then_id);
         let then_value = self.lower_block(then_branch);
         if let Some(result) = result {
-            self.push(Statement::Assign(
-                Place::Local(result),
-                Rvalue::Use(then_value),
-            ));
+            self.push(Statement::Assign(Place::Local(result), Rvalue::Use(then_value)));
         }
         self.finish_current(Terminator::Goto(join_id));
 
@@ -2317,10 +2344,7 @@ impl<'a> Lowerer<'a> {
             None => Operand::Constant(Constant::Unit),
         };
         if let Some(result) = result {
-            self.push(Statement::Assign(
-                Place::Local(result),
-                Rvalue::Use(else_value),
-            ));
+            self.push(Statement::Assign(Place::Local(result), Rvalue::Use(else_value)));
         }
         self.finish_current(Terminator::Goto(join_id));
 
@@ -2414,10 +2438,7 @@ impl<'a> Lowerer<'a> {
         let discriminant = match &scrutinee_ty {
             Type::Enum(..) => {
                 let temp = self.declare_local(None, Type::Int(IntWidth::I64), false);
-                self.push(Statement::Assign(
-                    Place::Local(temp),
-                    Rvalue::Discriminant(scrutinee_place.clone()),
-                ));
+                self.push(Statement::Assign(Place::Local(temp), Rvalue::Discriminant(scrutinee_place.clone())));
                 Operand::Copy(Place::Local(temp))
             }
             _ => Operand::Copy(scrutinee_place.clone()),
@@ -2428,9 +2449,7 @@ impl<'a> Lowerer<'a> {
         for (arm, &arm_id) in arms.iter().zip(&arm_ids) {
             match &arm.pattern {
                 Pat::Literal(Literal::Int(value), _) => targets.push((*value as i128, arm_id)),
-                Pat::Literal(Literal::Bool(value), _) => {
-                    targets.push((if *value { 1 } else { 0 }, arm_id))
-                }
+                Pat::Literal(Literal::Bool(value), _) => targets.push((if *value { 1 } else { 0 }, arm_id)),
                 Pat::Enum { path, .. } => {
                     let Type::Enum(enum_name, _) = &scrutinee_ty else {
                         panic!("enum pattern against a non-enum scrutinee")
@@ -2445,18 +2464,10 @@ impl<'a> Lowerer<'a> {
                 _ => otherwise = Some(arm_id),
             }
         }
-        let otherwise = otherwise.unwrap_or_else(|| {
-            arm_ids
-                .last()
-                .copied()
-                .expect("a match always has at least one arm")
-        });
+        let otherwise =
+            otherwise.unwrap_or_else(|| arm_ids.last().copied().expect("a match always has at least one arm"));
 
-        self.finish_current(Terminator::SwitchInt {
-            discriminant,
-            targets,
-            otherwise,
-        });
+        self.finish_current(Terminator::SwitchInt { discriminant, targets, otherwise });
 
         for (arm, &arm_id) in arms.iter().zip(&arm_ids) {
             self.switch_to(arm_id);
@@ -2653,7 +2664,11 @@ impl<'a> Lowerer<'a> {
 
     fn branch_unless(&mut self, condition: Operand, fail: BasicBlockId) {
         let matched = self.reserve_block();
-        self.finish_current(Terminator::SwitchInt { discriminant: condition, targets: vec![(0, fail)], otherwise: matched });
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: condition,
+            targets: vec![(0, fail)],
+            otherwise: matched,
+        });
         self.switch_to(matched);
     }
 
@@ -2674,7 +2689,9 @@ impl<'a> Lowerer<'a> {
         }
         match pattern {
             Pat::Wildcard(_) | Pat::Ident(_, _) => {}
-            Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => self.lower_pattern_test(pattern, place, ty, fail),
+            Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => {
+                self.lower_pattern_test(pattern, place, ty, fail)
+            }
             Pat::Literal(literal, _) => {
                 let test = self.compare_place(BinOp::Eq, place, lower_literal(literal, ty));
                 self.branch_unless(test, fail);
@@ -2710,7 +2727,11 @@ impl<'a> Lowerer<'a> {
                     .unwrap_or_else(|| panic!("unknown variant `{enum_name}::{variant_name}`"));
                 let discriminant = self.declare_local(None, Type::Int(IntWidth::I64), false);
                 self.push(Statement::Assign(Place::Local(discriminant), Rvalue::Discriminant(place.clone())));
-                let test = self.compare_place(BinOp::Eq, &Place::Local(discriminant), Constant::Int(index as i64, IntWidth::I64));
+                let test = self.compare_place(
+                    BinOp::Eq,
+                    &Place::Local(discriminant),
+                    Constant::Int(index as i64, IntWidth::I64),
+                );
                 self.branch_unless(test, fail);
                 for (field_index, field_pattern) in fields.iter().enumerate() {
                     let field_place = Place::VariantField {
@@ -2815,11 +2836,8 @@ impl<'a> Lowerer<'a> {
                 };
                 let variant_name = path.last().expect("enum pattern path is never empty");
                 for (index, field_pattern) in fields.iter().enumerate() {
-                    let field_place = Place::VariantField {
-                        base: Box::new(place.clone()),
-                        variant: variant_name.clone(),
-                        index,
-                    };
+                    let field_place =
+                        Place::VariantField { base: Box::new(place.clone()), variant: variant_name.clone(), index };
                     let field_ty = self.registry.enum_variant_field_ty(&enum_name, &enum_args, variant_name, index);
                     self.bind_pattern_at(field_pattern, field_place, field_ty, mutable);
                 }
@@ -2844,10 +2862,7 @@ impl<'a> Lowerer<'a> {
             Place::Local(local) => local,
             projected => {
                 let temp = self.declare_local(None, ty, false);
-                self.push(Statement::Assign(
-                    Place::Local(temp),
-                    Rvalue::Use(Operand::Move(projected)),
-                ));
+                self.push(Statement::Assign(Place::Local(temp), Rvalue::Use(Operand::Move(projected))));
                 temp
             }
         }
@@ -2883,10 +2898,9 @@ impl<'a> Lowerer<'a> {
                     Place::Local(temp)
                 }
             },
-            Expr::Field { base, field, .. } => Place::Field {
-                base: Box::new(self.lower_place(base)),
-                field: field.clone(),
-            },
+            Expr::Field { base, field, .. } => {
+                Place::Field { base: Box::new(self.lower_place(base)), field: field.clone() }
+            }
             Expr::Index { base, index, .. } if index.len() > 1 => {
                 let address = self.lower_index_dispatch_address(base, index);
                 let ty = self.type_of(expr);
@@ -2897,10 +2911,7 @@ impl<'a> Lowerer<'a> {
                 if slice_elem_ty(&base_ty).is_some() {
                     let base_place = self.lower_place(base);
                     let index_operand = self.lower_operand(&index[0]);
-                    Place::Index {
-                        base: Box::new(base_place),
-                        index: Box::new(index_operand),
-                    }
+                    Place::Index { base: Box::new(base_place), index: Box::new(index_operand) }
                 } else {
                     let address = self.lower_index_dispatch_address(base, index);
                     let ty = self.type_of(expr);
@@ -2934,17 +2945,11 @@ impl<'a> Lowerer<'a> {
 
     fn lower_operand_at(&mut self, expr: &Expr) -> Operand {
         match expr {
-            Expr::Literal(literal, _) => {
-                Operand::Constant(lower_literal(literal, &self.type_of(expr)))
-            }
+            Expr::Literal(literal, _) => Operand::Constant(lower_literal(literal, &self.type_of(expr))),
             Expr::Ident(name, _) => match self.try_resolve(expr) {
                 Some(local) => {
                     let ty = self.type_of(expr);
-                    if is_copy(&ty) {
-                        Operand::Copy(Place::Local(local))
-                    } else {
-                        Operand::Move(Place::Local(local))
-                    }
+                    if is_copy(&ty) { Operand::Copy(Place::Local(local)) } else { Operand::Move(Place::Local(local)) }
                 }
                 None if self.registry.find_enum_by_variant(name).is_some() => {
                     self.lower_enum_variant_construction(name, &[], expr)
@@ -2960,7 +2965,8 @@ impl<'a> Lowerer<'a> {
             },
             Expr::Comptime { expr: inner, .. } => self.lower_comptime(expr, inner),
             Expr::Quote(body, _) => {
-                let splices = splice_sites(body).into_iter().map(|(span, inner)| (span, self.lower_operand(inner))).collect();
+                let splices =
+                    splice_sites(body).into_iter().map(|(span, inner)| (span, self.lower_operand(inner))).collect();
                 let code = self.declare_local(None, Type::Code, false);
                 self.push(Statement::Assign(
                     Place::Local(code),
@@ -2973,25 +2979,16 @@ impl<'a> Lowerer<'a> {
             Expr::Closure { params, body, .. } => self.lower_closure(expr, params, body),
             Expr::Yield(value, _) => self.lower_yield(value),
             Expr::Block(block) | Expr::Unsafe(block, _) => self.lower_block(block),
-            Expr::If {
-                condition,
-                then_branch,
-                else_branch,
-                ..
-            } => {
+            Expr::If { condition, then_branch, else_branch, .. } => {
                 let ty = self.type_of(expr);
                 self.lower_if(condition, then_branch, else_branch.as_deref(), ty)
             }
-            Expr::While {
-                condition, body, ..
-            } => {
+            Expr::While { condition, body, .. } => {
                 self.lower_while(condition, body);
                 Operand::Constant(Constant::Unit)
             }
             Expr::Loop { body, .. } => self.lower_loop(body),
-            Expr::Match {
-                scrutinee, arms, ..
-            } => {
+            Expr::Match { scrutinee, arms, .. } => {
                 let ty = self.type_of(expr);
                 self.lower_match(scrutinee, arms, ty)
             }
@@ -3029,15 +3026,8 @@ impl<'a> Lowerer<'a> {
                 self.terminate_and_abandon(Terminator::Goto(target));
                 Operand::Constant(Constant::Unit)
             }
-            Expr::AssociatedCall {
-                ty, function, args, ..
-            } => self.lower_associated_call(ty, function, args, expr),
-            Expr::MethodCall {
-                receiver,
-                method,
-                args,
-                ..
-            } => self.lower_method_call(receiver, method, args, expr),
+            Expr::AssociatedCall { ty, function, args, .. } => self.lower_associated_call(ty, function, args, expr),
+            Expr::MethodCall { receiver, method, args, .. } => self.lower_method_call(receiver, method, args, expr),
             Expr::Try { expr: operand, .. } => self.lower_try(operand),
             Expr::Assign { target, value, .. } => {
                 let rvalue = self.lower_rvalue(value);
@@ -3069,9 +3059,7 @@ impl<'a> Lowerer<'a> {
 
     fn lower_rvalue_at(&mut self, expr: &Expr) -> Rvalue {
         match expr {
-            Expr::Binary {
-                op, left, right, ..
-            } => {
+            Expr::Binary { op, left, right, .. } => {
                 if matches!(op, BinaryOp::And | BinaryOp::Or) {
                     return Rvalue::Use(self.lower_short_circuit(*op == BinaryOp::And, left, right));
                 }
@@ -3079,8 +3067,7 @@ impl<'a> Lowerer<'a> {
                     && matches!(self.type_of(left), Type::Struct(..) | Type::Enum(..))
                 {
                     let by_ref = self.method_takes_ref_operand(left, "cmp", right);
-                    let order =
-                        self.lower_method_call_with(
+                    let order = self.lower_method_call_with(
                         left,
                         "cmp",
                         std::slice::from_ref(right.as_ref()),
@@ -3088,7 +3075,11 @@ impl<'a> Lowerer<'a> {
                         by_ref,
                         Some(Type::Int(IntWidth::I64)),
                     );
-                    return Rvalue::BinaryOp(lower_binary_op(*op), order, Operand::Constant(Constant::Int(0, IntWidth::I64)));
+                    return Rvalue::BinaryOp(
+                        lower_binary_op(*op),
+                        order,
+                        Operand::Constant(Constant::Int(0, IntWidth::I64)),
+                    );
                 }
                 if let Some(method) = binary_operator_method_name(*op)
                     && type_name_of(&self.type_of(left)).is_some()
@@ -3109,7 +3100,11 @@ impl<'a> Lowerer<'a> {
             }
             Expr::Unary { op: AstUnOp::Deref, .. } => {
                 let place = self.lower_place(expr);
-                if is_copy(&self.type_of(expr)) { Rvalue::Use(Operand::Copy(place)) } else { Rvalue::Use(Operand::Move(place)) }
+                if is_copy(&self.type_of(expr)) {
+                    Rvalue::Use(Operand::Copy(place))
+                } else {
+                    Rvalue::Use(Operand::Move(place))
+                }
             }
             Expr::Unary { op: AstUnOp::Neg, expr: inner, .. }
                 if matches!(self.type_of(inner), Type::Struct(..) | Type::Enum(..)) =>
@@ -3117,7 +3112,8 @@ impl<'a> Lowerer<'a> {
                 Rvalue::Use(self.lower_method_call(inner, "neg", &[], expr))
             }
             Expr::Unary { op: AstUnOp::Neg, expr: inner, .. }
-                if let (Expr::Literal(Literal::Int(value), _), Type::Int(width)) = (inner.as_ref(), self.type_of(expr)) =>
+                if let (Expr::Literal(Literal::Int(value), _), Type::Int(width)) =
+                    (inner.as_ref(), self.type_of(expr)) =>
             {
                 Rvalue::Use(Operand::Constant(Constant::Int(width.wrap(-i128::from(*value)), width)))
             }
@@ -3227,7 +3223,8 @@ impl<'a> Lowerer<'a> {
         };
         let (key, slots) = self.instance_of(owner, callee, &symbolic);
         let target = CallTarget(self.instantiations.record(&base_target, &key));
-        let lowered: Vec<(Operand, Type)> = args.iter().map(|arg| (self.lower_operand(arg), self.type_of(arg))).collect();
+        let lowered: Vec<(Operand, Type)> =
+            args.iter().map(|arg| (self.lower_operand(arg), self.type_of(arg))).collect();
         let mut call_args = self.hidden_values(owner, callee, &slots, &symbolic, &lowered);
         call_args.extend(lowered.into_iter().map(|(operand, _)| operand));
 
@@ -3237,12 +3234,7 @@ impl<'a> Lowerer<'a> {
             Some(Place::Local(self.declare_local(None, ty.clone(), false)))
         };
         let resume = self.reserve_block();
-        self.finish_current(Terminator::Call {
-            target,
-            args: call_args,
-            destination: destination.clone(),
-            resume,
-        });
+        self.finish_current(Terminator::Call { target, args: call_args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
             Some(place) if is_copy(&ty) => Operand::Copy(place),
@@ -3254,26 +3246,16 @@ impl<'a> Lowerer<'a> {
     fn lower_enum_variant_construction(&mut self, function: &str, args: &[Expr], call_expr: &Expr) -> Operand {
         let result_ty = self.type_of(call_expr);
         let fields = args.iter().map(|arg| self.lower_operand(arg)).collect();
-        let rvalue = Rvalue::Aggregate {
-            ty: result_ty.clone(),
-            variant: Some(function.to_string()),
-            fields,
-        };
+        let rvalue = Rvalue::Aggregate { ty: result_ty.clone(), variant: Some(function.to_string()), fields };
         let temp = self.declare_local(None, result_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(temp), rvalue));
-        if is_copy(&result_ty) {
-            Operand::Copy(Place::Local(temp))
-        } else {
-            Operand::Move(Place::Local(temp))
-        }
+        if is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
     }
 
     fn lower_struct_literal(&mut self, ty: &Ty, fields: &[(String, Expr)], literal_expr: &Expr) -> Operand {
         let type_name = associated_call_type_name(ty);
-        let order = self
-            .registry
-            .struct_field_order(&type_name)
-            .unwrap_or_else(|| panic!("unknown struct `{type_name}`"));
+        let order =
+            self.registry.struct_field_order(&type_name).unwrap_or_else(|| panic!("unknown struct `{type_name}`"));
 
         let mut values: HashMap<&str, Operand> = HashMap::new();
         for (field_name, value_expr) in fields {
@@ -3283,25 +3265,17 @@ impl<'a> Lowerer<'a> {
         let ordered_operands: Vec<Operand> = order
             .iter()
             .map(|field_name| {
-                values.remove(field_name).unwrap_or_else(|| {
-                    panic!("struct literal for `{type_name}` is missing field `{field_name}`")
-                })
+                values
+                    .remove(field_name)
+                    .unwrap_or_else(|| panic!("struct literal for `{type_name}` is missing field `{field_name}`"))
             })
             .collect();
 
         let result_ty = self.type_of(literal_expr);
-        let rvalue = Rvalue::Aggregate {
-            ty: result_ty.clone(),
-            variant: None,
-            fields: ordered_operands,
-        };
+        let rvalue = Rvalue::Aggregate { ty: result_ty.clone(), variant: None, fields: ordered_operands };
         let temp = self.declare_local(None, result_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(temp), rvalue));
-        if is_copy(&result_ty) {
-            Operand::Copy(Place::Local(temp))
-        } else {
-            Operand::Move(Place::Local(temp))
-        }
+        if is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
     }
 
     /// Calls a structurally-dispatched `index(&self, i: Idx) -> &Output`
@@ -3348,12 +3322,7 @@ impl<'a> Lowerer<'a> {
         args.push(receiver_operand);
         args.push(index_operand);
         let resume = self.reserve_block();
-        self.finish_current(Terminator::Call {
-            target,
-            args,
-            destination: Some(Place::Local(ptr_local)),
-            resume,
-        });
+        self.finish_current(Terminator::Call { target, args, destination: Some(Place::Local(ptr_local)), resume });
         self.switch_to(resume);
         Operand::Copy(Place::Local(ptr_local))
     }
@@ -3383,13 +3352,22 @@ impl<'a> Lowerer<'a> {
     /// scalar pointee: extending them to a struct/enum/tuple pointee is a
     /// separate, not-yet-done change to this method, not something
     /// `self.layouts` being available here already covers.
-    fn lower_pointer_method(&mut self, receiver: &Expr, pointee: &Type, method: &str, args: &[Expr], call_expr: &Expr) -> Operand {
+    fn lower_pointer_method(
+        &mut self,
+        receiver: &Expr,
+        pointee: &Type,
+        method: &str,
+        args: &[Expr],
+        call_expr: &Expr,
+    ) -> Operand {
         match method {
             "offset" | "add" => {
                 let pointer = self.lower_operand(receiver);
                 let index = self.lower_operand(&args[0]);
                 let elem_size = scalar_layout(pointee)
-                    .unwrap_or_else(|| panic!("`{method}` on a pointer to `{pointee:?}` needs a full type layout, not available here"))
+                    .unwrap_or_else(|| {
+                        panic!("`{method}` on a pointer to `{pointee:?}` needs a full type layout, not available here")
+                    })
                     .size;
                 let address = self.declare_local(None, Type::Int(IntWidth::I64), false);
                 self.push(Statement::Assign(
@@ -3399,7 +3377,11 @@ impl<'a> Lowerer<'a> {
                 let byte_offset = self.declare_local(None, Type::Int(IntWidth::I64), false);
                 self.push(Statement::Assign(
                     Place::Local(byte_offset),
-                    Rvalue::BinaryOp(BinOp::Mul, index, Operand::Constant(Constant::Int(elem_size as i64, IntWidth::I64))),
+                    Rvalue::BinaryOp(
+                        BinOp::Mul,
+                        index,
+                        Operand::Constant(Constant::Int(elem_size as i64, IntWidth::I64)),
+                    ),
                 ));
                 let advanced = self.declare_local(None, Type::Int(IntWidth::I64), false);
                 self.push(Statement::Assign(
@@ -3563,7 +3545,14 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Inlined so a failed check reports the caller's location.
-    fn lower_unwrap(&mut self, receiver: &Expr, type_name: &str, method: &str, args: &[Expr], call_expr: &Expr) -> Operand {
+    fn lower_unwrap(
+        &mut self,
+        receiver: &Expr,
+        type_name: &str,
+        method: &str,
+        args: &[Expr],
+        call_expr: &Expr,
+    ) -> Operand {
         let receiver_ty = self.type_of(receiver);
         let Type::Enum(enum_name, _) = &receiver_ty else { unreachable!("checked by the caller") };
         let success = if type_name == "Option" { "Some" } else { "Ok" };
@@ -3587,14 +3576,17 @@ impl<'a> Lowerer<'a> {
         self.switch_to(failure_block);
         let message = match (method, args) {
             ("expect", [message]) => self.lower_operand(message),
-            _ if type_name == "Option" => Operand::Constant(Constant::Str("called `Option::unwrap()` on a `None` value".to_string())),
+            _ if type_name == "Option" => {
+                Operand::Constant(Constant::Str("called `Option::unwrap()` on a `None` value".to_string()))
+            }
             _ => Operand::Constant(Constant::Str("called `Result::unwrap()` on an `Err` value".to_string())),
         };
         self.at(expr_span(call_expr), |this| this.lower_panic(message));
 
         self.switch_to(success_block);
         let value_ty = self.type_of(call_expr);
-        let payload = Place::VariantField { base: Box::new(Place::Local(scrutinee)), variant: success.to_string(), index: 0 };
+        let payload =
+            Place::VariantField { base: Box::new(Place::Local(scrutinee)), variant: success.to_string(), index: 0 };
         let value = self.place_as_local_alias(payload, value_ty.clone());
         if is_copy(&value_ty) { Operand::Copy(Place::Local(value)) } else { Operand::Move(Place::Local(value)) }
     }
@@ -3620,12 +3612,7 @@ impl<'a> Lowerer<'a> {
             Some(Place::Local(self.declare_local(None, ty.clone(), false)))
         };
         let resume = self.reserve_block();
-        self.finish_current(Terminator::Call {
-            target,
-            args: call_args,
-            destination: destination.clone(),
-            resume,
-        });
+        self.finish_current(Terminator::Call { target, args: call_args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
             Some(place) if is_copy(&ty) => Operand::Copy(place),
@@ -3648,16 +3635,11 @@ impl<'a> Lowerer<'a> {
         {
             self.locals[temp.0 as usize].name = Some(TRY_TEMP.to_string());
         }
-        let ok_index = self
-            .registry
-            .variant_index(enum_name, "Ok")
-            .unwrap_or_else(|| panic!("unknown variant `{enum_name}::Ok`"));
+        let ok_index =
+            self.registry.variant_index(enum_name, "Ok").unwrap_or_else(|| panic!("unknown variant `{enum_name}::Ok`"));
 
         let discriminant_temp = self.declare_local(None, Type::Int(IntWidth::I64), false);
-        self.push(Statement::Assign(
-            Place::Local(discriminant_temp),
-            Rvalue::Discriminant(scrutinee_place.clone()),
-        ));
+        self.push(Statement::Assign(Place::Local(discriminant_temp), Rvalue::Discriminant(scrutinee_place.clone())));
 
         let ok_block = self.reserve_block();
         let err_block = self.reserve_block();
@@ -3668,16 +3650,9 @@ impl<'a> Lowerer<'a> {
         });
 
         self.switch_to(err_block);
-        let err_payload = Place::VariantField {
-            base: Box::new(scrutinee_place.clone()),
-            variant: "Err".to_string(),
-            index: 0,
-        };
-        let err_operand = if is_copy(&src_err_ty) {
-            Operand::Copy(err_payload)
-        } else {
-            Operand::Move(err_payload)
-        };
+        let err_payload =
+            Place::VariantField { base: Box::new(scrutinee_place.clone()), variant: "Err".to_string(), index: 0 };
+        let err_operand = if is_copy(&src_err_ty) { Operand::Copy(err_payload) } else { Operand::Move(err_payload) };
 
         let expected_return = self.expected_return.clone();
         let Type::Enum(_, return_args) = &expected_return else {
@@ -3688,9 +3663,8 @@ impl<'a> Lowerer<'a> {
         let converted_operand = if dst_err_ty == src_err_ty {
             err_operand
         } else {
-            let dst_name = type_name_of(&dst_err_ty).unwrap_or_else(|| {
-                panic!("`?` error type has no resolvable named type: {dst_err_ty:?}")
-            });
+            let dst_name = type_name_of(&dst_err_ty)
+                .unwrap_or_else(|| panic!("`?` error type has no resolvable named type: {dst_err_ty:?}"));
             let target = CallTarget(self.registry.symbol(&format!("{dst_name}::from")));
             let destination = Place::Local(self.declare_local(None, dst_err_ty.clone(), false));
             let resume = self.reserve_block();
@@ -3701,11 +3675,7 @@ impl<'a> Lowerer<'a> {
                 resume,
             });
             self.switch_to(resume);
-            if is_copy(&dst_err_ty) {
-                Operand::Copy(destination)
-            } else {
-                Operand::Move(destination)
-            }
+            if is_copy(&dst_err_ty) { Operand::Copy(destination) } else { Operand::Move(destination) }
         };
 
         let err_result_local = self.declare_local(None, expected_return.clone(), false);
@@ -3718,22 +3688,12 @@ impl<'a> Lowerer<'a> {
             },
         ));
         self.drop_scopes_from(1);
-        self.terminate_and_abandon(Terminator::Return(Operand::Move(Place::Local(
-            err_result_local,
-        ))));
+        self.terminate_and_abandon(Terminator::Return(Operand::Move(Place::Local(err_result_local))));
 
         self.switch_to(ok_block);
-        let ok_payload = Place::VariantField {
-            base: Box::new(scrutinee_place),
-            variant: "Ok".to_string(),
-            index: 0,
-        };
+        let ok_payload = Place::VariantField { base: Box::new(scrutinee_place), variant: "Ok".to_string(), index: 0 };
         let ok_local = self.place_as_local_alias(ok_payload, ok_ty.clone());
-        if is_copy(&ok_ty) {
-            Operand::Copy(Place::Local(ok_local))
-        } else {
-            Operand::Move(Place::Local(ok_local))
-        }
+        if is_copy(&ok_ty) { Operand::Copy(Place::Local(ok_local)) } else { Operand::Move(Place::Local(ok_local)) }
     }
 }
 
@@ -3828,7 +3788,9 @@ fn is_switchable_pattern(pattern: &Pat) -> bool {
 fn pattern_binds(pattern: &Pat) -> bool {
     match pattern {
         Pat::Ident(_, _) | Pat::Binding { .. } => true,
-        Pat::Tuple(patterns, _) | Pat::Or(patterns, _) | Pat::Enum { fields: patterns, .. } => patterns.iter().any(pattern_binds),
+        Pat::Tuple(patterns, _) | Pat::Or(patterns, _) | Pat::Enum { fields: patterns, .. } => {
+            patterns.iter().any(pattern_binds)
+        }
         Pat::Struct { fields, .. } => fields.iter().any(|(_, pattern)| pattern_binds(pattern)),
         Pat::Reference { pattern, .. } => pattern_binds(pattern),
         Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } => false,
@@ -3861,13 +3823,9 @@ fn fold_const(expr: &Expr, consts: &HashMap<String, &Expr>, typed: &TypedModule<
         }
         Expr::Ident(name, _) => fold_const(consts.get(name.as_str())?, consts, typed)?,
         Expr::Unary { op, expr, .. } => fold_unary(*op, fold_const(expr, consts, typed)?),
-        Expr::Binary {
-            op, left, right, ..
-        } => fold_binary(
-            *op,
-            fold_const(left, consts, typed)?,
-            fold_const(right, consts, typed)?,
-        ),
+        Expr::Binary { op, left, right, .. } => {
+            fold_binary(*op, fold_const(left, consts, typed)?, fold_const(right, consts, typed)?)
+        }
         _ => return None,
     })
 }
@@ -3875,10 +3833,7 @@ fn fold_const(expr: &Expr, consts: &HashMap<String, &Expr>, typed: &TypedModule<
 fn fold_unary(op: AstUnOp, operand: Constant) -> Constant {
     match (op, operand) {
         (AstUnOp::Neg, Constant::Int(value, width)) => Constant::Int(
-            checked_in_width(
-                width.to_i128(value).checked_neg().unwrap_or_else(|| panic!("integer overflow")),
-                width,
-            ),
+            checked_in_width(width.to_i128(value).checked_neg().unwrap_or_else(|| panic!("integer overflow")), width),
             width,
         ),
         (AstUnOp::Neg, Constant::Float(bits, width)) => Constant::Float((-f64::from_bits(bits)).to_bits(), width),
@@ -4071,7 +4026,18 @@ pub fn lower_function_with_substitutions(
     substitutions: &HashMap<String, Type>,
     instantiations: &InstantiationRegistry,
 ) -> (Body, Vec<(String, Body)>) {
-    lower_instance(function, typed, registry, drops, layouts, profile, substitutions, &[], instantiations, &HashMap::new())
+    lower_instance(
+        function,
+        typed,
+        registry,
+        drops,
+        layouts,
+        profile,
+        substitutions,
+        &[],
+        instantiations,
+        &HashMap::new(),
+    )
 }
 
 /// Lowers one instance of a generic function. `hidden` names, in order, the
@@ -4092,12 +4058,19 @@ pub fn lower_instance(
     instantiations: &InstantiationRegistry,
     source_text: &HashMap<Span, String>,
 ) -> (Body, Vec<(String, Body)>) {
-    let expected_return = typed
-        .type_of_fn_return(function)
-        .cloned()
-        .unwrap_or(Type::Unknown);
+    let expected_return = typed.type_of_fn_return(function).cloned().unwrap_or(Type::Unknown);
     let expected_return = paco_types::erase_symbolic(&paco_types::substitute_generics(&expected_return, substitutions));
-    let mut lowerer = Lowerer::new(typed, registry, drops, expected_return, profile, substitutions, instantiations, layouts, source_text);
+    let mut lowerer = Lowerer::new(
+        typed,
+        registry,
+        drops,
+        expected_return,
+        profile,
+        substitutions,
+        instantiations,
+        layouts,
+        source_text,
+    );
     lowerer.in_comptime = is_comptime_only(function);
     for name in hidden {
         let local = lowerer.declare_local(Some(paco_types::display_name(name)), Type::Int(IntWidth::I64), false);
@@ -4106,10 +4079,7 @@ pub fn lower_instance(
 
     let mut bound = Vec::new();
     for param in &function.params {
-        let ty = typed
-            .type_of_param(param)
-            .cloned()
-            .unwrap_or(Type::Unknown);
+        let ty = typed.type_of_param(param).cloned().unwrap_or(Type::Unknown);
         let ty = paco_types::erase_symbolic(&paco_types::substitute_generics(&ty, substitutions));
         let ty = match &param.ty {
             Ty::Borrow { mutable, .. } if !is_copy(&ty) => Type::Borrow { mutable: *mutable, ty: Box::new(ty) },
@@ -4140,7 +4110,8 @@ pub const GRAD_PREFIX: &str = "$grad:";
 
 fn is_builtin_grad(function: &FnDecl) -> bool {
     function.attrs.iter().any(|attr| {
-        attr.name == "builtin" && matches!(attr.args.first(), Some(paco_syntax::ast::AttributeArg::Path(path, _)) if path == &["grad"])
+        attr.name == "builtin"
+            && matches!(attr.args.first(), Some(paco_syntax::ast::AttributeArg::Path(path, _)) if path == &["grad"])
     })
 }
 
@@ -4148,8 +4119,17 @@ fn is_builtin_grad(function: &FnDecl) -> bool {
 /// (`compiler/paco-types` and `compiler/paco-borrow` each keep their own
 /// independent copy of this same check, per `#[builtin(grad)]`'s own
 /// precedent — see `unit-testing`'s design.md).
-const TEST_ASSERT_BUILTINS: &[&str] =
-    &["assert", "assert_eq", "assert_ne", "assert_true", "assert_false", "assert_some", "assert_none", "assert_ok", "assert_err"];
+const TEST_ASSERT_BUILTINS: &[&str] = &[
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "assert_true",
+    "assert_false",
+    "assert_some",
+    "assert_none",
+    "assert_ok",
+    "assert_err",
+];
 
 fn is_builtin_test_assert(function: &FnDecl) -> bool {
     function.attrs.iter().any(|attr| {
@@ -4159,7 +4139,8 @@ fn is_builtin_test_assert(function: &FnDecl) -> bool {
 }
 
 pub fn is_comptime_only(function: &FnDecl) -> bool {
-    let compile_time = |ty: &Ty| matches!(ty, Ty::Path(path, _) if path.as_slice() == ["type"] || path.as_slice() == ["Code"]);
+    let compile_time =
+        |ty: &Ty| matches!(ty, Ty::Path(path, _) if path.as_slice() == ["type"] || path.as_slice() == ["Code"]);
     function.is_comptime
         || function.params.iter().any(|param| compile_time(&param.ty))
         || function.return_ty.as_ref().is_some_and(compile_time)
@@ -4190,7 +4171,10 @@ fn outline_env_drop(capture_tys: &[Type], profile: Profile, span: Span) -> Body 
                     Operand::Constant(Constant::Int(CLOSURE_CAPTURES_OFFSET + (index as i64) * 8, IntWidth::I64)),
                 ),
             ),
-            Statement::Assign(Place::Local(loaded), Rvalue::Load { address: Operand::Copy(Place::Local(slot)), ty: ty.clone() }),
+            Statement::Assign(
+                Place::Local(loaded),
+                Rvalue::Load { address: Operand::Copy(Place::Local(slot)), ty: ty.clone() },
+            ),
             Statement::Assign(Place::Local(owner), Rvalue::Use(Operand::Move(Place::Local(loaded)))),
             Statement::FreeBox { address: Operand::Copy(Place::Local(slot)), ty: ty.clone() },
         ]);
@@ -4255,7 +4239,8 @@ pub fn lower_iter_fn_with_substitutions(
     instantiations: &InstantiationRegistry,
     source_text: &HashMap<Span, String>,
 ) -> (Body, Vec<(String, Body)>) {
-    let mut lowerer = Lowerer::new(typed, registry, drops, Type::Unit, profile, substitutions, instantiations, layouts, source_text);
+    let mut lowerer =
+        Lowerer::new(typed, registry, drops, Type::Unit, profile, substitutions, instantiations, layouts, source_text);
 
     let captures_param = lowerer.declare_local(Some("__captures".to_string()), Type::Int(IntWidth::I64), false);
     let cancelled_param = lowerer.declare_local(Some("__cancelled".to_string()), Type::Int(IntWidth::I64), false);

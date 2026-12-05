@@ -81,7 +81,11 @@ impl Input {
     }
 
     fn current_hash(&self) -> Option<u128> {
-        if self.directory { listing_hash(&self.path) } else { fs::read(&self.path).ok().map(|bytes| Hasher::oneshot(&bytes)) }
+        if self.directory {
+            listing_hash(&self.path)
+        } else {
+            fs::read(&self.path).ok().map(|bytes| Hasher::oneshot(&bytes))
+        }
     }
 }
 
@@ -146,7 +150,11 @@ impl Manifest {
             let kind = if input.directory { "dir" } else { "file" };
             text.push_str(&format!("{kind} {} {}\n", hex(input.hash), input.path.display()));
         }
-        text.push_str(&format!("stdout {}\nstderr {}\n", encode(self.stdout.as_bytes()), encode(self.stderr.as_bytes())));
+        text.push_str(&format!(
+            "stdout {}\nstderr {}\n",
+            encode(self.stdout.as_bytes()),
+            encode(self.stderr.as_bytes())
+        ));
         text
     }
 
@@ -254,7 +262,12 @@ impl Cache {
         for attempt in 0..attempts {
             match op() {
                 Ok(value) => return Ok(value),
-                Err(err) if matches!(err.kind(), std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::AlreadyExists) => {
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::AlreadyExists
+                    ) =>
+                {
                     error = Some(err)
                 }
                 Err(err) => return Err(err),
@@ -296,12 +309,14 @@ impl Cache {
         let bin_dir = self.root.join("bin");
         Self::retrying(|| fs::create_dir_all(&bin_dir)).map_err(|error| failure("create_dir_all", &bin_dir, error))?;
         let index_dir = self.root.join("index");
-        Self::retrying(|| fs::create_dir_all(&index_dir)).map_err(|error| failure("create_dir_all", &index_dir, error))?;
+        Self::retrying(|| fs::create_dir_all(&index_dir))
+            .map_err(|error| failure("create_dir_all", &index_dir, error))?;
         let cached = self.binary(&output);
         // Opening a just-linked executable can be denied for a long time
         // on Windows; the rename below does not need this handle's flush.
         if !cfg!(windows) {
-            Self::retrying(|| fs::File::open(binary).and_then(|file| file.sync_all())).map_err(|error| failure("sync", binary, error))?;
+            Self::retrying(|| fs::File::open(binary).and_then(|file| file.sync_all()))
+                .map_err(|error| failure("sync", binary, error))?;
         }
         Self::rename_retrying(binary, &cached).map_err(|error| failure("rename", &cached, error))?;
         if debug_file(binary).is_file() {
@@ -310,8 +325,11 @@ impl Cache {
         }
         let manifest = Manifest { output, inputs, stdout: stdout.to_string(), stderr: stderr.to_string() };
         let staged = self.root.join("tmp").join(unique("manifest"));
-        let mut file = Self::retrying(|| fs::File::create(&staged)).map_err(|error| failure("create", &staged, error))?;
-        file.write_all(manifest.render().as_bytes()).and_then(|()| file.sync_all()).map_err(|error| failure("write", &staged, error))?;
+        let mut file =
+            Self::retrying(|| fs::File::create(&staged)).map_err(|error| failure("create", &staged, error))?;
+        file.write_all(manifest.render().as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|error| failure("write", &staged, error))?;
         let index_path = self.manifest_path(&index);
         Self::rename_retrying(&staged, &index_path).map_err(|error| failure("rename", &index_path, error))?;
         self.prune_if_due();
@@ -334,9 +352,12 @@ impl Cache {
     /// Removes entries unused for longer than the age limit, then the least
     /// recently used until the cache fits its size limit.
     pub fn prune(&self) {
-        let entries = |dir: &str| fs::read_dir(self.root.join(dir)).into_iter().flatten().flatten().map(|entry| entry.path());
+        let entries =
+            |dir: &str| fs::read_dir(self.root.join(dir)).into_iter().flatten().flatten().map(|entry| entry.path());
         let size = |path: &Path| fs::metadata(path).map_or(0, |metadata| metadata.len());
-        let age = |path: &Path| fs::metadata(path).and_then(|metadata| metadata.modified()).ok().and_then(|time| time.elapsed().ok());
+        let age = |path: &Path| {
+            fs::metadata(path).and_then(|metadata| metadata.modified()).ok().and_then(|time| time.elapsed().ok())
+        };
         let mut manifests: Vec<(Duration, PathBuf, String)> = entries("index")
             .filter_map(|path| {
                 let output = Manifest::parse(&fs::read_to_string(&path).ok()?)?.output;
@@ -376,9 +397,12 @@ impl Cache {
 
     /// Removes everything in the cache.
     pub fn clear(&self) -> Result<(), String> {
-        for entry in fs::read_dir(&self.root).map_err(|error| format!("failed to read `{}`: {error}", self.root.display()))? {
+        for entry in
+            fs::read_dir(&self.root).map_err(|error| format!("failed to read `{}`: {error}", self.root.display()))?
+        {
             let path = entry.map_err(|error| error.to_string())?.path();
-            let removed = Self::retrying(|| if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) });
+            let removed =
+                Self::retrying(|| if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) });
             removed.map_err(|error| format!("failed to remove `{}`: {error}", path.display()))?;
         }
         Ok(())

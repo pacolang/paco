@@ -211,11 +211,8 @@ pub unsafe extern "C" fn paco_rt_channel(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_send(sender: *mut SenderOpaque, value: *const u8, value_len: usize) -> i32 {
     let sender = unsafe { &*sender };
-    let bytes = if value_len == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(value, value_len) }.to_vec()
-    };
+    let bytes =
+        if value_len == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(value, value_len) }.to_vec() };
     match sender.0.send(bytes) {
         Ok(()) => 0,
         Err(_) => 1,
@@ -379,11 +376,7 @@ pub unsafe extern "C" fn paco_rt_generator_new(
 /// valid, readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_generator_yield(elem: *const u8, elem_len: usize) -> i32 {
-    let bytes = if elem_len == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(elem, elem_len) }.to_vec()
-    };
+    let bytes = if elem_len == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(elem, elem_len) }.to_vec() };
     let ptr = CURRENT_YIELDER.with(std::cell::Cell::get);
     assert!(!ptr.is_null(), "paco_rt_generator_yield called outside a running generator");
     let yielder = unsafe { &*ptr.cast::<Yielder<bool, ()>>() };

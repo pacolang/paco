@@ -10,11 +10,7 @@ fn check_source(source: &str) -> Option<String> {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
 
-    if check_module(&module, &mut reporter).is_err() {
-        Some(reporter.emit_to_string(&sources))
-    } else {
-        None
-    }
+    if check_module(&module, &mut reporter).is_err() { Some(reporter.emit_to_string(&sources)) } else { None }
 }
 
 #[test]
@@ -37,10 +33,8 @@ fn duplicate_module_level_const_is_rejected() {
 
 #[test]
 fn duplicate_associated_const_is_rejected() {
-    let error = check_source(
-        "struct Tensor<T> { data: T, const RANK: i64 = 2;, const RANK: i64 = 3; }",
-    )
-    .expect("expected error");
+    let error = check_source("struct Tensor<T> { data: T, const RANK: i64 = 2;, const RANK: i64 = 3; }")
+        .expect("expected error");
     assert!(error.contains("PACO-E0317"));
 }
 
@@ -65,15 +59,13 @@ fn operation_over_a_prior_const_is_evaluable() {
 #[test]
 fn function_call_initializer_is_rejected_as_non_evaluable() {
     let error =
-        check_source("fn compute_size() -> i64 { 1 } const SIZE: i64 = compute_size();")
-            .expect("expected error");
+        check_source("fn compute_size() -> i64 { 1 } const SIZE: i64 = compute_size();").expect("expected error");
     assert!(error.contains("PACO-E0318"));
 }
 
 #[test]
 fn local_binding_initializer_is_rejected_as_non_evaluable() {
-    let error =
-        check_source("fn f(n: i64) -> i64 { n } const SIZE: i64 = f(1);").expect("expected error");
+    let error = check_source("fn f(n: i64) -> i64 { n } const SIZE: i64 = f(1);").expect("expected error");
     assert!(error.contains("PACO-E0318"));
 }
 
@@ -85,8 +77,7 @@ fn module_level_const_resolves_by_name_in_a_function_body() {
 
 #[test]
 fn local_binding_shadows_a_same_named_const() {
-    let error =
-        check_source("const TILE: i64 = 64; fn main() -> bool { let TILE = true; TILE }");
+    let error = check_source("const TILE: i64 = 64; fn main() -> bool { let TILE = true; TILE }");
     assert!(error.is_none(), "{error:?}");
 }
 

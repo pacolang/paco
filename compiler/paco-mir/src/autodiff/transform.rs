@@ -13,7 +13,10 @@ use std::collections::{HashMap, HashSet};
 use paco_span::Span;
 use paco_types::{FloatWidth, IntWidth, Type};
 
-use super::activity::{self, Activity, Callees, Summary, TAPE_LOCAL, base_local, call_arg_roots, is_tape_call, operand_place, ref_targets, root, rvalue_operands};
+use super::activity::{
+    self, Activity, Callees, Summary, TAPE_LOCAL, base_local, call_arg_roots, is_tape_call, operand_place, ref_targets,
+    root, rvalue_operands,
+};
 use super::builder::{Builder, copy, float, int};
 use super::types::{Leaf, LeafKind, Path, Proj, Types, project, strip_borrow};
 use super::{AdError, Externs, Host, map_operand, map_place, param_types};
@@ -71,7 +74,12 @@ impl Callees for Known<'_> {
 }
 
 impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
-    pub(super) fn new(bodies: Vec<(String, Body)>, layouts: &'l TypeLayouts<'a>, externs: &[(String, Vec<Type>, Type)], host: &'h mut dyn Host) -> Self {
+    pub(super) fn new(
+        bodies: Vec<(String, Body)>,
+        layouts: &'l TypeLayouts<'a>,
+        externs: &[(String, Vec<Type>, Type)],
+        host: &'h mut dyn Host,
+    ) -> Self {
         let index = bodies.iter().enumerate().map(|(index, (name, _))| (name.clone(), index)).collect();
         let mut all_externs: Externs = externs.iter().map(|(name, params, _)| (name.clone(), params.clone())).collect();
         for (name, params, _) in super::runtime_externs() {
@@ -93,7 +101,11 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
     }
 
     pub(super) fn names_with_sites(&self) -> Vec<String> {
-        self.bodies.iter().filter(|(_, body)| super::grad_sites(body).next().is_some()).map(|(name, _)| name.clone()).collect()
+        self.bodies
+            .iter()
+            .filter(|(_, body)| super::grad_sites(body).next().is_some())
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     pub(super) fn errors(&self) -> Vec<AdError> {
@@ -158,14 +170,17 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
             });
             return;
         }
-        let sites: Vec<(usize, String)> = super::grad_sites(body).map(|(block, target)| (block, target.to_string())).collect();
+        let sites: Vec<(usize, String)> =
+            super::grad_sites(body).map(|(block, target)| (block, target.to_string())).collect();
         self.expanding.push(name.to_string());
         for (block, target) in sites {
             let Some(span) = self.body(name).map(|body| body.terminator_span(block)) else { continue };
             chain.push((name.to_string(), span));
             self.expand_reachable(&target, chain);
             let mask = match self.body(&target) {
-                Some(body) => body.locals[..body.param_count].iter().map(|local| self.types.can_be_active(&local.ty)).collect(),
+                Some(body) => {
+                    body.locals[..body.param_count].iter().map(|local| self.types.can_be_active(&local.ty)).collect()
+                }
                 None => Vec::new(),
             };
             let ok = self.ensure(&target, &mask, chain);
@@ -242,8 +257,10 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
             self.summary_for(&name);
             let Some(body) = self.body(&name).cloned() else { continue };
             self.prime_derivatives(&body);
-            let known = Known { externs: &self.externs, bodies: &self.bodies, index: &self.index, summaries: &self.summaries };
-            let mut job = Job::new(&name, &body, &mask, &chain, &self.types, &known, &self.user_externs, &mut *self.host);
+            let known =
+                Known { externs: &self.externs, bodies: &self.bodies, index: &self.index, summaries: &self.summaries };
+            let mut job =
+                Job::new(&name, &body, &mask, &chain, &self.types, &known, &self.user_externs, &mut *self.host);
             job.analyze();
             let output = job.generate();
             self.errors.extend(output.errors);
@@ -358,16 +375,22 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
                 [single] => Operand::Move(Place::Local(*single)),
                 many => {
                     let tys: Vec<Type> = many.iter().map(|local| builder.ty(*local).clone()).collect();
-                    let tuple = builder.temp(Type::Tuple(tys.clone()), Rvalue::Aggregate {
-                        ty: Type::Tuple(tys),
-                        variant: None,
-                        fields: many.iter().map(|local| Operand::Move(Place::Local(*local))).collect(),
-                    });
+                    let tuple = builder.temp(
+                        Type::Tuple(tys.clone()),
+                        Rvalue::Aggregate {
+                            ty: Type::Tuple(tys),
+                            variant: None,
+                            fields: many.iter().map(|local| Operand::Move(Place::Local(*local))).collect(),
+                        },
+                    );
                     Operand::Move(Place::Local(tuple))
                 }
             };
             let ty = place_type(&builder.body, &destination, &self.types);
-            builder.assign(destination, Rvalue::Aggregate { ty, variant: None, fields: vec![Operand::Move(Place::Local(output)), gradient] });
+            builder.assign(
+                destination,
+                Rvalue::Aggregate { ty, variant: None, fields: vec![Operand::Move(Place::Local(output)), gradient] },
+            );
         }
         builder.call("paco_ad_tape_free", vec![copy(tape)], None);
         builder.goto(resume);
@@ -379,7 +402,14 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
     /// The gradient of the input whose value is `primal`: its leaves'
     /// adjoints written into a copy of it, heap elements copied from their
     /// shadows, or its opaque adjoint.
-    fn gradient(&mut self, builder: &mut Builder, tape: Local, primal: Operand, ty: &Type, slots: &[(Leaf, Local, Option<Local>)]) -> Local {
+    fn gradient(
+        &mut self,
+        builder: &mut Builder,
+        tape: Local,
+        primal: Operand,
+        ty: &Type,
+        slots: &[(Leaf, Local, Option<Local>)],
+    ) -> Local {
         if let [(Leaf { path, kind: LeafKind::Float(_) }, slot, _)] = slots
             && path.is_empty()
         {
@@ -419,7 +449,10 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
             builder.for_each(copy(len), |builder, index| {
                 builder.assign(
                     Place::Index { base: Box::new(target.clone()), index: Box::new(copy(index)) },
-                    Rvalue::Use(Operand::Copy(Place::Index { base: Box::new(Place::Local(shadow)), index: Box::new(copy(index)) })),
+                    Rvalue::Use(Operand::Copy(Place::Index {
+                        base: Box::new(Place::Local(shadow)),
+                        index: Box::new(copy(index)),
+                    })),
                 );
             });
         }
@@ -430,13 +463,15 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
 /// The value an argument passes: behind it when it is a borrow.
 fn pointee_operand(arg: &Operand, body: &Body) -> Operand {
     match arg {
-        Operand::Copy(place) | Operand::Move(place) => match &body.locals.get(base_local(place).map_or(usize::MAX, |local| local.0 as usize)) {
-            Some(decl) if matches!(place, Place::Local(_)) && matches!(decl.ty, Type::Borrow { .. }) => {
-                let Type::Borrow { ty, .. } = &decl.ty else { unreachable!() };
-                Operand::Copy(Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() })
+        Operand::Copy(place) | Operand::Move(place) => {
+            match &body.locals.get(base_local(place).map_or(usize::MAX, |local| local.0 as usize)) {
+                Some(decl) if matches!(place, Place::Local(_)) && matches!(decl.ty, Type::Borrow { .. }) => {
+                    let Type::Borrow { ty, .. } = &decl.ty else { unreachable!() };
+                    Operand::Copy(Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() })
+                }
+                _ => Operand::Copy(place.clone()),
             }
-            _ => Operand::Copy(place.clone()),
-        },
+        }
         constant => constant.clone(),
     }
 }
@@ -465,7 +500,9 @@ pub(super) fn place_type(body: &Body, place: &Place, types: &Types<'_, '_>) -> T
     match place {
         Place::Local(local) => body.locals.get(local.0 as usize).map(|decl| decl.ty.clone()).unwrap_or(Type::Unknown),
         Place::Field { base, field } => types.field_type(&place_type(body, base, types), &Proj::Field(field.clone())),
-        Place::VariantField { base, variant, index } => types.field_type(&place_type(body, base, types), &Proj::Variant(variant.clone(), *index)),
+        Place::VariantField { base, variant, index } => {
+            types.field_type(&place_type(body, base, types), &Proj::Variant(variant.clone(), *index))
+        }
         Place::Index { base, .. } => match strip_borrow(&place_type(body, base, types)) {
             Type::Slice(elem) => (**elem).clone(),
             _ => Type::Unknown,
@@ -497,8 +534,18 @@ const START: i128 = -1;
 #[derive(Clone, Debug)]
 enum CallKind {
     Plain,
-    Nested { target: String, mask: Vec<bool> },
-    Custom { derivative: String, pullback: String, result: Type, residual: Type, gradients: Box<Type>, params: Vec<Type> },
+    Nested {
+        target: String,
+        mask: Vec<bool>,
+    },
+    Custom {
+        derivative: String,
+        pullback: String,
+        result: Type,
+        residual: Type,
+        gradients: Box<Type>,
+        params: Vec<Type>,
+    },
     PushFloat(FloatWidth),
     PopFloat(FloatWidth),
     TapeFree,
@@ -593,7 +640,8 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
     }
 
     fn is_pointer_param(&self, local: Local) -> bool {
-        (local.0 as usize) < self.body.param_count && matches!(self.body.locals[local.0 as usize].ty, Type::Borrow { .. })
+        (local.0 as usize) < self.body.param_count
+            && matches!(self.body.locals[local.0 as usize].ty, Type::Borrow { .. })
     }
 
     fn analyze(&mut self) {
@@ -646,7 +694,9 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                     self.check_projections(place, span);
                     for operand in rvalue_operands(rvalue) {
                         if let Some(source) = operand_place(operand) {
-                            if let Some(message) = self.unknown_pointer(source) && self.active_place(source) {
+                            if let Some(message) = self.unknown_pointer(source)
+                                && self.active_place(source)
+                            {
                                 self.error("PACO-E0811", span, message);
                             }
                             if self.active_place(source) {
@@ -655,21 +705,32 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                         }
                     }
                     if let Rvalue::Load { .. } | Rvalue::RawAlloc { .. } = rvalue {
-                        self.error("PACO-E0811", span, "a value that carries a derivative is read through a raw address".to_string());
+                        self.error(
+                            "PACO-E0811",
+                            span,
+                            "a value that carries a derivative is read through a raw address".to_string(),
+                        );
                     }
                     if let Rvalue::Cast { operand, target } = rvalue
                         && let Some(source) = operand_place(operand)
                         && matches!(self.ty(source), Type::RawPointer { .. } | Type::Int(_))
                         && matches!(target, Type::RawPointer { .. })
                     {
-                        self.error("PACO-E0811", span, "a value that carries a derivative is reinterpreted as a raw pointer".to_string());
+                        self.error(
+                            "PACO-E0811",
+                            span,
+                            "a value that carries a derivative is reinterpreted as a raw pointer".to_string(),
+                        );
                     }
                 }
-                Statement::Store { value, .. } if operand_place(value).is_some_and(|place| self.activity.is_varied(self.root(place))) => {
+                Statement::Store { value, .. }
+                    if operand_place(value).is_some_and(|place| self.activity.is_varied(self.root(place))) =>
+                {
                     self.error(
                         "PACO-E0811",
                         span,
-                        "a value that carries a derivative is sent to another task or written through a raw address".to_string(),
+                        "a value that carries a derivative is sent to another task or written through a raw address"
+                            .to_string(),
                     );
                 }
                 _ => {}
@@ -682,7 +743,8 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                 self.calls.insert(block, kind);
             }
             Terminator::CallIndirect { args, destination, .. } => {
-                let active = args.iter().any(|arg| self.active_operand(arg)) || destination.as_ref().is_some_and(|place| self.active_place(place));
+                let active = args.iter().any(|arg| self.active_operand(arg))
+                    || destination.as_ref().is_some_and(|place| self.active_place(place));
                 if active {
                     self.error(
                         "PACO-E0812",
@@ -700,7 +762,8 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
     fn unknown_pointer(&self, place: &Place) -> Option<String> {
         let local = base_local(place)?;
         let ty = self.body.locals.get(local.0 as usize)?.ty.clone();
-        let through = matches!(place, Place::Deref { .. }) || !matches!(place, Place::Local(_)) && matches!(ty, Type::Borrow { .. });
+        let through = matches!(place, Place::Deref { .. })
+            || !matches!(place, Place::Local(_)) && matches!(ty, Type::Borrow { .. });
         if !through {
             return None;
         }
@@ -744,11 +807,17 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
         let params = self.callees.params(target);
         let roots = call_arg_roots(args, params.as_deref(), self.body, &self.targets);
         let dest_active = destination.is_some_and(|place| self.active_place(place));
-        let arg_active: Vec<bool> = roots.iter().map(|root| root.is_some_and(|(local, _)| self.activity.is_active(local))).collect();
+        let arg_active: Vec<bool> =
+            roots.iter().map(|root| root.is_some_and(|(local, _)| self.activity.is_active(local))).collect();
         let active = dest_active || arg_active.iter().any(|active| *active);
-        let task_boundary = target.starts_with("paco_rt_spawn") || target == "paco_rt_send" || target == "paco_rt_channel";
+        let task_boundary =
+            target.starts_with("paco_rt_spawn") || target == "paco_rt_send" || target == "paco_rt_channel";
         if task_boundary && roots.iter().flatten().any(|(local, _)| self.activity.is_varied(*local)) {
-            self.error("PACO-E0811", span, "a value that carries a derivative is sent to another task or channel".to_string());
+            self.error(
+                "PACO-E0811",
+                span,
+                "a value that carries a derivative is sent to another task or channel".to_string(),
+            );
             return CallKind::Plain;
         }
         match target {
@@ -764,7 +833,9 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
         if !active {
             return CallKind::Plain;
         }
-        if matches!(target, "print" | "slice_of_zeros" | "paco_ad_tape_new" | "paco_ad_tape_retire" | "paco_ad_shadow") || target == PANIC_SYMBOL {
+        if matches!(target, "print" | "slice_of_zeros" | "paco_ad_tape_new" | "paco_ad_tape_retire" | "paco_ad_shadow")
+            || target == PANIC_SYMBOL
+        {
             return CallKind::Plain;
         }
         if is_tape_call(target) {
@@ -803,7 +874,9 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                 self.error(
                     "PACO-E0811",
                     span,
-                    format!("`{target}` returns a borrow of a value that carries a derivative; return the value instead"),
+                    format!(
+                        "`{target}` returns a borrow of a value that carries a derivative; return the value instead"
+                    ),
                 );
                 return CallKind::Plain;
             }
@@ -817,12 +890,21 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
         } else {
             format!("`{}`, which the compiler cannot differentiate", target.trim_start_matches('$'))
         };
-        let code = if target.starts_with("paco_rt_spawn") || target.starts_with("paco_rt_send") || target == "paco_rt_channel" || target == "slice_as_ptr" || target == "slice_as_mut_ptr" {
+        let code = if target.starts_with("paco_rt_spawn")
+            || target.starts_with("paco_rt_send")
+            || target == "paco_rt_channel"
+            || target == "slice_as_ptr"
+            || target == "slice_as_mut_ptr"
+        {
             "PACO-E0811"
         } else {
             "PACO-E0810"
         };
-        let hint = if code == "PACO-E0810" { format!("; give it a derivative with `#[derivative(of = {target})]`") } else { String::new() };
+        let hint = if code == "PACO-E0810" {
+            format!("; give it a derivative with `#[derivative(of = {target})]`")
+        } else {
+            String::new()
+        };
         self.error(code, span, format!("a value that carries a derivative is passed to or returned from {what}{hint}"));
         CallKind::Plain
     }
@@ -845,7 +927,14 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                 return CallKind::Plain;
             }
         };
-        CallKind::Custom { derivative, pullback, result, residual, gradients: Box::new(gradients), params: param_types(body) }
+        CallKind::Custom {
+            derivative,
+            pullback,
+            result,
+            residual,
+            gradients: Box::new(gradients),
+            params: param_types(body),
+        }
     }
 
     /// Locals the pullback reads, which the primal therefore saves.
@@ -1023,7 +1112,9 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
             let Some(place) = operand_place(arg) else { continue };
             let arg_ty = self.ty(place);
             let pointee = match (params.get(index), &arg_ty) {
-                (_, Type::Borrow { mutable: true, ty }) => Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() },
+                (_, Type::Borrow { mutable: true, ty }) => {
+                    Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() }
+                }
                 (Some(Type::Borrow { mutable: true, .. }), _) => place.clone(),
                 _ => continue,
             };
@@ -1067,7 +1158,10 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
         let param_count = body.param_count;
         let shift = |local: Local| if (local.0 as usize) >= param_count { Local(local.0 + 1) } else { local };
         let mut locals: Vec<LocalDecl> = body.locals.clone();
-        locals.insert(param_count, LocalDecl { name: Some(TAPE_LOCAL.to_string()), ty: Type::Int(IntWidth::I64), mutable: false });
+        locals.insert(
+            param_count,
+            LocalDecl { name: Some(TAPE_LOCAL.to_string()), ty: Type::Int(IntWidth::I64), mutable: false },
+        );
         let tape = Local(param_count as u32);
         let mut builder = Builder::new(Body {
             locals,
@@ -1143,10 +1237,20 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                         }
                         CallKind::Custom { derivative, result, residual, .. } => {
                             let pair_ty = Type::Tuple(vec![result.clone(), residual.clone()]);
-                            let held = builder.call_value("paco_ad_hold", vec![int(self.types.layouts.size_of(&pair_ty) as i64)], ptr_ty());
+                            let held = builder.call_value(
+                                "paco_ad_hold",
+                                vec![int(self.types.layouts.size_of(&pair_ty) as i64)],
+                                ptr_ty(),
+                            );
                             let pair = Place::Deref { address: Box::new(copy(held)), ty: pair_ty };
                             builder.call(&derivative, args, Some(pair.clone()));
-                            let first = take_field(&mut builder, pair.clone(), "0", &result, self.types.layouts.size_of(&result));
+                            let first = take_field(
+                                &mut builder,
+                                pair.clone(),
+                                "0",
+                                &result,
+                                self.types.layouts.size_of(&result),
+                            );
                             if let Some(place) = destination {
                                 builder.assign(place, Rvalue::Use(Operand::Move(Place::Local(first))));
                             }
@@ -1243,8 +1347,19 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
     }
 }
 
-fn finish_call(builder: &mut Builder, target: &str, args: Vec<Operand>, destination: Option<Place>, next: BasicBlockId) {
-    builder.finish(Terminator::Call { target: crate::body::CallTarget(target.to_string()), args, destination, resume: next });
+fn finish_call(
+    builder: &mut Builder,
+    target: &str,
+    args: Vec<Operand>,
+    destination: Option<Place>,
+    next: BasicBlockId,
+) {
+    builder.finish(Terminator::Call {
+        target: crate::body::CallTarget(target.to_string()),
+        args,
+        destination,
+        resume: next,
+    });
 }
 
 /// Moves field `field` out of the tuple at `tuple` without a clone: its
@@ -1261,7 +1376,10 @@ fn take_field(builder: &mut Builder, tuple: Place, field: &str, ty: &Type, size:
 /// clears its drop flag; releasing the memory drops nothing.
 fn forget(builder: &mut Builder, local: Local, ty: &Type, size: u64) {
     let held = builder.call_value("paco_ad_hold", vec![int(size as i64)], ptr_ty());
-    builder.assign(Place::Deref { address: Box::new(copy(held)), ty: ty.clone() }, Rvalue::Use(Operand::Move(Place::Local(local))));
+    builder.assign(
+        Place::Deref { address: Box::new(copy(held)), ty: ty.clone() },
+        Rvalue::Use(Operand::Move(Place::Local(local))),
+    );
     builder.call("paco_ad_unhold", vec![copy(held)], None);
 }
 
@@ -1299,15 +1417,22 @@ fn push_scalar(builder: &mut Builder, tape: Local, place: Place, scalar: &Scalar
         Scalar::F64 => builder.call("paco_ad_push_f64", vec![copy(tape), value], None),
         Scalar::F32 => builder.call("paco_ad_push_f32", vec![copy(tape), value], None),
         Scalar::Narrow(_) => {
-            let wide = builder.temp(Type::Float(FloatWidth::F32), Rvalue::Cast { operand: value, target: Type::Float(FloatWidth::F32) });
+            let wide = builder.temp(
+                Type::Float(FloatWidth::F32),
+                Rvalue::Cast { operand: value, target: Type::Float(FloatWidth::F32) },
+            );
             builder.call("paco_ad_push_f32", vec![copy(tape), copy(wide)], None);
         }
         Scalar::Int(width) => {
-            let wide = if *width == IntWidth::I64 {
-                value
-            } else {
-                copy(builder.temp(Type::Int(IntWidth::I64), Rvalue::Cast { operand: value, target: Type::Int(IntWidth::I64) }))
-            };
+            let wide =
+                if *width == IntWidth::I64 {
+                    value
+                } else {
+                    copy(builder.temp(
+                        Type::Int(IntWidth::I64),
+                        Rvalue::Cast { operand: value, target: Type::Int(IntWidth::I64) },
+                    ))
+                };
             builder.call("paco_ad_push_i64", vec![copy(tape), wide], None);
         }
         Scalar::Bytes(size) => {
@@ -1388,13 +1513,25 @@ impl Pullback {
             for leaf in job.types.leaves(&pointee) {
                 match &leaf.kind {
                     LeafKind::Float(width) => {
-                        params.push(LocalDecl { name: None, ty: Type::Borrow { mutable: true, ty: Box::new(Type::Float(*width)) }, mutable: false });
+                        params.push(LocalDecl {
+                            name: None,
+                            ty: Type::Borrow { mutable: true, ty: Box::new(Type::Float(*width)) },
+                            mutable: false,
+                        });
                         slots.push((leaf.clone(), Local(params.len() as u32 - 1), None));
                     }
                     LeafKind::Opaque { tangent, .. } => {
-                        params.push(LocalDecl { name: None, ty: Type::Borrow { mutable: true, ty: Box::new(tangent.clone()) }, mutable: false });
+                        params.push(LocalDecl {
+                            name: None,
+                            ty: Type::Borrow { mutable: true, ty: Box::new(tangent.clone()) },
+                            mutable: false,
+                        });
                         let value = Local(params.len() as u32 - 1);
-                        params.push(LocalDecl { name: None, ty: Type::Borrow { mutable: true, ty: Box::new(Type::Bool) }, mutable: false });
+                        params.push(LocalDecl {
+                            name: None,
+                            ty: Type::Borrow { mutable: true, ty: Box::new(Type::Bool) },
+                            mutable: false,
+                        });
                         slots.push((leaf.clone(), value, Some(Local(params.len() as u32 - 1))));
                     }
                 }
@@ -1439,11 +1576,17 @@ impl Pullback {
     fn place(&self, job: &Job<'_, '_, '_>, place: &Place) -> Place {
         match place {
             Place::Local(local) => Place::Local(self.local(*local)),
-            Place::Field { base, field } => Place::Field { base: Box::new(self.deref_base(job, base)), field: field.clone() },
-            Place::VariantField { base, variant, index } => {
-                Place::VariantField { base: Box::new(self.deref_base(job, base)), variant: variant.clone(), index: *index }
+            Place::Field { base, field } => {
+                Place::Field { base: Box::new(self.deref_base(job, base)), field: field.clone() }
             }
-            Place::Index { base, index } => Place::Index { base: Box::new(self.deref_base(job, base)), index: Box::new(self.operand(job, index)) },
+            Place::VariantField { base, variant, index } => Place::VariantField {
+                base: Box::new(self.deref_base(job, base)),
+                variant: variant.clone(),
+                index: *index,
+            },
+            Place::Index { base, index } => {
+                Place::Index { base: Box::new(self.deref_base(job, base)), index: Box::new(self.operand(job, index)) }
+            }
             Place::Deref { address, .. } => match address.as_ref() {
                 Operand::Copy(pointer) | Operand::Move(pointer) => self.pointee(job, pointer),
                 Operand::Constant(_) => Place::Local(Local(u32::MAX)),
@@ -1485,7 +1628,9 @@ impl Pullback {
         }
         let slot = match kind {
             LeafKind::Float(width) => Slot::Float(self.builder.local(Type::Float(*width)), *width),
-            LeafKind::Opaque { tangent, .. } => Slot::Opaque(self.builder.local(tangent.clone()), self.builder.local(Type::Bool)),
+            LeafKind::Opaque { tangent, .. } => {
+                Slot::Opaque(self.builder.local(tangent.clone()), self.builder.local(Type::Bool))
+            }
         };
         self.adjoints.insert((root, path.clone()), slot);
         slot
@@ -1609,7 +1754,11 @@ impl Pullback {
                     let pointer = reference(builder, Place::Local(slot), tangent.clone());
                     let sum = builder.local(tangent.clone());
                     match &add {
-                        Some(add) => builder.call(add, vec![pointer, Operand::Move(Place::Local(value))], Some(Place::Local(sum))),
+                        Some(add) => builder.call(
+                            add,
+                            vec![pointer, Operand::Move(Place::Local(value))],
+                            Some(Place::Local(sum)),
+                        ),
                         None => builder.finish(Terminator::Unreachable),
                     }
                     if builder.is_open() {
@@ -1685,7 +1834,10 @@ impl Pullback {
             Next::Block(pred) => self.builder.goto(self.reversed[pred]),
             Next::Popped(preds) => {
                 let id = self.builder.call_value("paco_ad_pop_i64", vec![copy(self.tape)], Type::Int(IntWidth::I64));
-                let targets = preds.iter().map(|(value, pred)| (*value, pred.map_or(self.exit, |pred| self.reversed[pred]))).collect();
+                let targets = preds
+                    .iter()
+                    .map(|(value, pred)| (*value, pred.map_or(self.exit, |pred| self.reversed[pred])))
+                    .collect();
                 let unreachable = self.builder.block();
                 self.builder.finish(Terminator::SwitchInt { discriminant: copy(id), targets, otherwise: unreachable });
                 self.builder.switch_to(unreachable);
@@ -1810,7 +1962,9 @@ impl Pullback {
                 }
                 let source = job.ty(operand_place(operand).expect("an active operand is a place"));
                 if let Type::Float(width) = source {
-                    let narrowed = self.builder.temp(Type::Float(width), Rvalue::Cast { operand: copy(*t), target: Type::Float(width) });
+                    let narrowed = self
+                        .builder
+                        .temp(Type::Float(width), Rvalue::Cast { operand: copy(*t), target: Type::Float(width) });
                     self.add_to(job, operand, width, copy(narrowed));
                 }
             }
@@ -1834,7 +1988,11 @@ impl Pullback {
         let nonzero = self.builder.binary(BinOp::Ne, copy(t), float(0.0, width), Type::Bool);
         let yes = self.builder.block();
         let join = self.builder.block();
-        self.builder.finish(Terminator::SwitchInt { discriminant: copy(nonzero), targets: vec![(1, yes)], otherwise: join });
+        self.builder.finish(Terminator::SwitchInt {
+            discriminant: copy(nonzero),
+            targets: vec![(1, yes)],
+            otherwise: join,
+        });
         self.builder.switch_to(yes);
         rule(self);
         self.builder.goto(join);
@@ -1858,7 +2016,8 @@ impl Pullback {
         let y_active = args.get(1).is_some_and(|arg| job.active_operand(arg));
         let one = float(1.0, width);
         let zero = float(0.0, width);
-        let apply = |builder: &mut Builder, op: MathOp, args: Vec<Operand>| builder.temp(ty.clone(), Rvalue::Math(op, args));
+        let apply =
+            |builder: &mut Builder, op: MathOp, args: Vec<Operand>| builder.temp(ty.clone(), Rvalue::Math(op, args));
         match op {
             MathOp::Sqrt | MathOp::Exp | MathOp::Ln | MathOp::Sin | MathOp::Cos | MathOp::Tanh if x_active => {
                 let derivative = match op {
@@ -1890,11 +2049,17 @@ impl Pullback {
                 if let Some(target) = target {
                     let add_positive = target.clone();
                     self.builder.when(copy(positive), |builder| {
-                        let sum = builder.binary(BinOp::Add, Operand::Copy(add_positive.clone()), copy(t), Type::Float(width));
+                        let sum = builder.binary(
+                            BinOp::Add,
+                            Operand::Copy(add_positive.clone()),
+                            copy(t),
+                            Type::Float(width),
+                        );
                         builder.assign(add_positive, Rvalue::Use(copy(sum)));
                     });
                     self.builder.when(copy(negative), |builder| {
-                        let sum = builder.binary(BinOp::Sub, Operand::Copy(target.clone()), copy(t), Type::Float(width));
+                        let sum =
+                            builder.binary(BinOp::Sub, Operand::Copy(target.clone()), copy(t), Type::Float(width));
                         builder.assign(target, Rvalue::Use(copy(sum)));
                     });
                 }
@@ -1909,13 +2074,15 @@ impl Pullback {
                     copy(first),
                     |builder| {
                         if let Some(left) = left {
-                            let sum = builder.binary(BinOp::Add, Operand::Copy(left.clone()), copy(t), Type::Float(width));
+                            let sum =
+                                builder.binary(BinOp::Add, Operand::Copy(left.clone()), copy(t), Type::Float(width));
                             builder.assign(left, Rvalue::Use(copy(sum)));
                         }
                     },
                     |builder| {
                         if let Some(right) = right {
-                            let sum = builder.binary(BinOp::Add, Operand::Copy(right.clone()), copy(t), Type::Float(width));
+                            let sum =
+                                builder.binary(BinOp::Add, Operand::Copy(right.clone()), copy(t), Type::Float(width));
                             builder.assign(right, Rvalue::Use(copy(sum)));
                         }
                     },
@@ -1933,11 +2100,17 @@ impl Pullback {
                 if y_active && let Some(target) = self.slot_place(job, &args[1]) {
                     let positive = self.builder.binary(BinOp::Gt, x.clone(), zero, Type::Bool);
                     self.builder.when(copy(positive), |builder| {
-                        let power = builder.temp(Type::Float(width), Rvalue::Math(MathOp::Powf, vec![x.clone(), y.clone()]));
+                        let power =
+                            builder.temp(Type::Float(width), Rvalue::Math(MathOp::Powf, vec![x.clone(), y.clone()]));
                         let log = builder.temp(Type::Float(width), Rvalue::Math(MathOp::Ln, vec![x.clone()]));
                         let scaled = builder.binary(BinOp::Mul, copy(power), copy(log), Type::Float(width));
                         let product = builder.binary(BinOp::Mul, copy(t), copy(scaled), Type::Float(width));
-                        let sum = builder.binary(BinOp::Add, Operand::Copy(target.clone()), copy(product), Type::Float(width));
+                        let sum = builder.binary(
+                            BinOp::Add,
+                            Operand::Copy(target.clone()),
+                            copy(product),
+                            Type::Float(width),
+                        );
                         builder.assign(target, Rvalue::Use(copy(sum)));
                     });
                 }
@@ -1986,17 +2159,36 @@ impl Pullback {
                     _ => float(0.0, width),
                 };
                 let tape = self.operand(job, &args[0]);
-                self.builder.call(if width == FloatWidth::F64 { "paco_ad_adj_push_f64" } else { "paco_ad_adj_push_f32" }, vec![tape, value], None);
+                self.builder.call(
+                    if width == FloatWidth::F64 { "paco_ad_adj_push_f64" } else { "paco_ad_adj_push_f32" },
+                    vec![tape, value],
+                    None,
+                );
             }
             CallKind::Nested { target: callee, mask } => self.reverse_nested(job, &callee, &mask, args, &taken),
-            CallKind::Custom { pullback, residual, gradients, params, result, .. } => {
-                self.reverse_custom(job, &pullback, &residual, &gradients, &params, &result, args, dest_target.as_ref(), &taken)
-            }
+            CallKind::Custom { pullback, residual, gradients, params, result, .. } => self.reverse_custom(
+                job,
+                &pullback,
+                &residual,
+                &gradients,
+                &params,
+                &result,
+                args,
+                dest_target.as_ref(),
+                &taken,
+            ),
         }
         self.restore(job, &saves);
     }
 
-    fn reverse_nested(&mut self, job: &mut Job<'_, '_, '_>, callee: &str, mask: &[bool], args: &[Operand], taken: &[(Path, Taken)]) {
+    fn reverse_nested(
+        &mut self,
+        job: &mut Job<'_, '_, '_>,
+        callee: &str,
+        mask: &[bool],
+        args: &[Operand],
+        taken: &[(Path, Taken)],
+    ) {
         let Some(&index) = job.callees.index.get(callee) else { return };
         let body = &job.callees.bodies[index].1;
         let mut call_args = vec![copy(self.tape)];
@@ -2021,7 +2213,9 @@ impl Pullback {
             }
             let Some(place) = operand_place(&args[index]) else { continue };
             let pointee = match (&params[index], job.ty(place)) {
-                (Type::Borrow { ty, .. }, Type::Borrow { .. }) => Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() },
+                (Type::Borrow { ty, .. }, Type::Borrow { .. }) => {
+                    Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() }
+                }
                 _ => place.clone(),
             };
             let target = self.place(job, &pointee);
@@ -2084,8 +2278,10 @@ impl Pullback {
                 copy(seed)
             }
         };
-        let grads = self.builder.call_value(pullback, vec![Operand::Move(Place::Local(saved)), seed], gradients.clone());
-        let differentiable: Vec<usize> = params.iter().enumerate().filter(|(_, ty)| job.types.can_be_active(ty)).map(|(index, _)| index).collect();
+        let grads =
+            self.builder.call_value(pullback, vec![Operand::Move(Place::Local(saved)), seed], gradients.clone());
+        let differentiable: Vec<usize> =
+            params.iter().enumerate().filter(|(_, ty)| job.types.can_be_active(ty)).map(|(index, _)| index).collect();
         for (position, &index) in differentiable.iter().enumerate() {
             let Some(place) = operand_place(&args[index]).filter(|place| job.active_place(place)) else { continue };
             let gradient = if differentiable.len() == 1 {
@@ -2094,7 +2290,9 @@ impl Pullback {
                 Place::Field { base: Box::new(Place::Local(grads)), field: position.to_string() }
             };
             let pointee = match (&params[index], job.ty(place)) {
-                (Type::Borrow { ty, .. }, Type::Borrow { .. }) => Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() },
+                (Type::Borrow { ty, .. }, Type::Borrow { .. }) => {
+                    Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**ty).clone() }
+                }
                 _ => place.clone(),
             };
             let target = self.place(job, &pointee);
@@ -2176,7 +2374,9 @@ impl Pullback {
             match kind {
                 LeafKind::Float(width) => self.add(&adj, width, Operand::Copy(project(gradient.clone(), &path))),
                 LeafKind::Opaque { tangent, .. } => {
-                    let value = self.builder.temp(tangent.clone(), Rvalue::Use(Operand::Copy(project(gradient.clone(), &path))));
+                    let value = self
+                        .builder
+                        .temp(tangent.clone(), Rvalue::Use(Operand::Copy(project(gradient.clone(), &path))));
                     let flag = self.builder.temp(Type::Bool, Rvalue::Use(Operand::Constant(Constant::Bool(true))));
                     if let AdjPlace::Slot(slot) = adj {
                         self.add_opaque(job, slot, value, flag, &tangent);
@@ -2192,9 +2392,20 @@ impl Pullback {
             self.builder.for_each(copy(len), |builder, index| {
                 for leaf in &leaves {
                     let LeafKind::Float(width) = leaf.kind else { continue };
-                    let into = project(Place::Index { base: Box::new(Place::Local(shadow)), index: Box::new(copy(index)) }, &leaf.path);
-                    let from = project(Place::Index { base: Box::new(source.clone()), index: Box::new(copy(index)) }, &leaf.path);
-                    let sum = builder.binary(BinOp::Add, Operand::Copy(into.clone()), Operand::Copy(from), Type::Float(width));
+                    let into = project(
+                        Place::Index { base: Box::new(Place::Local(shadow)), index: Box::new(copy(index)) },
+                        &leaf.path,
+                    );
+                    let from = project(
+                        Place::Index { base: Box::new(source.clone()), index: Box::new(copy(index)) },
+                        &leaf.path,
+                    );
+                    let sum = builder.binary(
+                        BinOp::Add,
+                        Operand::Copy(into.clone()),
+                        Operand::Copy(from),
+                        Type::Float(width),
+                    );
                     builder.assign(into, Rvalue::Use(copy(sum)));
                 }
             });
@@ -2240,7 +2451,8 @@ impl Pullback {
                 self.builder.goto(self.reversed[*single]);
             }
             many => {
-                let targets: Vec<(i128, BasicBlockId)> = many.iter().map(|&block| (block as i128, self.builder.block())).collect();
+                let targets: Vec<(i128, BasicBlockId)> =
+                    many.iter().map(|&block| (block as i128, self.builder.block())).collect();
                 let unreachable = self.builder.block();
                 self.builder.finish(Terminator::SwitchInt {
                     discriminant: copy(returned.expect("several returns pop their id")),
@@ -2265,7 +2477,9 @@ impl Pullback {
         let target = self.place(job, place);
         let targets = self.adjoint_places(job, &target);
         for (leaf, seed) in self.seeds.clone() {
-            if let (LeafKind::Float(width), Some((_, _, adj))) = (&leaf.kind, targets.iter().find(|(path, ..)| *path == leaf.path)) {
+            if let (LeafKind::Float(width), Some((_, _, adj))) =
+                (&leaf.kind, targets.iter().find(|(path, ..)| *path == leaf.path))
+            {
                 self.add(adj, *width, copy(seed));
             }
         }
@@ -2281,7 +2495,9 @@ impl Pullback {
         for slot in slots {
             match slot {
                 Slot::Float(local, width) => self.builder.assign(Place::Local(local), Rvalue::Use(float(0.0, width))),
-                Slot::Opaque(_, set) => self.builder.assign(Place::Local(set), Rvalue::Use(Operand::Constant(Constant::Bool(false)))),
+                Slot::Opaque(_, set) => {
+                    self.builder.assign(Place::Local(set), Rvalue::Use(Operand::Constant(Constant::Bool(false))))
+                }
             }
         }
         self.builder.goto(start);
@@ -2298,7 +2514,12 @@ impl Pullback {
                 match (&leaf.kind, adj, set_pointer) {
                     (LeafKind::Float(width), AdjPlace::Slot(Slot::Float(local, _)), _) => {
                         let outgoing = Place::Deref { address: Box::new(copy(*pointer)), ty: Type::Float(*width) };
-                        let sum = self.builder.binary(BinOp::Add, Operand::Copy(outgoing.clone()), copy(local), Type::Float(*width));
+                        let sum = self.builder.binary(
+                            BinOp::Add,
+                            Operand::Copy(outgoing.clone()),
+                            copy(local),
+                            Type::Float(*width),
+                        );
                         self.builder.assign(outgoing, Rvalue::Use(copy(sum)));
                     }
                     (LeafKind::Opaque { tangent, .. }, AdjPlace::Slot(Slot::Opaque(value, set)), Some(set_pointer)) => {
@@ -2327,7 +2548,14 @@ impl Pullback {
 /// `(pointer, set_pointer)`, handing over ownership of `value`.
 /// `caller` and `slot` are `(value, is set)` pairs: pointers into the
 /// caller for the first, locals for the second.
-fn give_opaque(builder: &mut Builder, caller: (Local, Local), slot: (Local, Local), tangent: &Type, add: Option<String>, size: u64) {
+fn give_opaque(
+    builder: &mut Builder,
+    caller: (Local, Local),
+    slot: (Local, Local),
+    tangent: &Type,
+    add: Option<String>,
+    size: u64,
+) {
     let (pointer, set_pointer) = caller;
     let (value, set) = slot;
     let caller_value = Place::Deref { address: Box::new(copy(pointer)), ty: tangent.clone() };
@@ -2373,4 +2601,3 @@ enum Taken {
     Float(Local, FloatWidth),
     Opaque(Local, Local, Type),
 }
-

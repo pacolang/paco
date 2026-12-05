@@ -10,11 +10,7 @@ fn check_source(source: &str) -> Option<String> {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
 
-    if check_module(&module, &mut reporter).is_err() {
-        Some(reporter.emit_to_string(&sources))
-    } else {
-        None
-    }
+    if check_module(&module, &mut reporter).is_err() { Some(reporter.emit_to_string(&sources)) } else { None }
 }
 
 const RESULT_DECL: &str = "enum Result<T, E> { Ok(T), Err(E) }";
@@ -28,9 +24,7 @@ fn non_result_operand_is_rejected() {
 
 #[test]
 fn using_question_mark_in_a_non_result_returning_function_is_rejected() {
-    let source = format!(
-        "{RESULT_DECL} fn g() -> Result<i64, i64> {{ Result::Ok(1) }} fn f() -> i64 {{ g()? }}"
-    );
+    let source = format!("{RESULT_DECL} fn g() -> Result<i64, i64> {{ Result::Ok(1) }} fn f() -> i64 {{ g()? }}");
     let error = check_source(&source).expect("expected an error");
     assert!(error.contains("PACO-E0323"));
 }
@@ -126,11 +120,8 @@ fn a_try_expression_types_to_the_ok_payload() {
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
 
-    let paco_syntax::ast::Item::Fn(f) = module
-        .items
-        .iter()
-        .find(|item| matches!(item, paco_syntax::ast::Item::Fn(f) if f.name == "f"))
-        .unwrap()
+    let paco_syntax::ast::Item::Fn(f) =
+        module.items.iter().find(|item| matches!(item, paco_syntax::ast::Item::Fn(f) if f.name == "f")).unwrap()
     else {
         unreachable!()
     };
@@ -139,8 +130,5 @@ fn a_try_expression_types_to_the_ok_payload() {
     };
     let value = let_stmt.value.as_ref().unwrap();
     assert!(matches!(value, paco_syntax::ast::Expr::Try { .. }));
-    assert_eq!(
-        typed.type_of(value),
-        Some(&Type::Struct("Config".to_string(), Vec::new()))
-    );
+    assert_eq!(typed.type_of(value), Some(&Type::Struct("Config".to_string(), Vec::new())));
 }

@@ -60,8 +60,7 @@ fn a_direct_extern_call_inside_spawn_warns_that_it_may_stall_the_worker_pool() {
 
 #[test]
 fn a_nonblocking_extern_fn_is_exempt_from_the_blocking_call_lint() {
-    let source =
-        "extern \"C\" { #[nonblocking] fn getpid() -> i32; } fn main() { spawn { unsafe { getpid() } }; }";
+    let source = "extern \"C\" { #[nonblocking] fn getpid() -> i32; } fn main() { spawn { unsafe { getpid() } }; }";
     let module = parse_source(source);
     let mut reporter = Reporter::new();
 

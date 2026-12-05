@@ -19,9 +19,9 @@ use paco_diag::Diagnostic;
 use paco_span::Span;
 use paco_types::{FloatWidth, IntWidth, Type};
 
+use crate::TypeLayouts;
 use crate::body::{Body, CallTarget, Local, Operand, Place, Rvalue, Statement, Terminator};
 use crate::lower::GRAD_PREFIX;
-use crate::TypeLayouts;
 
 /// What the transform needs from the driver: bodies it did not lower
 /// because nothing called them yet.
@@ -105,7 +105,12 @@ fn grad_sites(body: &Body) -> impl Iterator<Item = (usize, &str)> {
 
 /// Expands every `grad` site in `bodies`, adding the generated primals and
 /// pullbacks. Returns the errors found, one per non-differentiable construct.
-pub fn differentiate(bodies: &mut Vec<(String, Body)>, layouts: &TypeLayouts<'_>, externs: &[(String, Vec<Type>, Type)], host: &mut dyn Host) -> Vec<Diagnostic> {
+pub fn differentiate(
+    bodies: &mut Vec<(String, Body)>,
+    layouts: &TypeLayouts<'_>,
+    externs: &[(String, Vec<Type>, Type)],
+    host: &mut dyn Host,
+) -> Vec<Diagnostic> {
     let mut program = transform::Program::new(std::mem::take(bodies), layouts, externs, host);
     let names: Vec<String> = program.names_with_sites();
     for name in names {
@@ -117,7 +122,6 @@ pub fn differentiate(bodies: &mut Vec<(String, Body)>, layouts: &TypeLayouts<'_>
     *bodies = program.into_bodies();
     errors.into_iter().map(AdError::into_diagnostic).collect()
 }
-
 
 pub(crate) fn map_place(place: &mut Place, map: &dyn Fn(Local) -> Local) {
     match place {
@@ -139,14 +143,17 @@ pub(crate) fn map_operand(operand: &mut Operand, map: &dyn Fn(Local) -> Local) {
 
 fn map_rvalue(rvalue: &mut Rvalue, map: &dyn Fn(Local) -> Local) {
     match rvalue {
-        Rvalue::Use(operand) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast { operand, .. } | Rvalue::Load { address: operand, .. } => {
-            map_operand(operand, map)
-        }
+        Rvalue::Use(operand)
+        | Rvalue::UnaryOp(_, operand)
+        | Rvalue::Cast { operand, .. }
+        | Rvalue::Load { address: operand, .. } => map_operand(operand, map),
         Rvalue::BinaryOp(_, left, right) => {
             map_operand(left, map);
             map_operand(right, map);
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => fields.iter_mut().for_each(|field| map_operand(field, map)),
+        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => {
+            fields.iter_mut().for_each(|field| map_operand(field, map))
+        }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => map_place(place, map),
         Rvalue::Quote { splices, .. } => splices.iter_mut().for_each(|(_, operand)| map_operand(operand, map)),
         Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) => {}

@@ -52,7 +52,10 @@ fn slice_indexing_lowers_to_place_index() {
     let found_place_index = assignments(&body).iter().any(|statement| {
         matches!(
             statement,
-            Statement::Assign(_, paco_mir::Rvalue::Use(Operand::Copy(Place::Index { .. }) | Operand::Move(Place::Index { .. })))
+            Statement::Assign(
+                _,
+                paco_mir::Rvalue::Use(Operand::Copy(Place::Index { .. }) | Operand::Move(Place::Index { .. }))
+            )
         )
     });
     assert!(found_place_index, "expected a `Place::Index` read in the lowered body: {body:#?}");
@@ -69,9 +72,8 @@ fn slice_index_assignment_stores_through_place_index() {
         "#,
     );
 
-    let found_store = assignments(&body)
-        .iter()
-        .any(|statement| matches!(statement, Statement::Assign(Place::Index { .. }, _)));
+    let found_store =
+        assignments(&body).iter().any(|statement| matches!(statement, Statement::Assign(Place::Index { .. }, _)));
     assert!(found_store, "expected a `Place::Index` assignment target in the lowered body: {body:#?}");
 }
 
@@ -104,7 +106,10 @@ fn a_structurally_dispatched_index_method_lowers_to_a_call_and_a_deref_place() {
     let found_deref = assignments(&body).iter().any(|statement| {
         matches!(
             statement,
-            Statement::Assign(_, paco_mir::Rvalue::Use(Operand::Copy(Place::Deref { .. }) | Operand::Move(Place::Deref { .. })))
+            Statement::Assign(
+                _,
+                paco_mir::Rvalue::Use(Operand::Copy(Place::Deref { .. }) | Operand::Move(Place::Deref { .. }))
+            )
         )
     });
     assert!(found_deref, "expected a `Place::Deref` read in the lowered body: {body:#?}");

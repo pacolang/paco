@@ -681,7 +681,11 @@ pub fn unify(expected: &Dim, actual: &Dim, substitutions: &mut HashMap<String, T
 
 /// The parameter that `expected = actual` fails to infer, with its value
 /// when `actual` determines it.
-pub fn uninferred(expected: &ConstExpr, actual: &ConstExpr, substitutions: &HashMap<String, Type>) -> Option<(&'static str, Option<i64>)> {
+pub fn uninferred(
+    expected: &ConstExpr,
+    actual: &ConstExpr,
+    substitutions: &HashMap<String, Type>,
+) -> Option<(&'static str, Option<i64>)> {
     with(|arena| {
         let expected = arena.resolve(expected.poly, substitutions)?;
         let actual = arena.resolve(actual.poly, substitutions)?;

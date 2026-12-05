@@ -58,7 +58,9 @@ fn channel_creation_lowers_to_a_paco_rt_channel_call_via_output_pointer_args() {
         .blocks
         .iter()
         .filter_map(|block| match &block.terminator {
-            Terminator::Call { target, args, destination, .. } if target == &CallTarget("paco_rt_channel".to_string()) => {
+            Terminator::Call { target, args, destination, .. }
+                if target == &CallTarget("paco_rt_channel".to_string()) =>
+            {
                 Some((args.len(), destination.clone()))
             }
             _ => None,

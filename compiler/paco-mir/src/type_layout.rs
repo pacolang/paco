@@ -7,7 +7,9 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use paco_syntax::ast::{EnumDecl, GenericParam, GenericParamKind, Item, Module, StructDecl, Ty, VariantFields, generic_names};
+use paco_syntax::ast::{
+    EnumDecl, GenericParam, GenericParamKind, Item, Module, StructDecl, Ty, VariantFields, generic_names,
+};
 use paco_types::{ConstExpr, Dim, IntWidth, Type, substitute_generics};
 
 use crate::layout::{Layout, Repr, align_up, scalar_layout, struct_layout};
@@ -191,7 +193,9 @@ impl<'a> TypeLayouts<'a> {
     /// Offset of the hidden liveness byte of a type with a user `drop`.
     pub fn live_offset(&self, ty: &Type) -> Option<u64> {
         match ty {
-            Type::Struct(name, args) if self.struct_decls.contains_key(name) => self.struct_info(name, args).live_offset,
+            Type::Struct(name, args) if self.struct_decls.contains_key(name) => {
+                self.struct_info(name, args).live_offset
+            }
             Type::Enum(name, args) => self.enum_info(name, args).live_offset,
             _ => None,
         }
@@ -222,7 +226,9 @@ impl<'a> TypeLayouts<'a> {
     pub fn struct_field_list(&self, name: &str, type_args: &[Type]) -> Vec<(String, Type)> {
         let info = self.struct_info(name, type_args);
         match self.struct_decls.get(name) {
-            Some(decl) => decl.fields.iter().map(|field| (field.name.clone(), info.fields[&field.name].0.clone())).collect(),
+            Some(decl) => {
+                decl.fields.iter().map(|field| (field.name.clone(), info.fields[&field.name].0.clone())).collect()
+            }
             None => prelude_error_fields(name).into_iter().map(|(field, ty, _)| (field.to_string(), ty)).collect(),
         }
     }
@@ -273,7 +279,10 @@ impl<'a> TypeLayouts<'a> {
         }
         if let Some((_, layout)) = prelude_error_struct(name) {
             let info = StructInfo {
-                fields: prelude_error_fields(name).into_iter().map(|(field, ty, offset)| (field.to_string(), (ty, offset))).collect(),
+                fields: prelude_error_fields(name)
+                    .into_iter()
+                    .map(|(field, ty, offset)| (field.to_string(), (ty, offset)))
+                    .collect(),
                 layout,
                 live_offset: None,
             };
@@ -286,10 +295,7 @@ impl<'a> TypeLayouts<'a> {
         }
         self.check_instantiation_cap(name, type_args, "struct", &self.struct_cache);
 
-        let decl = *self
-            .struct_decls
-            .get(name)
-            .unwrap_or_else(|| panic!("unknown struct `{name}` in layout table"));
+        let decl = *self.struct_decls.get(name).unwrap_or_else(|| panic!("unknown struct `{name}` in layout table"));
         let substitutions: HashMap<String, Type> =
             generic_names(&decl.generics).into_iter().zip(type_args.iter().cloned()).collect();
 
@@ -341,22 +347,15 @@ impl<'a> TypeLayouts<'a> {
         }
         self.check_instantiation_cap(name, type_args, "enum", &self.enum_cache);
 
-        let decl = *self
-            .enum_decls
-            .get(name)
-            .unwrap_or_else(|| panic!("unknown enum `{name}` in layout table"));
+        let decl = *self.enum_decls.get(name).unwrap_or_else(|| panic!("unknown enum `{name}` in layout table"));
         let substitutions: HashMap<String, Type> =
             generic_names(&decl.generics).into_iter().zip(type_args.iter().cloned()).collect();
 
         let mut max_payload_size = 0u64;
         let mut max_payload_align = 1u64;
         let mut variants = HashMap::new();
-        let variant_index = decl
-            .variants
-            .iter()
-            .enumerate()
-            .map(|(index, variant)| (variant.name.clone(), index as u64))
-            .collect();
+        let variant_index =
+            decl.variants.iter().enumerate().map(|(index, variant)| (variant.name.clone(), index as u64)).collect();
         for variant in &decl.variants {
             let field_tys: &[Ty] = match &variant.fields {
                 VariantFields::Unit => &[],
@@ -393,12 +392,8 @@ impl<'a> TypeLayouts<'a> {
         let live_offset = self.has_drop(name, &decl.methods).then_some(DISCRIMINANT_SIZE + max_payload_size);
         let size = align_up(DISCRIMINANT_SIZE + max_payload_size + u64::from(live_offset.is_some()), align);
 
-        let info = EnumInfo {
-            layout: Layout { size, align, fields: Vec::new() },
-            variants,
-            variant_index,
-            live_offset,
-        };
+        let info =
+            EnumInfo { layout: Layout { size, align, fields: Vec::new() }, variants, variant_index, live_offset };
         self.enum_in_progress.borrow_mut().remove(&key);
         self.enum_cache.borrow_mut().insert(key, info.clone());
         info
@@ -449,7 +444,10 @@ impl<'a> TypeLayouts<'a> {
                     (Some(decl), _) => decl.generics.as_slice(),
                     (_, Some(decl)) => decl.generics.as_slice(),
                     _ if is_builtin_handle(&key) => {
-                        return Type::Struct(key, args.iter().map(|arg| self.resolve_ty_template(arg, generics)).collect());
+                        return Type::Struct(
+                            key,
+                            args.iter().map(|arg| self.resolve_ty_template(arg, generics)).collect(),
+                        );
                     }
                     _ => panic!("unknown generic type `{key}` in aggregate layout"),
                 };
@@ -468,7 +466,9 @@ impl<'a> TypeLayouts<'a> {
                 Type::RawPointer { mutable: *mutable, ty: Box::new(self.resolve_ty_template(ty, generics)) }
             }
             Ty::Tuple(items, _) if items.is_empty() => Type::Unit,
-            Ty::Tuple(items, _) => Type::Tuple(items.iter().map(|item| self.resolve_ty_template(item, generics)).collect()),
+            Ty::Tuple(items, _) => {
+                Type::Tuple(items.iter().map(|item| self.resolve_ty_template(item, generics)).collect())
+            }
             Ty::Fn { params, return_ty, extern_abi, is_unsafe, .. } => Type::Fn(
                 params.iter().map(|param| self.resolve_ty_template(param, generics)).collect(),
                 Box::new(return_ty.as_ref().map_or(Type::Unit, |ret| self.resolve_ty_template(ret, generics))),
@@ -559,8 +559,17 @@ impl<'a> TypeLayouts<'a> {
 pub(crate) fn is_builtin_handle(name: &str) -> bool {
     matches!(
         name,
-        "Rc" | "Arc" | "Cell" | "RefCell" | "Mutex" | "RwLock" | "Sender" | "Receiver" | "JoinHandle" | "Generator"
-            | "TcpListener" | "TcpStream"
+        "Rc" | "Arc"
+            | "Cell"
+            | "RefCell"
+            | "Mutex"
+            | "RwLock"
+            | "Sender"
+            | "Receiver"
+            | "JoinHandle"
+            | "Generator"
+            | "TcpListener"
+            | "TcpStream"
     )
 }
 
@@ -609,11 +618,18 @@ fn prelude_error_fields(name: &str) -> Vec<(&'static str, Type, u64)> {
 
 fn prelude_error_struct(name: &str) -> Option<(Type, Layout)> {
     let fields = prelude_error_fields(name);
-    let size = fields.iter().map(|(_, ty, offset)| offset + crate::scalar_layout(ty).map_or(8, |layout| layout.size)).max().unwrap_or(0);
+    let size = fields
+        .iter()
+        .map(|(_, ty, offset)| offset + crate::scalar_layout(ty).map_or(8, |layout| layout.size))
+        .max()
+        .unwrap_or(0);
     let layout = Layout {
         size,
         align: if fields.is_empty() { 1 } else { 8 },
-        fields: fields.iter().map(|(name, _, offset)| crate::FieldLayout { name: name.to_string(), offset: *offset }).collect(),
+        fields: fields
+            .iter()
+            .map(|(name, _, offset)| crate::FieldLayout { name: name.to_string(), offset: *offset })
+            .collect(),
     };
     prelude_error_ty(name).map(|ty| (ty, layout))
 }

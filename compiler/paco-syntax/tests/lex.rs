@@ -39,15 +39,7 @@ fn lexer_tokenizes_brackets() {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
 
-    assert_eq!(
-        kinds,
-        vec![
-            TokenKind::LeftBracket,
-            TokenKind::RightBracket,
-            TokenKind::Identifier,
-            TokenKind::Eof,
-        ]
-    );
+    assert_eq!(kinds, vec![TokenKind::LeftBracket, TokenKind::RightBracket, TokenKind::Identifier, TokenKind::Eof,]);
     assert!(!reporter.has_errors());
 }
 
@@ -98,16 +90,7 @@ fn lexer_tokenizes_module_pub_and_as_as_keywords() {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
 
-    assert_eq!(
-        kinds,
-        vec![
-            TokenKind::Module,
-            TokenKind::Identifier,
-            TokenKind::Pub,
-            TokenKind::As,
-            TokenKind::Eof,
-        ]
-    );
+    assert_eq!(kinds, vec![TokenKind::Module, TokenKind::Identifier, TokenKind::Pub, TokenKind::As, TokenKind::Eof,]);
     assert!(!reporter.has_errors());
 }
 
@@ -120,10 +103,7 @@ fn lexer_tokenizes_question_mark_as_its_own_token() {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
 
-    assert_eq!(
-        kinds,
-        vec![TokenKind::Identifier, TokenKind::Question, TokenKind::Eof]
-    );
+    assert_eq!(kinds, vec![TokenKind::Identifier, TokenKind::Question, TokenKind::Eof]);
     assert!(!reporter.has_errors());
 }
 
@@ -167,10 +147,7 @@ fn lexer_reports_invalid_characters_without_aborting() {
 #[test]
 fn lexer_tokenizes_pattern_matching_tokens() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "match value { n @ 1..=9 => n, _ => 0 } for x in xs { x | 1..2 }",
-    );
+    let file = sources.add_file("main.paco", "match value { n @ 1..=9 => n, _ => 0 } for x in xs { x | 1..2 }");
     let mut reporter = Reporter::new();
 
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
@@ -191,25 +168,17 @@ fn lexer_tokenizes_pattern_matching_tokens() {
 #[test]
 fn lexer_distinguishes_char_literals_from_lifetimes() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "fn f(x: &'a i64) { let c = 'a'; let n = '\\n'; let q = '\\''; }",
-    );
+    let file = sources.add_file("main.paco", "fn f(x: &'a i64) { let c = 'a'; let n = '\\n'; let q = '\\''; }");
     let mut reporter = Reporter::new();
 
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
 
     assert!(!reporter.has_errors(), "{reporter:?}");
-    let lifetime = tokens
-        .iter()
-        .find(|token| token.kind == TokenKind::Lifetime)
-        .expect("expected a lifetime token for `&'a i64`");
+    let lifetime =
+        tokens.iter().find(|token| token.kind == TokenKind::Lifetime).expect("expected a lifetime token for `&'a i64`");
     assert_eq!(lifetime.lexeme, "'a");
-    let chars: Vec<_> = tokens
-        .iter()
-        .filter(|token| token.kind == TokenKind::Char)
-        .map(|token| token.lexeme.as_str())
-        .collect();
+    let chars: Vec<_> =
+        tokens.iter().filter(|token| token.kind == TokenKind::Char).map(|token| token.lexeme.as_str()).collect();
     assert_eq!(chars, vec!["'a'", "'\\n'", "'\\''"]);
 }
 

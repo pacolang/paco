@@ -1,5 +1,5 @@
 use clap::Parser;
-use paco_driver::{run, Cli};
+use paco_driver::{Cli, run};
 
 /// `stdlib/test.paco` (task 3.1 of the `unit-testing` change) declares each
 /// assertion function's trailing `message` parameter as an ordinary,

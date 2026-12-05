@@ -21,23 +21,11 @@ fn parser_preserves_multiplication_precedence_over_addition() {
     let Some(tail) = &function.body.tail else {
         panic!("expected function tail expression");
     };
-    let Expr::Binary {
-        op: BinaryOp::Add,
-        left,
-        right,
-        ..
-    } = tail.as_ref()
-    else {
+    let Expr::Binary { op: BinaryOp::Add, left, right, .. } = tail.as_ref() else {
         panic!("expected addition at expression root");
     };
     assert!(matches!(left.as_ref(), Expr::Literal(Literal::Int(1), _)));
-    assert!(matches!(
-        right.as_ref(),
-        Expr::Binary {
-            op: BinaryOp::Mul,
-            ..
-        }
-    ));
+    assert!(matches!(right.as_ref(), Expr::Binary { op: BinaryOp::Mul, .. }));
     assert!(!reporter.has_errors());
 }
 
@@ -212,11 +200,10 @@ fn parser_parses_pub_on_fn_struct_and_enum() {
 
 #[test]
 fn parser_parses_the_adr_0015_linear_example() {
-    let module =
-        parse_source("pub struct Linear { w: i64, pub b: i64, pub fn forward(&self) {} fn init_weights(&mut self) {} }");
-    let Item::Struct(decl) = &module.items[0] else {
-        panic!("expected struct")
-    };
+    let module = parse_source(
+        "pub struct Linear { w: i64, pub b: i64, pub fn forward(&self) {} fn init_weights(&mut self) {} }",
+    );
+    let Item::Struct(decl) = &module.items[0] else { panic!("expected struct") };
     assert!(decl.is_pub);
     assert!(!decl.fields[0].is_pub);
     assert!(decl.fields[1].is_pub);
@@ -239,39 +226,23 @@ fn parser_rejects_pub_directly_before_an_enum_variant() {
 #[test]
 fn parser_parses_std_style_and_domain_style_module_paths() {
     let module = parse_source("use stdlib::io;");
-    let Item::Use(decl) = &module.items[0] else {
-        panic!("expected use")
-    };
+    let Item::Use(decl) = &module.items[0] else { panic!("expected use") };
     assert_eq!(decl.path, vec!["stdlib".to_string(), "io".to_string()]);
     assert!(decl.alias.is_none());
 
     let module = parse_source("use example.com/team/tensor;");
-    let Item::Use(decl) = &module.items[0] else {
-        panic!("expected use")
-    };
-    assert_eq!(
-        decl.path,
-        vec![
-            "example".to_string(),
-            "com".to_string(),
-            "team".to_string(),
-            "tensor".to_string(),
-        ]
-    );
+    let Item::Use(decl) = &module.items[0] else { panic!("expected use") };
+    assert_eq!(decl.path, vec!["example".to_string(), "com".to_string(), "team".to_string(), "tensor".to_string(),]);
 }
 
 #[test]
 fn parser_records_plain_vs_domain_use_path_kind() {
     let module = parse_source("use a::b::c;");
-    let Item::Use(decl) = &module.items[0] else {
-        panic!("expected use")
-    };
+    let Item::Use(decl) = &module.items[0] else { panic!("expected use") };
     assert_eq!(decl.kind, UsePathKind::Plain);
 
     let module = parse_source("use a.b/c;");
-    let Item::Use(decl) = &module.items[0] else {
-        panic!("expected use")
-    };
+    let Item::Use(decl) = &module.items[0] else { panic!("expected use") };
     assert_eq!(decl.kind, UsePathKind::Domain);
 }
 
@@ -292,9 +263,7 @@ fn parser_rejects_malformed_domain_paths() {
 #[test]
 fn parser_parses_an_aliased_use_import() {
     let module = parse_source("use example.com/team/json as parser;");
-    let Item::Use(decl) = &module.items[0] else {
-        panic!("expected use")
-    };
+    let Item::Use(decl) = &module.items[0] else { panic!("expected use") };
     assert_eq!(decl.alias.as_deref(), Some("parser"));
 }
 
@@ -337,9 +306,7 @@ fn parser_parses_trait_methods_with_and_without_a_body() {
 
 #[test]
 fn parser_parses_a_full_trait_declaration() {
-    let module = parse_source(
-        "trait Index<Idx> { type Output; fn index(&self, i: Idx) -> &Self::Output; }",
-    );
+    let module = parse_source("trait Index<Idx> { type Output; fn index(&self, i: Idx) -> &Self::Output; }");
     let Item::Trait(decl) = &module.items[0] else {
         panic!("expected trait item");
     };
@@ -391,16 +358,10 @@ fn parser_parses_struct_literal_and_field_access() {
         panic!("expected field access");
     };
     assert!(matches!(base.as_ref(), Expr::Ident(name, _) if name == "p"));
-    let Some(Expr::StructLiteral { fields, .. }) =
-        function
-            .body
-            .stmts
-            .iter()
-            .find_map(|statement| match statement {
-                paco_syntax::ast::Stmt::Let(statement) => statement.value.as_ref(),
-                _ => None,
-            })
-    else {
+    let Some(Expr::StructLiteral { fields, .. }) = function.body.stmts.iter().find_map(|statement| match statement {
+        paco_syntax::ast::Stmt::Let(statement) => statement.value.as_ref(),
+        _ => None,
+    }) else {
         panic!("expected struct literal in let initializer");
     };
     assert_eq!(fields.len(), 2);
@@ -548,10 +509,7 @@ fn parser_parses_a_qualified_struct_literal_from_a_used_module() {
 #[test]
 fn parser_still_parses_an_unqualified_associated_call_and_unit_variant() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file(
-        "main.paco",
-        "fn main() { let p = Point::new(1, 2); let o = Option::None; }",
-    );
+    let file = sources.add_file("main.paco", "fn main() { let p = Point::new(1, 2); let o = Option::None; }");
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).unwrap();
@@ -578,9 +536,8 @@ fn parser_still_parses_an_unqualified_associated_call_and_unit_variant() {
 
 #[test]
 fn parser_parses_generic_struct_type_application() {
-    let module = parse_source(
-        "struct Box<T> { value: T } fn main() { let b: Box<i64> = Box<i64> { value: 1 }; b.value }",
-    );
+    let module =
+        parse_source("struct Box<T> { value: T } fn main() { let b: Box<i64> = Box<i64> { value: 1 }; b.value }");
 
     let Item::Struct(container) = &module.items[0] else {
         panic!("expected struct item");
@@ -590,14 +547,10 @@ fn parser_parses_generic_struct_type_application() {
         panic!("expected function item");
     };
     let ty = match &function.body.stmts[0] {
-        paco_syntax::ast::Stmt::Let(statement) => {
-            statement.ty.as_ref().expect("expected annotated let")
-        }
+        paco_syntax::ast::Stmt::Let(statement) => statement.ty.as_ref().expect("expected annotated let"),
         _ => panic!("expected let statement"),
     };
-    assert!(
-        matches!(ty, Ty::Generic { path, args, .. } if path == &vec!["Box".to_string()] && args.len() == 1)
-    );
+    assert!(matches!(ty, Ty::Generic { path, args, .. } if path == &vec!["Box".to_string()] && args.len() == 1));
 }
 
 #[test]
@@ -620,9 +573,7 @@ fn parser_parses_match_with_literal_and_wildcard_arms() {
 
 #[test]
 fn parser_parses_guarded_enum_variant_pattern() {
-    let module = parse_source(
-        "fn main() -> i64 { match value { Maybe::Some(x) if x > 0 => x, Maybe::None => 0 } }",
-    );
+    let module = parse_source("fn main() -> i64 { match value { Maybe::Some(x) if x > 0 => x, Maybe::None => 0 } }");
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
@@ -665,9 +616,7 @@ fn parser_parses_at_binding_with_range_pattern() {
 
 #[test]
 fn parser_parses_reference_patterns() {
-    let module = parse_source(
-        "fn main() -> i64 { match pair { &(a, b) => a, &mut Maybe::Some(x) => x, _ => 0 } }",
-    );
+    let module = parse_source("fn main() -> i64 { match pair { &(a, b) => a, &mut Maybe::Some(x) => x, _ => 0 } }");
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
@@ -690,8 +639,7 @@ fn parser_parses_reference_patterns() {
 
 #[test]
 fn parser_desugars_if_let_to_match_expression() {
-    let module =
-        parse_source("fn main() -> i64 { if let Maybe::Some(x) = value { x } else { 0 } }");
+    let module = parse_source("fn main() -> i64 { if let Maybe::Some(x) = value { x } else { 0 } }");
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
@@ -749,13 +697,8 @@ fn parser_desugars_for_range_to_block_expression() {
     let paco_syntax::ast::Stmt::Let(cursor) = &block.stmts[0] else {
         panic!("expected generated cursor binding");
     };
-    assert!(
-        matches!(&cursor.pattern, Pat::Ident(name, _) if name.starts_with("$paco_for_cursor_"))
-    );
-    assert!(matches!(
-        block.stmts[1],
-        paco_syntax::ast::Stmt::Expr(Expr::Loop { .. })
-    ));
+    assert!(matches!(&cursor.pattern, Pat::Ident(name, _) if name.starts_with("$paco_for_cursor_")));
+    assert!(matches!(block.stmts[1], paco_syntax::ast::Stmt::Expr(Expr::Loop { .. })));
 }
 
 #[test]
@@ -815,25 +758,15 @@ fn parser_rewrites_for_range_continue_to_increment_first() {
     let paco_syntax::ast::Stmt::Expr(Expr::If { then_branch, .. }) = &body.stmts[0] else {
         panic!("expected loop body guard");
     };
-    let paco_syntax::ast::Stmt::Expr(Expr::If {
-        then_branch: continue_branch,
-        ..
-    }) = &then_branch.stmts[1]
-    else {
+    let paco_syntax::ast::Stmt::Expr(Expr::If { then_branch: continue_branch, .. }) = &then_branch.stmts[1] else {
         panic!("expected user continue guard");
     };
     let Some(Expr::Block(continue_block)) = continue_branch.tail.as_deref() else {
         panic!("expected continue to be rewritten to a block");
     };
 
-    assert!(matches!(
-        continue_block.stmts[0],
-        paco_syntax::ast::Stmt::Expr(Expr::Assign { .. })
-    ));
-    assert!(matches!(
-        continue_block.stmts[1],
-        paco_syntax::ast::Stmt::Expr(Expr::Continue(_))
-    ));
+    assert!(matches!(continue_block.stmts[0], paco_syntax::ast::Stmt::Expr(Expr::Assign { .. })));
+    assert!(matches!(continue_block.stmts[1], paco_syntax::ast::Stmt::Expr(Expr::Continue(_))));
 }
 
 #[test]
@@ -869,14 +802,8 @@ fn parser_parses_raw_pointer_types() {
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
-    assert!(matches!(
-        &function.params[0].ty,
-        Ty::RawPointer { mutable: false, .. }
-    ));
-    assert!(matches!(
-        &function.params[1].ty,
-        Ty::RawPointer { mutable: true, .. }
-    ));
+    assert!(matches!(&function.params[0].ty, Ty::RawPointer { mutable: false, .. }));
+    assert!(matches!(&function.params[1].ty, Ty::RawPointer { mutable: true, .. }));
 }
 
 #[test]
@@ -902,20 +829,8 @@ fn parser_parses_prefix_deref_and_keeps_multiplication_working() {
     let Some(Expr::Binary { left, right, .. }) = function.body.tail.as_deref() else {
         panic!("expected addition at tail");
     };
-    assert!(matches!(
-        left.as_ref(),
-        Expr::Unary {
-            op: paco_syntax::ast::UnaryOp::Deref,
-            ..
-        }
-    ));
-    assert!(matches!(
-        right.as_ref(),
-        Expr::Binary {
-            op: BinaryOp::Mul,
-            ..
-        }
-    ));
+    assert!(matches!(left.as_ref(), Expr::Unary { op: paco_syntax::ast::UnaryOp::Deref, .. }));
+    assert!(matches!(right.as_ref(), Expr::Binary { op: BinaryOp::Mul, .. }));
 }
 
 #[test]
@@ -929,17 +844,12 @@ fn parser_parses_unsafe_block_as_let_initializer_and_tail_expr() {
         &function.body.stmts[0],
         paco_syntax::ast::Stmt::Let(let_stmt) if matches!(let_stmt.value.as_ref(), Some(Expr::Unsafe(_, _)))
     ));
-    assert!(matches!(
-        function.body.tail.as_deref(),
-        Some(Expr::Unsafe(_, _))
-    ));
+    assert!(matches!(function.body.tail.as_deref(), Some(Expr::Unsafe(_, _))));
 }
 
 #[test]
 fn parser_parses_the_four_unsafe_extern_modifier_combinations() {
-    let module = parse_source(
-        "fn a() { } unsafe fn b() { } extern \"C\" fn c() { } unsafe extern \"C\" fn d() { }",
-    );
+    let module = parse_source("fn a() { } unsafe fn b() { } extern \"C\" fn c() { } unsafe extern \"C\" fn d() { }");
 
     let Item::Fn(a) = &module.items[0] else {
         panic!("expected fn a");
@@ -1030,11 +940,7 @@ fn parse_source(source: &str) -> paco_syntax::ast::Module {
     let mut reporter = Reporter::new();
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).unwrap();
-    assert!(
-        !reporter.has_errors(),
-        "{}",
-        reporter.emit_to_string(&sources)
-    );
+    assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
     module
 }
 
@@ -1120,9 +1026,7 @@ fn parser_attaches_an_attribute_to_a_struct_field() {
     };
     assert_eq!(decl.fields[0].attrs.len(), 1);
     assert_eq!(decl.fields[0].attrs[0].name, "serde");
-    let paco_syntax::ast::AttributeArg::Literal(Literal::String(value), _) =
-        &decl.fields[0].attrs[0].args[0]
-    else {
+    let paco_syntax::ast::AttributeArg::Literal(Literal::String(value), _) = &decl.fields[0].attrs[0].args[0] else {
         panic!("expected a string literal attribute arg");
     };
     assert_eq!(value, "X");
@@ -1387,7 +1291,9 @@ fn bitwise_operators_bind_between_comparison_and_addition() {
 
 #[test]
 fn nested_generic_arguments_still_close_with_adjacent_greater_thans() {
-    let module = parse_source("fn main() { let v: Vec<Vec<i64>> = Vec::new(); let (tx, rx) = channel<Vec<i64>>(capacity: 1); let s = v.len() >> 1; }");
+    let module = parse_source(
+        "fn main() { let v: Vec<Vec<i64>> = Vec::new(); let (tx, rx) = channel<Vec<i64>>(capacity: 1); let s = v.len() >> 1; }",
+    );
     let Item::Fn(function) = &module.items[0] else { panic!("expected function item") };
     assert_eq!(function.body.stmts.len(), 3);
 }

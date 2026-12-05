@@ -29,17 +29,24 @@ fn gradient_time_and_tape_size_against_the_primal() {
     let dir = tempfile::tempdir().unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let scalar = std::fs::read_to_string(root.join("tests/bench/autodiff_scalar.paco")).unwrap();
-    let primal = scalar.replace("    let (v, d) = autodiff::grad(f, 0.5);", "    let v = simulate(0.5);\n    let d = 0.0;");
+    let primal =
+        scalar.replace("    let (v, d) = autodiff::grad(f, 0.5);", "    let v = simulate(0.5);\n    let d = 0.0;");
     let example = std::fs::read_to_string(root.join("tests/conformance/autodiff/projectile_fit/input.paco")).unwrap();
     for (name, source) in [("scalar-gradient", scalar), ("scalar-primal", primal), ("projectile-fit", example)] {
-        for (backend, flags) in [("llvm-release", &["--release"][..]), ("cranelift-release", &["--release", "--backend", "cranelift"][..])] {
+        for (backend, flags) in
+            [("llvm-release", &["--release"][..]), ("cranelift-release", &["--release", "--backend", "cranelift"][..])]
+        {
             let input = dir.path().join(format!("{name}-{backend}.paco"));
             std::fs::write(&input, &source).unwrap();
             build(&input, flags);
             let binary = input.with_extension(std::env::consts::EXE_EXTENSION);
             let median = median_seconds(&binary);
             let stats = Command::new(&binary).env("PACO_AD_STATS", "1").output().unwrap();
-            let tape = String::from_utf8_lossy(&stats.stderr).lines().map(str::to_string).max_by_key(|line| line.len()).unwrap_or_default();
+            let tape = String::from_utf8_lossy(&stats.stderr)
+                .lines()
+                .map(str::to_string)
+                .max_by_key(|line| line.len())
+                .unwrap_or_default();
             println!("{name} {backend}: {:.1} ms; {tape}", median * 1000.0);
         }
     }

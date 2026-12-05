@@ -5,10 +5,10 @@ use paco_span::Span;
 
 use crate::{
     ast::{
-        AssocTypeDecl, Attribute, AttributeArg, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, EnumVariant,
-        Expr, ExternBlock, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt, Literal, MatchArm,
-        MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt, StructDecl, TraitDecl, Ty,
-        UnaryOp, UseDecl, UsePathKind, VariantFields,
+        AssocTypeDecl, Attribute, AttributeArg, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, EnumVariant, Expr,
+        ExternBlock, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt, Literal, MatchArm,
+        MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl,
+        UsePathKind, VariantFields,
     },
     lex::{Token, TokenKind},
 };
@@ -19,14 +19,7 @@ pub struct ParseError;
 pub type ParseResult<T> = Result<T, ParseError>;
 
 pub fn parse_module(tokens: &[Token], reporter: &mut Reporter) -> ParseResult<Module> {
-    Parser {
-        tokens,
-        reporter,
-        current: 0,
-        allow_struct_literals: true,
-        allow_existentials: false,
-    }
-    .parse_module()
+    Parser { tokens, reporter, current: 0, allow_struct_literals: true, allow_existentials: false }.parse_module()
 }
 
 struct Parser<'a, 'reporter> {
@@ -46,10 +39,7 @@ impl Parser<'_, '_> {
 
         while !self.check(TokenKind::Eof) {
             if self.check(TokenKind::Module) {
-                self.error_here(
-                    "PACO-E0110",
-                    "`module` declaration must be the first thing in the file",
-                );
+                self.error_here("PACO-E0110", "`module` declaration must be the first thing in the file");
                 self.advance();
                 continue;
             }
@@ -103,11 +93,7 @@ impl Parser<'_, '_> {
         }
 
         let end = self.peek().span.end();
-        Ok(Module {
-            name,
-            items,
-            span: Span::new(self.peek().span.file_id(), start, end),
-        })
+        Ok(Module { name, items, span: Span::new(self.peek().span.file_id(), start, end) })
     }
 
     fn module_decl(&mut self) -> ParseResult<Option<crate::ast::ModuleDecl>> {
@@ -119,11 +105,7 @@ impl Parser<'_, '_> {
         self.expect_semicolon();
         Ok(Some(crate::ast::ModuleDecl {
             name,
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         }))
     }
 
@@ -147,18 +129,10 @@ impl Parser<'_, '_> {
         self.consume(TokenKind::LeftParen, "expected `(` after function name")?;
         let params = self.parameter_list()?;
         self.consume(TokenKind::RightParen, "expected `)` after parameters")?;
-        let return_ty = if self.matches(TokenKind::Arrow) {
-            Some(self.existential_ty()?)
-        } else {
-            None
-        };
+        let return_ty = if self.matches(TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
         self.where_clause(&mut generics)?;
         let body = self.block()?;
-        let span = Span::new(
-            self.previous().span.file_id(),
-            start,
-            body.span.end().max(self.previous().span.end()),
-        );
+        let span = Span::new(self.previous().span.file_id(), start, body.span.end().max(self.previous().span.end()));
         Ok(FnDecl {
             name,
             name_splice,
@@ -214,11 +188,7 @@ impl Parser<'_, '_> {
             self.consume(TokenKind::RightParen, "expected `)` after attribute arguments")?;
         }
         let right = self.consume(TokenKind::RightBracket, "expected `]` after attribute")?;
-        Ok(Attribute {
-            name,
-            args,
-            span: Span::new(right.span.file_id(), start, right.span.end()),
-        })
+        Ok(Attribute { name, args, span: Span::new(right.span.file_id(), start, right.span.end()) })
     }
 
     /// `AttributeArg = Literal | Path | Identifier | OuterAttribute`. A
@@ -234,7 +204,10 @@ impl Parser<'_, '_> {
             let mut path = vec![self.consume_identifier("expected identifier")?];
             if self.matches(TokenKind::Equal) {
                 let key = path.remove(0);
-                if matches!(self.peek().kind, TokenKind::String | TokenKind::Integer | TokenKind::Float | TokenKind::True | TokenKind::False) {
+                if matches!(
+                    self.peek().kind,
+                    TokenKind::String | TokenKind::Integer | TokenKind::Float | TokenKind::True | TokenKind::False
+                ) {
                     let literal = self.literal_token()?;
                     let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
                     return Ok(AttributeArg::AssignLiteral(key, literal, span));
@@ -326,15 +299,8 @@ impl Parser<'_, '_> {
         self.consume(TokenKind::LeftParen, "expected `(` after function name")?;
         let params = self.parameter_list()?;
         self.consume(TokenKind::RightParen, "expected `)` after parameters")?;
-        let return_ty = if self.matches(TokenKind::Arrow) {
-            Some(self.ty()?)
-        } else {
-            None
-        };
-        self.consume(
-            TokenKind::Semicolon,
-            "expected `;` after an extern function signature (no body allowed)",
-        )?;
+        let return_ty = if self.matches(TokenKind::Arrow) { Some(self.ty()?) } else { None };
+        self.consume(TokenKind::Semicolon, "expected `;` after an extern function signature (no body allowed)")?;
         Ok(FnSignature {
             name,
             generics,
@@ -342,11 +308,7 @@ impl Parser<'_, '_> {
             return_ty,
             body: None,
             attrs: Vec::new(),
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
@@ -443,10 +405,7 @@ impl Parser<'_, '_> {
                 consts.push(self.const_decl(member_is_pub)?);
             } else {
                 if member_is_pub {
-                    self.error_here(
-                        "PACO-E0110",
-                        "`pub` is not allowed directly before an enum variant",
-                    );
+                    self.error_here("PACO-E0110", "`pub` is not allowed directly before an enum variant");
                 }
                 let mut variant = self.enum_variant()?;
                 variant.attrs = member_attrs;
@@ -540,12 +499,7 @@ impl Parser<'_, '_> {
         };
         let end = self.previous().span.end();
         self.expect_semicolon();
-        Ok(UseDecl {
-            path,
-            alias,
-            kind,
-            span: Span::new(self.previous().span.file_id(), start, end),
-        })
+        Ok(UseDecl { path, alias, kind, span: Span::new(self.previous().span.file_id(), start, end) })
     }
 
     /// `const NAME: Type = Expr [;]`. Modeled on `let_stmt`, but the type
@@ -563,11 +517,7 @@ impl Parser<'_, '_> {
             ty,
             value,
             is_pub,
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
@@ -614,17 +564,9 @@ impl Parser<'_, '_> {
         self.consume(TokenKind::LeftParen, "expected `(` after function name")?;
         let params = self.parameter_list()?;
         self.consume(TokenKind::RightParen, "expected `)` after parameters")?;
-        let return_ty = if self.matches(TokenKind::Arrow) {
-            Some(self.existential_ty()?)
-        } else {
-            None
-        };
+        let return_ty = if self.matches(TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
         self.where_clause(&mut generics)?;
-        let body = if self.matches(TokenKind::Semicolon) {
-            None
-        } else {
-            Some(self.block()?)
-        };
+        let body = if self.matches(TokenKind::Semicolon) { None } else { Some(self.block()?) };
         Ok(FnSignature {
             name,
             generics,
@@ -632,31 +574,19 @@ impl Parser<'_, '_> {
             return_ty,
             body,
             attrs: Vec::new(),
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
     fn assoc_type_decl(&mut self) -> ParseResult<AssocTypeDecl> {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected associated type name")?;
-        let default = if self.matches(TokenKind::Equal) {
-            Some(self.ty()?)
-        } else {
-            None
-        };
+        let default = if self.matches(TokenKind::Equal) { Some(self.ty()?) } else { None };
         self.expect_semicolon();
         Ok(AssocTypeDecl {
             name,
             default,
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
@@ -677,11 +607,7 @@ impl Parser<'_, '_> {
             ty,
             is_pub,
             attrs: Vec::new(),
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
@@ -698,10 +624,7 @@ impl Parser<'_, '_> {
                     }
                 }
             }
-            self.consume(
-                TokenKind::RightParen,
-                "expected `)` after enum variant fields",
-            )?;
+            self.consume(TokenKind::RightParen, "expected `)` after enum variant fields")?;
             VariantFields::Tuple(tys)
         } else if self.matches(TokenKind::LeftBrace) {
             let mut fields = Vec::new();
@@ -713,10 +636,7 @@ impl Parser<'_, '_> {
                     }
                 }
             }
-            self.consume(
-                TokenKind::RightBrace,
-                "expected `}` after enum variant fields",
-            )?;
+            self.consume(TokenKind::RightBrace, "expected `}` after enum variant fields")?;
             VariantFields::Struct(fields)
         } else {
             VariantFields::Unit
@@ -725,11 +645,7 @@ impl Parser<'_, '_> {
             name,
             fields,
             attrs: Vec::new(),
-            span: Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            ),
+            span: Span::new(self.previous().span.file_id(), start, self.previous().span.end()),
         })
     }
 
@@ -817,7 +733,8 @@ impl Parser<'_, '_> {
             self.advance();
             return Ok(Ty::DynDim(token.span));
         }
-        if token.kind == TokenKind::Question && self.peek_next().is_some_and(|next| next.kind == TokenKind::Identifier) {
+        if token.kind == TokenKind::Question && self.peek_next().is_some_and(|next| next.kind == TokenKind::Identifier)
+        {
             if !self.allow_existentials {
                 self.error_here(
                     "PACO-E0112",
@@ -826,10 +743,12 @@ impl Parser<'_, '_> {
             }
             self.advance();
             let name = self.advance().clone();
-            return Ok(Ty::Existential(name.lexeme, Span::new(token.span.file_id(), token.span.start(), name.span.end())));
+            return Ok(Ty::Existential(
+                name.lexeme,
+                Span::new(token.span.file_id(), token.span.start(), name.span.end()),
+            ));
         }
-        if token.kind == TokenKind::Identifier
-            && self.peek_next().is_some_and(|next| next.kind == TokenKind::DotDotDot)
+        if token.kind == TokenKind::Identifier && self.peek_next().is_some_and(|next| next.kind == TokenKind::DotDotDot)
         {
             self.advance();
             let end = self.advance().span.end();
@@ -885,11 +804,7 @@ impl Parser<'_, '_> {
                          write `name: &Type` for an ordinary borrowed parameter",
                     );
                 }
-                let span = Span::new(
-                    self.previous().span.file_id(),
-                    start,
-                    self.previous().span.end(),
-                );
+                let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
                 (
                     name,
                     Ty::Borrow {
@@ -910,16 +825,8 @@ impl Parser<'_, '_> {
                     (name, ty)
                 }
             };
-            let span = Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            );
-            params.push(Param {
-                pattern: Pat::Ident(name, span),
-                ty,
-                span,
-            });
+            let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
+            params.push(Param { pattern: Pat::Ident(name, span), ty, span });
             if !self.matches(TokenKind::Comma) || self.check(TokenKind::RightParen) {
                 break;
             }
@@ -990,7 +897,8 @@ impl Parser<'_, '_> {
                     break;
                 }
             }
-            let mut end = self.consume(TokenKind::RightParen, "expected `)` after function type parameters")?.span.end();
+            let mut end =
+                self.consume(TokenKind::RightParen, "expected `)` after function type parameters")?.span.end();
             let return_ty = if self.matches(TokenKind::Arrow) {
                 let ty = self.ty()?;
                 end = ty_span(&ty).end();
@@ -1016,12 +924,7 @@ impl Parser<'_, '_> {
             let mutable = self.matches(TokenKind::Mut);
             let ty = self.ty()?;
             let span = Span::new(ampersand.file_id(), start, ty_span(&ty).end());
-            return Ok(Ty::Borrow {
-                mutable,
-                lifetime,
-                ty: Box::new(ty),
-                span,
-            });
+            return Ok(Ty::Borrow { mutable, lifetime, ty: Box::new(ty), span });
         }
         if self.matches(TokenKind::LeftBracket) {
             let left_bracket = self.previous().span;
@@ -1040,11 +943,7 @@ impl Parser<'_, '_> {
             };
             let ty = self.ty()?;
             let span = Span::new(star.file_id(), start, ty_span(&ty).end());
-            return Ok(Ty::RawPointer {
-                mutable,
-                ty: Box::new(ty),
-                span,
-            });
+            return Ok(Ty::RawPointer { mutable, ty: Box::new(ty), span });
         }
         let path = self.path()?;
         if self.matches(TokenKind::Less) {
@@ -1057,18 +956,8 @@ impl Parser<'_, '_> {
                     }
                 }
             }
-            let end = self
-                .consume(
-                    TokenKind::Greater,
-                    "expected `>` after generic type arguments",
-                )?
-                .span
-                .end();
-            return Ok(Ty::Generic {
-                path,
-                args,
-                span: Span::new(self.previous().span.file_id(), start, end),
-            });
+            let end = self.consume(TokenKind::Greater, "expected `>` after generic type arguments")?.span.end();
+            return Ok(Ty::Generic { path, args, span: Span::new(self.previous().span.file_id(), start, end) });
         }
         Ok(Ty::Path(path, self.previous().span))
     }
@@ -1082,9 +971,7 @@ impl Parser<'_, '_> {
     }
 
     fn block(&mut self) -> ParseResult<Block> {
-        let left_span = self
-            .consume(TokenKind::LeftBrace, "expected `{` before block")?
-            .span;
+        let left_span = self.consume(TokenKind::LeftBrace, "expected `{` before block")?.span;
         let mut stmts = Vec::new();
         let mut tail = None;
 
@@ -1122,40 +1009,18 @@ impl Parser<'_, '_> {
         }
 
         let right = self.consume(TokenKind::RightBrace, "expected `}` after block")?;
-        Ok(Block {
-            stmts,
-            tail,
-            span: Span::new(left_span.file_id(), left_span.start(), right.span.end()),
-        })
+        Ok(Block { stmts, tail, span: Span::new(left_span.file_id(), left_span.start(), right.span.end()) })
     }
 
     fn let_stmt(&mut self) -> ParseResult<LetStmt> {
         let start = self.previous().span.start();
         let mutable = self.matches(TokenKind::Mut);
         let pattern = self.pattern()?;
-        let ty = if self.matches(TokenKind::Colon) {
-            Some(self.ty()?)
-        } else {
-            None
-        };
-        let value = if self.matches(TokenKind::Equal) {
-            Some(self.expr()?)
-        } else {
-            None
-        };
+        let ty = if self.matches(TokenKind::Colon) { Some(self.ty()?) } else { None };
+        let value = if self.matches(TokenKind::Equal) { Some(self.expr()?) } else { None };
         self.expect_semicolon();
-        let span = Span::new(
-            self.previous().span.file_id(),
-            start,
-            self.previous().span.end(),
-        );
-        Ok(LetStmt {
-            mutable,
-            pattern,
-            ty,
-            value,
-            span,
-        })
+        let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
+        Ok(LetStmt { mutable, pattern, ty, value, span })
     }
 
     fn expr(&mut self) -> ParseResult<Expr> {
@@ -1168,11 +1033,7 @@ impl Parser<'_, '_> {
             let operator = self.previous().span;
             let value = self.assignment()?;
             let span = join_expr_span(&expr, &value, operator);
-            return Ok(Expr::Assign {
-                target: Box::new(expr),
-                value: Box::new(value),
-                span,
-            });
+            return Ok(Expr::Assign { target: Box::new(expr), value: Box::new(value), span });
         }
         Ok(expr)
     }
@@ -1199,12 +1060,7 @@ impl Parser<'_, '_> {
             if self.matches(kind) {
                 let right = self.bit_or()?;
                 let span = join_expr_span(&expr, &right, self.previous().span);
-                expr = Expr::Binary {
-                    op,
-                    left: Box::new(expr),
-                    right: Box::new(right),
-                    span,
-                };
+                expr = Expr::Binary { op, left: Box::new(expr), right: Box::new(right), span };
                 break;
             }
         }
@@ -1228,7 +1084,9 @@ impl Parser<'_, '_> {
     fn shift(&mut self) -> ParseResult<Expr> {
         let mut expr = self.additive()?;
         loop {
-            let adjacent = self.peek_next().is_some_and(|next| next.kind == self.peek().kind && next.span.start() == self.peek().span.end());
+            let adjacent = self
+                .peek_next()
+                .is_some_and(|next| next.kind == self.peek().kind && next.span.start() == self.peek().span.end());
             let op = match self.peek().kind {
                 TokenKind::Less if adjacent => BinaryOp::Shl,
                 TokenKind::Greater if adjacent => BinaryOp::Shr,
@@ -1245,21 +1103,14 @@ impl Parser<'_, '_> {
     fn additive(&mut self) -> ParseResult<Expr> {
         self.left_associative(
             Self::multiplicative,
-            &[
-                (TokenKind::Plus, BinaryOp::Add),
-                (TokenKind::Minus, BinaryOp::Sub),
-            ],
+            &[(TokenKind::Plus, BinaryOp::Add), (TokenKind::Minus, BinaryOp::Sub)],
         )
     }
 
     fn multiplicative(&mut self) -> ParseResult<Expr> {
         self.left_associative(
             Self::cast,
-            &[
-                (TokenKind::Star, BinaryOp::Mul),
-                (TokenKind::Slash, BinaryOp::Div),
-                (TokenKind::Percent, BinaryOp::Rem),
-            ],
+            &[(TokenKind::Star, BinaryOp::Mul), (TokenKind::Slash, BinaryOp::Div), (TokenKind::Percent, BinaryOp::Rem)],
         )
     }
 
@@ -1270,16 +1121,8 @@ impl Parser<'_, '_> {
         let mut expr = self.unary()?;
         while self.matches(TokenKind::As) {
             let ty = self.ty()?;
-            let span = Span::new(
-                expr_span(&expr).file_id(),
-                expr_span(&expr).start(),
-                ty_span(&ty).end(),
-            );
-            expr = Expr::Cast {
-                expr: Box::new(expr),
-                ty,
-                span,
-            };
+            let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), ty_span(&ty).end());
+            expr = Expr::Cast { expr: Box::new(expr), ty, span };
         }
         Ok(expr)
     }
@@ -1295,12 +1138,7 @@ impl Parser<'_, '_> {
             self.advance();
             let right = next(self)?;
             let span = join_expr_span(&expr, &right, self.previous().span);
-            expr = Expr::Binary {
-                op,
-                left: Box::new(expr),
-                right: Box::new(right),
-                span,
-            };
+            expr = Expr::Binary { op, left: Box::new(expr), right: Box::new(right), span };
         }
         Ok(expr)
     }
@@ -1311,21 +1149,13 @@ impl Parser<'_, '_> {
             let mutable = self.matches(TokenKind::Mut);
             let expr = self.unary()?;
             let span = Span::new(operator.file_id(), operator.start(), expr_span(&expr).end());
-            return Ok(Expr::Borrow {
-                mutable,
-                expr: Box::new(expr),
-                span,
-            });
+            return Ok(Expr::Borrow { mutable, expr: Box::new(expr), span });
         }
         if self.matches(TokenKind::Bang) {
             let operator = self.previous().span;
             let expr = self.unary()?;
             let span = Span::new(operator.file_id(), operator.start(), expr_span(&expr).end());
-            return Ok(Expr::Unary {
-                op: UnaryOp::Not,
-                expr: Box::new(expr),
-                span,
-            });
+            return Ok(Expr::Unary { op: UnaryOp::Not, expr: Box::new(expr), span });
         }
         if self.matches(TokenKind::Tilde) {
             let operator = self.previous().span;
@@ -1337,34 +1167,20 @@ impl Parser<'_, '_> {
             let operator = self.previous().span;
             let expr = self.unary()?;
             let span = Span::new(operator.file_id(), operator.start(), expr_span(&expr).end());
-            return Ok(Expr::Unary {
-                op: UnaryOp::Neg,
-                expr: Box::new(expr),
-                span,
-            });
+            return Ok(Expr::Unary { op: UnaryOp::Neg, expr: Box::new(expr), span });
         }
         if self.matches(TokenKind::Star) {
             let operator = self.previous().span;
             let expr = self.unary()?;
             let span = Span::new(operator.file_id(), operator.start(), expr_span(&expr).end());
-            return Ok(Expr::Unary {
-                op: UnaryOp::Deref,
-                expr: Box::new(expr),
-                span,
-            });
+            return Ok(Expr::Unary { op: UnaryOp::Deref, expr: Box::new(expr), span });
         }
         if self.matches(TokenKind::Spawn) {
             let start = self.previous().span;
-            let expr = if self.check(TokenKind::LeftBrace) {
-                Expr::Block(Box::new(self.block()?))
-            } else {
-                self.unary()?
-            };
+            let expr =
+                if self.check(TokenKind::LeftBrace) { Expr::Block(Box::new(self.block()?)) } else { self.unary()? };
             let span = Span::new(start.file_id(), start.start(), expr_span(&expr).end());
-            return Ok(Expr::Spawn {
-                expr: Box::new(expr),
-                span,
-            });
+            return Ok(Expr::Spawn { expr: Box::new(expr), span });
         }
         self.call()
     }
@@ -1379,17 +1195,8 @@ impl Parser<'_, '_> {
             if self.matches(TokenKind::LeftParen) {
                 let args = self.argument_list()?;
                 let right = self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
-                let span = Span::new(
-                    expr_span(&expr).file_id(),
-                    expr_span(&expr).start(),
-                    right.span.end(),
-                );
-                expr = Expr::Call {
-                    callee: Box::new(expr),
-                    type_args: Vec::new(),
-                    args,
-                    span,
-                };
+                let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), right.span.end());
+                expr = Expr::Call { callee: Box::new(expr), type_args: Vec::new(), args, span };
             } else if self.check(TokenKind::Dot) && self.peek_next().is_some_and(|t| t.kind == TokenKind::Hash) {
                 // `base.#(name_expr)` — an identifier-position splice
                 // (`phase-9-comptime` Decision 7), only meaningful inside
@@ -1409,11 +1216,7 @@ impl Parser<'_, '_> {
                 self.consume(TokenKind::LeftParen, "expected `(` after `#`")?;
                 let name_expr = self.expr()?;
                 let right = self.consume(TokenKind::RightParen, "expected `)` after splice expression")?;
-                let span = Span::new(
-                    expr_span(&expr).file_id(),
-                    expr_span(&expr).start(),
-                    right.span.end(),
-                );
+                let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), right.span.end());
                 expr = Expr::Call {
                     callee: Box::new(Expr::Ident("splice_field".to_string(), span)),
                     type_args: Vec::new(),
@@ -1424,57 +1227,25 @@ impl Parser<'_, '_> {
                 let method_or_field = self.consume_identifier("expected field or method name")?;
                 if self.matches(TokenKind::LeftParen) {
                     let args = self.argument_list()?;
-                    let right =
-                        self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
-                    let span = Span::new(
-                        expr_span(&expr).file_id(),
-                        expr_span(&expr).start(),
-                        right.span.end(),
-                    );
-                    expr = Expr::MethodCall {
-                        receiver: Box::new(expr),
-                        method: method_or_field,
-                        args,
-                        span,
-                    };
+                    let right = self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
+                    let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), right.span.end());
+                    expr = Expr::MethodCall { receiver: Box::new(expr), method: method_or_field, args, span };
                 } else {
-                    let span = Span::new(
-                        expr_span(&expr).file_id(),
-                        expr_span(&expr).start(),
-                        self.previous().span.end(),
-                    );
-                    expr = Expr::Field {
-                        base: Box::new(expr),
-                        field: method_or_field,
-                        span,
-                    }
+                    let span =
+                        Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), self.previous().span.end());
+                    expr = Expr::Field { base: Box::new(expr), field: method_or_field, span }
                 };
             } else if self.matches(TokenKind::Question) {
-                let span = Span::new(
-                    expr_span(&expr).file_id(),
-                    expr_span(&expr).start(),
-                    self.previous().span.end(),
-                );
-                expr = Expr::Try {
-                    expr: Box::new(expr),
-                    span,
-                };
+                let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), self.previous().span.end());
+                expr = Expr::Try { expr: Box::new(expr), span };
             } else if self.matches(TokenKind::LeftBracket) {
                 let mut index = vec![self.expr()?];
                 while self.matches(TokenKind::Comma) {
                     index.push(self.expr()?);
                 }
                 let right = self.consume(TokenKind::RightBracket, "expected `]` after index expression")?;
-                let span = Span::new(
-                    expr_span(&expr).file_id(),
-                    expr_span(&expr).start(),
-                    right.span.end(),
-                );
-                expr = Expr::Index {
-                    base: Box::new(expr),
-                    index,
-                    span,
-                };
+                let span = Span::new(expr_span(&expr).file_id(), expr_span(&expr).start(), right.span.end());
+                expr = Expr::Index { base: Box::new(expr), index, span };
             } else {
                 break;
             }
@@ -1488,9 +1259,7 @@ impl Parser<'_, '_> {
             return Ok(args);
         }
         loop {
-            if self.check(TokenKind::Identifier)
-                && self.peek_next().is_some_and(|t| t.kind == TokenKind::Colon)
-            {
+            if self.check(TokenKind::Identifier) && self.peek_next().is_some_and(|t| t.kind == TokenKind::Colon) {
                 self.advance();
                 self.advance();
             }
@@ -1518,17 +1287,11 @@ impl Parser<'_, '_> {
         }
         if self.matches(TokenKind::String) {
             let token = self.previous();
-            return Ok(Expr::Literal(
-                Literal::String(decode_string(&token.lexeme)),
-                token.span,
-            ));
+            return Ok(Expr::Literal(Literal::String(decode_string(&token.lexeme)), token.span));
         }
         if self.matches(TokenKind::Char) {
             let token = self.previous();
-            return Ok(Expr::Literal(
-                Literal::Char(decode_char(&token.lexeme)),
-                token.span,
-            ));
+            return Ok(Expr::Literal(Literal::Char(decode_char(&token.lexeme)), token.span));
         }
         if self.matches(TokenKind::True) {
             return Ok(Expr::Literal(Literal::Bool(true), self.previous().span));
@@ -1603,10 +1366,7 @@ impl Parser<'_, '_> {
                 let mut end = self.previous().span.end();
                 if self.matches(TokenKind::LeftParen) {
                     args = self.argument_list()?;
-                    end = self
-                        .consume(TokenKind::RightParen, "expected `)` after arguments")?
-                        .span
-                        .end();
+                    end = self.consume(TokenKind::RightParen, "expected `)` after arguments")?.span.end();
                 }
                 let start = ty_span(&ty).start();
                 return Ok(Expr::AssociatedCall {
@@ -1663,10 +1423,7 @@ impl Parser<'_, '_> {
             let start = self.previous().span;
             let body = self.block()?;
             let span = Span::new(start.file_id(), start.start(), body.span.end());
-            return Ok(Expr::Comptime {
-                expr: Box::new(Expr::Block(Box::new(body))),
-                span,
-            });
+            return Ok(Expr::Comptime { expr: Box::new(Expr::Block(Box::new(body))), span });
         }
         // `quote { .. }` (`phase-9-comptime` Decision 7): the template's
         // body is an item when it starts with an item keyword, an
@@ -1705,13 +1462,8 @@ impl Parser<'_, '_> {
             } else {
                 Some(Box::new(self.expr()?))
             };
-            let end = value
-                .as_ref()
-                .map_or(start.end(), |expr| expr_span(expr).end());
-            return Ok(Expr::Return(
-                value,
-                Span::new(start.file_id(), start.start(), end),
-            ));
+            let end = value.as_ref().map_or(start.end(), |expr| expr_span(expr).end());
+            return Ok(Expr::Return(value, Span::new(start.file_id(), start.start(), end)));
         }
         if self.matches(TokenKind::Break) {
             let token = self.previous();
@@ -1767,20 +1519,11 @@ impl Parser<'_, '_> {
     fn match_arm(&mut self) -> ParseResult<MatchArm> {
         let start = self.peek().span.start();
         let pattern = self.pattern()?;
-        let guard = if self.matches(TokenKind::If) {
-            Some(self.expr_without_struct_literals()?)
-        } else {
-            None
-        };
+        let guard = if self.matches(TokenKind::If) { Some(self.expr_without_struct_literals()?) } else { None };
         self.consume(TokenKind::FatArrow, "expected `=>` after match arm pattern")?;
         let body = self.expr()?;
         let end = expr_span(&body).end();
-        Ok(MatchArm {
-            pattern,
-            guard,
-            body,
-            span: Span::new(self.previous().span.file_id(), start, end),
-        })
+        Ok(MatchArm { pattern, guard, body, span: Span::new(self.previous().span.file_id(), start, end) })
     }
 
     fn select_expr(&mut self) -> ParseResult<Expr> {
@@ -1811,52 +1554,35 @@ impl Parser<'_, '_> {
             arms.push(arm);
         }
         let right = self.consume(TokenKind::RightBrace, "expected `}` after select arms")?;
-        Ok(Expr::Select {
-            arms,
-            default,
-            span: Span::new(start.file_id(), start.start(), right.span.end()),
-        })
+        Ok(Expr::Select { arms, default, span: Span::new(start.file_id(), start.start(), right.span.end()) })
     }
 
     fn select_arm(&mut self) -> ParseResult<SelectArm> {
         let start = self.peek().span.start();
-        let operation = if self.check(TokenKind::Identifier)
-            && self.peek_next().is_some_and(|t| t.kind == TokenKind::Equal)
-        {
-            let name = self.advance().clone();
-            self.advance();
-            let channel_expr = self.expr_without_struct_literals()?;
-            let span = Span::new(
-                name.span.file_id(),
-                name.span.start(),
-                expr_span(&channel_expr).end(),
-            );
-            Expr::Assign {
-                target: Box::new(Expr::Ident(name.lexeme.clone(), name.span)),
-                value: Box::new(channel_expr),
-                span,
-            }
-        } else {
-            self.expr_without_struct_literals()?
-        };
+        let operation =
+            if self.check(TokenKind::Identifier) && self.peek_next().is_some_and(|t| t.kind == TokenKind::Equal) {
+                let name = self.advance().clone();
+                self.advance();
+                let channel_expr = self.expr_without_struct_literals()?;
+                let span = Span::new(name.span.file_id(), name.span.start(), expr_span(&channel_expr).end());
+                Expr::Assign {
+                    target: Box::new(Expr::Ident(name.lexeme.clone(), name.span)),
+                    value: Box::new(channel_expr),
+                    span,
+                }
+            } else {
+                self.expr_without_struct_literals()?
+            };
         self.consume(TokenKind::FatArrow, "expected `=>` in select arm")?;
         let body_expr = self.expr()?;
         let end = expr_span(&body_expr).end();
         let body = self.expr_to_block(body_expr);
-        Ok(SelectArm {
-            operation,
-            body,
-            span: Span::new(self.previous().span.file_id(), start, end),
-        })
+        Ok(SelectArm { operation, body, span: Span::new(self.previous().span.file_id(), start, end) })
     }
 
     fn expr_to_block(&self, expr: Expr) -> Block {
         let span = expr_span(&expr);
-        Block {
-            stmts: Vec::new(),
-            tail: Some(Box::new(expr)),
-            span,
-        }
+        Block { stmts: Vec::new(), tail: Some(Box::new(expr)), span }
     }
 
     fn closure(&mut self) -> ParseResult<Expr> {
@@ -1875,17 +1601,9 @@ impl Parser<'_, '_> {
             }
             self.consume(TokenKind::Pipe, "expected `|` after closure parameters")?;
         }
-        let body = if self.check(TokenKind::LeftBrace) {
-            Expr::Block(Box::new(self.block()?))
-        } else {
-            self.expr()?
-        };
+        let body = if self.check(TokenKind::LeftBrace) { Expr::Block(Box::new(self.block()?)) } else { self.expr()? };
         let span = Span::new(start.file_id(), start.start(), expr_span(&body).end());
-        Ok(Expr::Closure {
-            params,
-            body: Box::new(body),
-            span,
-        })
+        Ok(Expr::Closure { params, body: Box::new(body), span })
     }
 
     fn pattern(&mut self) -> ParseResult<Pat> {
@@ -1898,33 +1616,19 @@ impl Parser<'_, '_> {
         } else {
             let start = pat_span(&patterns[0]).start();
             let end = pat_span(patterns.last().unwrap()).end();
-            Ok(Pat::Or(
-                patterns,
-                Span::new(self.previous().span.file_id(), start, end),
-            ))
+            Ok(Pat::Or(patterns, Span::new(self.previous().span.file_id(), start, end)))
         }
     }
 
     fn binding_pattern(&mut self) -> ParseResult<Pat> {
         if self.check(TokenKind::Identifier)
-            && self
-                .tokens
-                .get(self.current + 1)
-                .is_some_and(|token| token.kind == TokenKind::At)
+            && self.tokens.get(self.current + 1).is_some_and(|token| token.kind == TokenKind::At)
         {
             let token = self.advance().clone();
             self.consume(TokenKind::At, "expected `@` after binding name")?;
             let pattern = self.binding_pattern()?;
-            let span = Span::new(
-                token.span.file_id(),
-                token.span.start(),
-                pat_span(&pattern).end(),
-            );
-            return Ok(Pat::Binding {
-                name: token.lexeme,
-                pattern: Box::new(pattern),
-                span,
-            });
+            let span = Span::new(token.span.file_id(), token.span.start(), pat_span(&pattern).end());
+            return Ok(Pat::Binding { name: token.lexeme, pattern: Box::new(pattern), span });
         }
         self.range_pattern()
     }
@@ -1934,17 +1638,8 @@ impl Parser<'_, '_> {
         if self.matches(TokenKind::DotDot) || self.matches(TokenKind::DotDotEqual) {
             let inclusive = self.previous().kind == TokenKind::DotDotEqual;
             let end = self.pattern_atom()?;
-            let span = Span::new(
-                pat_span(&start).file_id(),
-                pat_span(&start).start(),
-                pat_span(&end).end(),
-            );
-            return Ok(Pat::Range {
-                start: Box::new(start),
-                end: Box::new(end),
-                inclusive,
-                span,
-            });
+            let span = Span::new(pat_span(&start).file_id(), pat_span(&start).start(), pat_span(&end).end());
+            return Ok(Pat::Range { start: Box::new(start), end: Box::new(end), inclusive, span });
         }
         Ok(start)
     }
@@ -1954,16 +1649,8 @@ impl Parser<'_, '_> {
             let operator = self.previous().span;
             let mutable = self.matches(TokenKind::Mut);
             let pattern = self.pattern_atom()?;
-            let span = Span::new(
-                operator.file_id(),
-                operator.start(),
-                pat_span(&pattern).end(),
-            );
-            return Ok(Pat::Reference {
-                mutable,
-                pattern: Box::new(pattern),
-                span,
-            });
+            let span = Span::new(operator.file_id(), operator.start(), pat_span(&pattern).end());
+            return Ok(Pat::Reference { mutable, pattern: Box::new(pattern), span });
         }
         if self.matches(TokenKind::Underscore) {
             return Ok(Pat::Wildcard(self.previous().span));
@@ -1975,10 +1662,7 @@ impl Parser<'_, '_> {
         }
         if self.matches(TokenKind::String) {
             let token = self.previous();
-            return Ok(Pat::Literal(
-                Literal::String(decode_string(&token.lexeme)),
-                token.span,
-            ));
+            return Ok(Pat::Literal(Literal::String(decode_string(&token.lexeme)), token.span));
         }
         if self.matches(TokenKind::Char) {
             let token = self.previous();
@@ -2003,22 +1687,13 @@ impl Parser<'_, '_> {
                         }
                     }
                 }
-                let right =
-                    self.consume(TokenKind::RightParen, "expected `)` after pattern fields")?;
-                return Ok(Pat::Enum {
-                    path,
-                    fields,
-                    span: Span::new(right.span.file_id(), start, right.span.end()),
-                });
+                let right = self.consume(TokenKind::RightParen, "expected `)` after pattern fields")?;
+                return Ok(Pat::Enum { path, fields, span: Span::new(right.span.file_id(), start, right.span.end()) });
             }
             if self.matches(TokenKind::LeftBrace) {
                 return self.struct_pattern(path, start);
             }
-            let span = Span::new(
-                self.previous().span.file_id(),
-                start,
-                self.previous().span.end(),
-            );
+            let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
             if path.len() == 1 {
                 return Ok(Pat::Ident(path[0].clone(), span));
             }
@@ -2036,10 +1711,7 @@ impl Parser<'_, '_> {
                 }
             }
             let right = self.consume(TokenKind::RightParen, "expected `)` after tuple pattern")?;
-            return Ok(Pat::Tuple(
-                fields,
-                Span::new(left.file_id(), left.start(), right.span.end()),
-            ));
+            return Ok(Pat::Tuple(fields, Span::new(left.file_id(), left.start(), right.span.end())));
         }
         self.error_here("PACO-E0113", "expected pattern");
         Err(ParseError)
@@ -2065,23 +1737,14 @@ impl Parser<'_, '_> {
             }
         }
         let right = self.consume(TokenKind::RightBrace, "expected `}` after struct pattern fields")?;
-        Ok(Pat::Struct {
-            path,
-            fields,
-            rest,
-            span: Span::new(right.span.file_id(), start, right.span.end()),
-        })
+        Ok(Pat::Struct { path, fields, rest, span: Span::new(right.span.file_id(), start, right.span.end()) })
     }
 
     fn expr_type_path(&mut self, token: &Token) -> ParseResult<Ty> {
         let path = vec![token.lexeme.clone()];
         if self.starts_generic_type_application() {
             let (args, end) = self.generic_type_args()?;
-            Ok(Ty::Generic {
-                path,
-                args,
-                span: Span::new(token.span.file_id(), token.span.start(), end),
-            })
+            Ok(Ty::Generic { path, args, span: Span::new(token.span.file_id(), token.span.start(), end) })
         } else {
             Ok(Ty::Path(path, token.span))
         }
@@ -2147,11 +1810,7 @@ impl Parser<'_, '_> {
             }
         }
         let right = self.consume(TokenKind::RightBrace, "expected `}` after struct literal")?;
-        Ok(Expr::StructLiteral {
-            ty,
-            fields,
-            span: Span::new(right.span.file_id(), start, right.span.end()),
-        })
+        Ok(Expr::StructLiteral { ty, fields, span: Span::new(right.span.file_id(), start, right.span.end()) })
     }
 
     fn if_expr(&mut self) -> ParseResult<Expr> {
@@ -2162,9 +1821,7 @@ impl Parser<'_, '_> {
         let condition = self.expr_without_struct_literals()?;
         let then_branch = self.block()?;
         let else_branch = self.else_branch()?;
-        let end = else_branch
-            .as_ref()
-            .map_or(then_branch.span.end(), |expr| expr_span(expr).end());
+        let end = else_branch.as_ref().map_or(then_branch.span.end(), |expr| expr_span(expr).end());
         Ok(Expr::If {
             condition: Box::new(condition),
             then_branch,
@@ -2180,9 +1837,7 @@ impl Parser<'_, '_> {
         let then_branch = self.block()?;
         let else_branch = self.else_branch()?;
         let then_body = Expr::Block(Box::new(then_branch));
-        let else_body = else_branch
-            .map(|expr| *expr)
-            .unwrap_or_else(|| empty_block_expr(start));
+        let else_body = else_branch.map(|expr| *expr).unwrap_or_else(|| empty_block_expr(start));
         let pattern_span = pat_span(&pattern);
         let then_end = expr_span(&then_body).end();
         let else_span = expr_span(&else_body);
@@ -2197,12 +1852,7 @@ impl Parser<'_, '_> {
                     body: then_body,
                     span: Span::new(start.file_id(), pattern_span.start(), then_end),
                 },
-                MatchArm {
-                    pattern: Pat::Wildcard(else_span),
-                    guard: None,
-                    body: else_body,
-                    span: else_span,
-                },
+                MatchArm { pattern: Pat::Wildcard(else_span), guard: None, body: else_body, span: else_span },
             ],
             span: Span::new(start.file_id(), start.start(), end),
         })
@@ -2216,11 +1866,7 @@ impl Parser<'_, '_> {
         let condition = self.expr_without_struct_literals()?;
         let body = self.block()?;
         let span = Span::new(start.file_id(), start.start(), body.span.end());
-        Ok(Expr::While {
-            condition: Box::new(condition),
-            body,
-            span,
-        })
+        Ok(Expr::While { condition: Box::new(condition), body, span })
     }
 
     fn while_let_expr(&mut self, start: Span) -> ParseResult<Expr> {
@@ -2255,10 +1901,7 @@ impl Parser<'_, '_> {
             tail: None,
             span: Span::new(start.file_id(), start.start(), body_end),
         };
-        Ok(Expr::Loop {
-            body: loop_body,
-            span: Span::new(start.file_id(), start.start(), body_end),
-        })
+        Ok(Expr::Loop { body: loop_body, span: Span::new(start.file_id(), start.start(), body_end) })
     }
 
     fn for_expr(&mut self) -> ParseResult<Expr> {
@@ -2277,14 +1920,7 @@ impl Parser<'_, '_> {
         };
         let range_end = self.expr_without_struct_literals()?;
         let body = self.block()?;
-        Ok(for_range_expr(
-            start,
-            name,
-            range_start,
-            range_end,
-            inclusive,
-            body,
-        ))
+        Ok(for_range_expr(start, name, range_start, range_end, inclusive, body))
     }
 
     fn else_branch(&mut self) -> ParseResult<Option<Box<Expr>>> {
@@ -2341,7 +1977,12 @@ impl Parser<'_, '_> {
         }
         if self.matches(TokenKind::Lifetime) {
             let name = self.previous().lexeme.trim_start_matches('\'').to_string();
-            return Ok(GenericParam { name, kind: GenericParamKind::Lifetime, bounds: Vec::new(), span: self.previous().span });
+            return Ok(GenericParam {
+                name,
+                kind: GenericParamKind::Lifetime,
+                bounds: Vec::new(),
+                span: self.previous().span,
+            });
         }
         if self.matches(TokenKind::Identifier) {
             let name = self.previous().lexeme.clone();
@@ -2427,8 +2068,7 @@ impl Parser<'_, '_> {
     }
 
     fn error_here(&mut self, code: &str, message: impl Into<String>) {
-        self.reporter
-            .push(Diagnostic::error(code, self.peek().span, message));
+        self.reporter.push(Diagnostic::error(code, self.peek().span, message));
     }
 
     fn synchronize_item(&mut self) {
@@ -2450,10 +2090,7 @@ impl Parser<'_, '_> {
     fn synchronize_trait_member(&mut self) {
         while !self.check(TokenKind::Eof)
             && !self.check(TokenKind::RightBrace)
-            && !matches!(
-                self.peek().kind,
-                TokenKind::Fn | TokenKind::Type | TokenKind::Const
-            )
+            && !matches!(self.peek().kind, TokenKind::Fn | TokenKind::Type | TokenKind::Const)
         {
             self.advance();
         }
@@ -2526,11 +2163,7 @@ fn pat_span(pattern: &Pat) -> Span {
 }
 
 fn empty_block_expr(span: Span) -> Expr {
-    Expr::Block(Box::new(Block {
-        stmts: Vec::new(),
-        tail: None,
-        span,
-    }))
+    Expr::Block(Box::new(Block { stmts: Vec::new(), tail: None, span }))
 }
 
 fn for_range_expr(
@@ -2545,20 +2178,12 @@ fn for_range_expr(
     let cursor_name = format!("$paco_for_cursor_{}", start.start());
     let end = body.span.end();
     let condition = Expr::Binary {
-        op: if inclusive {
-            BinaryOp::Le
-        } else {
-            BinaryOp::Lt
-        },
+        op: if inclusive { BinaryOp::Le } else { BinaryOp::Lt },
         left: Box::new(Expr::Ident(cursor_name.clone(), name_span)),
         right: Box::new(range_end),
         span: Span::new(start.file_id(), name_span.start(), end),
     };
-    let increment = for_increment_expr(
-        &cursor_name,
-        name_span,
-        Span::new(start.file_id(), start.start(), end),
-    );
+    let increment = for_increment_expr(&cursor_name, name_span, Span::new(start.file_id(), start.start(), end));
     let mut body = body;
     rewrite_continue_in_block(&mut body, &increment);
     let body = prepend_statement(
@@ -2579,15 +2204,9 @@ fn for_range_expr(
         else_branch: Some(Box::new(Expr::Break(None, break_span))),
         span: Span::new(start.file_id(), start.start(), end),
     };
-    let loop_body = Block {
-        stmts: vec![Stmt::Expr(if_expr)],
-        tail: None,
-        span: Span::new(start.file_id(), start.start(), end),
-    };
-    let loop_expr = Expr::Loop {
-        body: loop_body,
-        span: Span::new(start.file_id(), start.start(), end),
-    };
+    let loop_body =
+        Block { stmts: vec![Stmt::Expr(if_expr)], tail: None, span: Span::new(start.file_id(), start.start(), end) };
+    let loop_expr = Expr::Loop { body: loop_body, span: Span::new(start.file_id(), start.start(), end) };
     Expr::Block(Box::new(Block {
         stmts: vec![
             Stmt::Let(LetStmt {
@@ -2636,16 +2255,8 @@ fn for_iter_expr(start: Span, name: (String, Span), iterable: Expr, body: Block)
         body: Expr::Break(None, full_span),
         span: full_span,
     };
-    let match_expr = Expr::Match {
-        scrutinee: Box::new(next_call),
-        arms: vec![some_arm, none_arm],
-        span: full_span,
-    };
-    let loop_body = Block {
-        stmts: vec![Stmt::Expr(match_expr)],
-        tail: None,
-        span: full_span,
-    };
+    let match_expr = Expr::Match { scrutinee: Box::new(next_call), arms: vec![some_arm, none_arm], span: full_span };
+    let loop_body = Block { stmts: vec![Stmt::Expr(match_expr)], tail: None, span: full_span };
     let loop_expr = Expr::Loop { body: loop_body, span: full_span };
 
     Expr::Block(Box::new(Block {
@@ -2698,21 +2309,14 @@ fn rewrite_continue_in_expr(expr: &mut Expr, increment: &Expr) {
     match expr {
         Expr::Continue(span) => {
             *expr = Expr::Block(Box::new(Block {
-                stmts: vec![
-                    Stmt::Expr(increment.clone()),
-                    Stmt::Expr(Expr::Continue(*span)),
-                ],
+                stmts: vec![Stmt::Expr(increment.clone()), Stmt::Expr(Expr::Continue(*span))],
                 tail: None,
                 span: *span,
             }));
         }
         Expr::Block(block) => rewrite_continue_in_block(block, increment),
         Expr::Unsafe(block, _) => rewrite_continue_in_block(block, increment),
-        Expr::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
+        Expr::If { then_branch, else_branch, .. } => {
             rewrite_continue_in_block(then_branch, increment);
             if let Some(else_branch) = else_branch {
                 rewrite_continue_in_expr(else_branch, increment);
@@ -2788,11 +2392,7 @@ fn append_statement(mut block: Block, statement: Stmt) -> Block {
 fn join_expr_span(left: &Expr, right: &Expr, fallback: Span) -> Span {
     let left = expr_span(left);
     let right = expr_span(right);
-    Span::new(
-        left.file_id(),
-        left.start().min(fallback.start()),
-        right.end().max(fallback.end()),
-    )
+    Span::new(left.file_id(), left.start().min(fallback.start()), right.end().max(fallback.end()))
 }
 
 fn ty_span(ty: &Ty) -> Span {
@@ -2816,10 +2416,7 @@ fn ty_span(ty: &Ty) -> Span {
 }
 
 fn decode_char(source: &str) -> char {
-    let inner = source
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .unwrap_or(source);
+    let inner = source.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(source);
     let mut chars = inner.chars();
     match chars.next() {
         Some('\\') => match chars.next() {
@@ -2854,10 +2451,7 @@ pub(crate) fn parse_int_literal(lexeme: &str) -> i64 {
 }
 
 fn decode_string(source: &str) -> String {
-    let inner = source
-        .strip_prefix('"')
-        .and_then(|s| s.strip_suffix('"'))
-        .unwrap_or(source);
+    let inner = source.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(source);
     let mut output = String::new();
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {

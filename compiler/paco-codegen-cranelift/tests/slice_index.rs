@@ -13,8 +13,8 @@ use cranelift_frontend::FunctionBuilderContext;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module, default_libcall_names};
 use paco_mir::{
-    BasicBlock, BasicBlockId, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Profile, Rvalue,
-    Statement, Terminator, TypeLayouts,
+    BasicBlock, BasicBlockId, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Profile, Rvalue, Statement,
+    Terminator, TypeLayouts,
 };
 use paco_types::{IntWidth, Type};
 
@@ -22,9 +22,7 @@ fn jit_module() -> JITModule {
     let mut flag_builder = cranelift_codegen::settings::builder();
     flag_builder.set("is_pic", "false").unwrap();
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder
-        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
-        .unwrap();
+    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
     let mut builder = crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names()));
     builder.symbols([
         ("paco_alloc", paco_runtime_ffi::paco_alloc as *const u8),
@@ -86,7 +84,10 @@ fn build_and_run(extra_statements: impl FnOnce(Local, Local, Local, Local, Local
             LocalDecl { name: Some("addr_tmp".to_string()), ty: Type::Int(IntWidth::I64), mutable: false },
             LocalDecl { name: Some("x".to_string()), ty: Type::Int(IntWidth::I64), mutable: true },
         ],
-        blocks: vec![allocate, BasicBlock { statements, terminator: Terminator::Return(Operand::Copy(Place::Local(x))) }],
+        blocks: vec![
+            allocate,
+            BasicBlock { statements, terminator: Terminator::Return(Operand::Copy(Place::Local(x))) },
+        ],
         profile: Profile::Debug,
         param_count: 0,
         return_ty: Type::Int(IntWidth::I64),
