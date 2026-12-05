@@ -116,7 +116,11 @@ pub extern "C" fn paco_ad_tape_free(handle: i64) {
     if print_stats() {
         let tape = tape(handle);
         let shadows: usize = tape.shadows.values().map(|shadow| shadow.len() * 8).sum();
-        eprintln!("autodiff tape: {} bytes peak, {shadows} bytes of shadows, {} deferred frees", tape.peak, tape.deferred.len());
+        eprintln!(
+            "autodiff tape: {} bytes peak, {shadows} bytes of shadows, {} deferred frees",
+            tape.peak,
+            tape.deferred.len()
+        );
     }
     if !leak_tapes() {
         release(*unsafe { Box::from_raw(handle as *mut Tape) });

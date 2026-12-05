@@ -70,7 +70,8 @@ fn run_and_release_build_for_over_iter_agree() {
     let run_cli = Cli::try_parse_from(["paco", "run", entry.to_str().unwrap()]).unwrap();
     let run_output = run(run_cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
 
-    let build_cli = Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", entry.to_str().unwrap()]).unwrap();
+    let build_cli =
+        Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", entry.to_str().unwrap()]).unwrap();
     run(build_cli).unwrap_or_else(|error| panic!("`paco build` failed: {error}"));
     let binary_path = entry.with_extension(std::env::consts::EXE_EXTENSION);
     let compiled = Command::new(&binary_path).output().expect("compiled binary should run");

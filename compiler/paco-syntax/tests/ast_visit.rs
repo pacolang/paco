@@ -1,7 +1,7 @@
 use paco_span::Span;
 use paco_syntax::ast::{
-    Block, ConstDecl, Expr, FnDecl, Item, Literal, MethodsBlock, Module, MutVisit, Param, Pat,
-    StructDecl, Ty, Visit, walk_module, walk_module_mut,
+    Block, ConstDecl, Expr, FnDecl, Item, Literal, MethodsBlock, Module, MutVisit, Param, Pat, StructDecl, Ty, Visit,
+    walk_module, walk_module_mut,
 };
 
 #[test]
@@ -39,10 +39,7 @@ fn visit_walks_function_items_and_nested_expressions() {
             return_ty: None,
             body: Block {
                 stmts: Vec::new(),
-                tail: Some(Box::new(Expr::Literal(
-                    Literal::String("hello".to_string()),
-                    span,
-                ))),
+                tail: Some(Box::new(Expr::Literal(Literal::String("hello".to_string()), span))),
                 span,
             },
             is_pub: false,
@@ -56,10 +53,7 @@ fn visit_walks_function_items_and_nested_expressions() {
         span,
     };
 
-    let mut collector = Collector {
-        functions: Vec::new(),
-        literals: Vec::new(),
-    };
+    let mut collector = Collector { functions: Vec::new(), literals: Vec::new() };
 
     walk_module(&mut collector, &module);
 
@@ -145,10 +139,7 @@ fn visit_reaches_the_inner_expression_of_a_try_node() {
             return_ty: None,
             body: Block {
                 stmts: Vec::new(),
-                tail: Some(Box::new(Expr::Try {
-                    expr: Box::new(Expr::Ident("result".to_string(), span)),
-                    span,
-                })),
+                tail: Some(Box::new(Expr::Try { expr: Box::new(Expr::Ident("result".to_string(), span)), span })),
                 span,
             },
             is_pub: false,
@@ -194,11 +185,7 @@ fn visit_walks_methods_block_functions() {
                 generics: Vec::new(),
                 params: Vec::new(),
                 return_ty: None,
-                body: Block {
-                    stmts: Vec::new(),
-                    tail: None,
-                    span,
-                },
+                body: Block { stmts: Vec::new(), tail: None, span },
                 is_pub: false,
                 is_unsafe: false,
                 is_iter: false,
@@ -212,9 +199,7 @@ fn visit_walks_methods_block_functions() {
         span,
     };
 
-    let mut collector = Collector {
-        functions: Vec::new(),
-    };
+    let mut collector = Collector { functions: Vec::new() };
 
     walk_module(&mut collector, &module);
 
@@ -247,10 +232,7 @@ fn mut_visit_walks_nested_tail_expressions() {
             return_ty: None,
             body: Block {
                 stmts: Vec::new(),
-                tail: Some(Box::new(Expr::Literal(
-                    Literal::String("original".to_string()),
-                    span,
-                ))),
+                tail: Some(Box::new(Expr::Literal(Literal::String("original".to_string()), span))),
                 span,
             },
             is_pub: false,

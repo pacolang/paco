@@ -4,10 +4,7 @@ use paco_syntax::ast::{Expr, Literal, MatchArm, Pat};
 
 #[test]
 fn reports_unreachable_arm_after_wildcard() {
-    let arms = vec![
-        arm(Pat::Wildcard(span())),
-        arm(Pat::Literal(Literal::Int(1), span())),
-    ];
+    let arms = vec![arm(Pat::Wildcard(span())), arm(Pat::Literal(Literal::Int(1), span()))];
 
     let report = analyze_match(&arms, ConstructorSet::open("_"));
 
@@ -25,10 +22,7 @@ fn reports_missing_enum_constructor_witness() {
         span: span(),
     })];
 
-    let report = analyze_match(
-        &arms,
-        ConstructorSet::closed(["Maybe::Some", "Maybe::None"]),
-    );
+    let report = analyze_match(&arms, ConstructorSet::closed(["Maybe::Some", "Maybe::None"]));
 
     assert!(report.unreachable_arms.is_empty());
     assert_eq!(report.missing_witness.as_deref(), Some("Maybe::None"));
@@ -42,10 +36,7 @@ fn payload_specific_enum_pattern_does_not_cover_constructor() {
         span: span(),
     })];
 
-    let report = analyze_match(
-        &arms,
-        ConstructorSet::closed(["Maybe::Some", "Maybe::None"]),
-    );
+    let report = analyze_match(&arms, ConstructorSet::closed(["Maybe::Some", "Maybe::None"]));
 
     assert!(report.unreachable_arms.is_empty());
     assert_eq!(report.missing_witness.as_deref(), Some("Maybe::Some"));
@@ -54,10 +45,7 @@ fn payload_specific_enum_pattern_does_not_cover_constructor() {
 #[test]
 fn or_pattern_covers_each_literal_alternative() {
     let arms = vec![arm(Pat::Or(
-        vec![
-            Pat::Literal(Literal::Bool(true), span()),
-            Pat::Literal(Literal::Bool(false), span()),
-        ],
+        vec![Pat::Literal(Literal::Bool(true), span()), Pat::Literal(Literal::Bool(false), span())],
         span(),
     ))];
 
@@ -99,10 +87,7 @@ fn closed_constructor_coverage_makes_following_wildcard_unreachable() {
 
     assert_eq!(report.unreachable_arms.len(), 1);
     assert_eq!(report.unreachable_arms[0].index, 2);
-    assert_eq!(
-        report.unreachable_arms[0].witness.as_deref(),
-        Some("all constructors")
-    );
+    assert_eq!(report.unreachable_arms[0].witness.as_deref(), Some("all constructors"));
     assert_eq!(report.missing_witness, None);
 }
 
@@ -122,12 +107,7 @@ fn guarded_arm_does_not_prove_exhaustiveness() {
 }
 
 fn arm(pattern: Pat) -> MatchArm {
-    MatchArm {
-        pattern,
-        guard: None,
-        body: Expr::Literal(Literal::Int(1), span()),
-        span: span(),
-    }
+    MatchArm { pattern, guard: None, body: Expr::Literal(Literal::Int(1), span()), span: span() }
 }
 
 fn span() -> Span {

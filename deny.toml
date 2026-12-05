@@ -1,0 +1,26 @@
+# Dependency policy for both workspaces (compiler/, runtime/), checked by
+# `cargo deny --manifest-path <workspace>/Cargo.toml check` in CI.
+
+[advisories]
+# Defaults: a known vulnerability or an unmaintained/unsound crate fails the build.
+ignore = []
+
+[licenses]
+# Permissive and compatible with Apache-2.0. A new license needs a decision, not a silent add.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# One list serves both workspaces, so a license only one of them uses is expected.
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

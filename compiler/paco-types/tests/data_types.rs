@@ -5,19 +5,15 @@ use paco_types::check_module;
 
 #[test]
 fn type_checker_accepts_struct_literal_field_access() {
-    let error = check_source(
-        "struct Point { x: i64, y: i64 } fn main() { let p = Point { x: 1, y: 2 }; print(p.x) }",
-    );
+    let error = check_source("struct Point { x: i64, y: i64 } fn main() { let p = Point { x: 1, y: 2 }; print(p.x) }");
 
     assert!(error.is_none(), "{error:?}");
 }
 
 #[test]
 fn type_checker_rejects_wrong_struct_field_type() {
-    let error = check_source(
-        "struct Point { x: i64, y: i64 } fn main() { let p = Point { x: true, y: 2 }; }",
-    )
-    .expect("expected type error");
+    let error = check_source("struct Point { x: i64, y: i64 } fn main() { let p = Point { x: true, y: 2 }; }")
+        .expect("expected type error");
 
     assert!(error.contains("PACO-E0302"));
     assert!(error.contains("type mismatch"));
@@ -25,15 +21,12 @@ fn type_checker_rejects_wrong_struct_field_type() {
 
 #[test]
 fn type_checker_rejects_missing_and_unknown_struct_fields() {
-    let missing =
-        check_source("struct Point { x: i64, y: i64 } fn main() { let p = Point { x: 1 }; }")
-            .expect("expected missing field error");
-    let unknown =
-        check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1, y: 2 }; }")
-            .expect("expected unknown field error");
-    let duplicate =
-        check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1, x: 2 }; }")
-            .expect("expected duplicate field error");
+    let missing = check_source("struct Point { x: i64, y: i64 } fn main() { let p = Point { x: 1 }; }")
+        .expect("expected missing field error");
+    let unknown = check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1, y: 2 }; }")
+        .expect("expected unknown field error");
+    let duplicate = check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1, x: 2 }; }")
+        .expect("expected duplicate field error");
 
     assert!(missing.contains("PACO-E0311"));
     assert!(missing.contains("missing field"));
@@ -67,17 +60,14 @@ fn main() {
 
 #[test]
 fn type_checker_accepts_enum_variant_construction() {
-    let error =
-        check_source("enum Maybe { Some(i64), None } fn main() { let x: Maybe = Maybe::Some(1); }");
+    let error = check_source("enum Maybe { Some(i64), None } fn main() { let x: Maybe = Maybe::Some(1); }");
 
     assert!(error.is_none(), "{error:?}");
 }
 
 #[test]
 fn type_checker_instantiates_generic_struct_field() {
-    let error = check_source(
-        "struct Box<T> { value: T } fn main() { let b = Box<i64> { value: 1 }; print(b.value) }",
-    );
+    let error = check_source("struct Box<T> { value: T } fn main() { let b = Box<i64> { value: 1 }; print(b.value) }");
 
     assert!(error.is_none(), "{error:?}");
 }
@@ -85,12 +75,10 @@ fn type_checker_instantiates_generic_struct_field() {
 #[test]
 fn type_checker_instantiates_generic_function_calls() {
     let valid = check_source("fn id<T>(value: T) -> T { value } fn main() { let x: i64 = id(1); }");
-    let invalid =
-        check_source("fn id<T>(value: T) -> T { value } fn main() { let x: i64 = id(true); }")
-            .expect("expected generic function instantiation error");
-    let invalid_body =
-        check_source("fn bad<T>(value: T) -> T { 1 } fn main() { let ignored = bad(true); }")
-            .expect("expected generic function body error");
+    let invalid = check_source("fn id<T>(value: T) -> T { value } fn main() { let x: i64 = id(true); }")
+        .expect("expected generic function instantiation error");
+    let invalid_body = check_source("fn bad<T>(value: T) -> T { 1 } fn main() { let ignored = bad(true); }")
+        .expect("expected generic function body error");
 
     assert!(valid.is_none(), "{valid:?}");
     assert!(invalid.contains("PACO-E0302"));
@@ -103,12 +91,10 @@ fn type_checker_instantiates_generic_function_calls() {
 fn type_checker_rejects_generic_arity_mismatches_in_declarations() {
     let missing = check_source("struct Box<T> { value: T } fn bad(value: Box) {} fn main() {}")
         .expect("expected missing generic argument error");
-    let extra =
-        check_source("struct Box<T> { value: T } fn bad(value: Box<i64, bool>) {} fn main() {}")
-            .expect("expected extra generic argument error");
-    let field =
-        check_source("struct Box<T> { value: T } struct Holder { value: Box } fn main() {}")
-            .expect("expected field generic argument error");
+    let extra = check_source("struct Box<T> { value: T } fn bad(value: Box<i64, bool>) {} fn main() {}")
+        .expect("expected extra generic argument error");
+    let field = check_source("struct Box<T> { value: T } struct Holder { value: Box } fn main() {}")
+        .expect("expected field generic argument error");
 
     assert!(missing.contains("PACO-E0316"));
     assert!(missing.contains("generic arity mismatch"));
@@ -120,9 +106,8 @@ fn type_checker_rejects_generic_arity_mismatches_in_declarations() {
 
 #[test]
 fn type_checker_rejects_unknown_methods_and_associated_calls() {
-    let method =
-        check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1 }; p.y() }")
-            .expect("expected unknown method error");
+    let method = check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1 }; p.y() }")
+        .expect("expected unknown method error");
     let associated = check_source("struct Point { x: i64 } fn main() { let p = Point::origin(); }")
         .expect("expected unknown associated function error");
 
@@ -134,9 +119,8 @@ fn type_checker_rejects_unknown_methods_and_associated_calls() {
 
 #[test]
 fn type_checker_rejects_immutable_field_assignment() {
-    let error =
-        check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1 }; p.x = 2 }")
-            .expect("expected immutable field assignment error");
+    let error = check_source("struct Point { x: i64 } fn main() { let p = Point { x: 1 }; p.x = 2 }")
+        .expect("expected immutable field assignment error");
 
     assert!(error.contains("PACO-E0307"));
     assert!(error.contains("immutable binding"));
@@ -153,9 +137,8 @@ fn type_checker_rejects_indirect_recursive_value_layout() {
 
 #[test]
 fn type_checker_rejects_generic_mediated_recursive_value_layout() {
-    let error =
-        check_source("struct Box<T> { value: T } struct Node { child: Box<Node> } fn main() {}")
-            .expect("expected recursive value layout error");
+    let error = check_source("struct Box<T> { value: T } struct Node { child: Box<Node> } fn main() {}")
+        .expect("expected recursive value layout error");
 
     assert!(error.contains("PACO-E0315"));
     assert!(error.contains("recursive by-value field"));

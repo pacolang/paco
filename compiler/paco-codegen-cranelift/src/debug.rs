@@ -1,7 +1,7 @@
 use cranelift_module::FuncId;
 use cranelift_object::ObjectProduct;
-use cranelift_object::object::write::{Relocation, SectionId, SymbolId, SymbolSection};
 use cranelift_object::object::write::StandardSegment;
+use cranelift_object::object::write::{Relocation, SectionId, SymbolId, SymbolSection};
 use cranelift_object::object::{BinaryFormat, RelocationEncoding, RelocationFlags, RelocationKind, SectionKind};
 use gimli::write::{Address, AttributeValue, DwarfUnit, EndianVec, LineProgram, LineString, Sections, Writer};
 use gimli::{Encoding, Format, LineEncoding, RunTimeEndian};
@@ -71,7 +71,13 @@ impl Writer for RelocWriter {
         self.write_udata(0, size)
     }
 
-    fn write_offset_at(&mut self, offset: usize, value: usize, section: gimli::SectionId, size: u8) -> gimli::write::Result<()> {
+    fn write_offset_at(
+        &mut self,
+        offset: usize,
+        value: usize,
+        section: gimli::SectionId,
+        size: u8,
+    ) -> gimli::write::Result<()> {
         self.relocs.push(Reloc { offset: offset as u64, size, target: Target::Section(section), addend: value as i64 });
         self.write_udata_at(offset, 0, size)
     }
@@ -79,7 +85,11 @@ impl Writer for RelocWriter {
 
 /// Adds `.debug_info` and `.debug_line` sections describing `functions`
 /// (a line table from each row's `locations` entry) to `product`.
-pub(crate) fn emit(product: &mut ObjectProduct, functions: &[DebugFunction], locations: &[(String, u32, u32)]) -> Result<(), String> {
+pub(crate) fn emit(
+    product: &mut ObjectProduct,
+    functions: &[DebugFunction],
+    locations: &[(String, u32, u32)],
+) -> Result<(), String> {
     if functions.is_empty() {
         return Ok(());
     }
@@ -142,7 +152,10 @@ pub(crate) fn emit(product: &mut ObjectProduct, functions: &[DebugFunction], loc
             let mut name = id.name().to_string();
             if format == BinaryFormat::MachO {
                 for reloc in taken.extract_if(.., |reloc| matches!(reloc.target, Target::Section(_))) {
-                    writer.data.write_udata_at(reloc.offset as usize, reloc.addend as u64, reloc.size).map_err(|_| ())?;
+                    writer
+                        .data
+                        .write_udata_at(reloc.offset as usize, reloc.addend as u64, reloc.size)
+                        .map_err(|_| ())?;
                 }
                 name = name.replacen('.', "__", 1);
             }
@@ -178,11 +191,7 @@ pub(crate) fn emit(product: &mut ObjectProduct, functions: &[DebugFunction], loc
                 Target::Section(_) if format == BinaryFormat::Coff => RelocationKind::SectionOffset,
                 _ => RelocationKind::Absolute,
             };
-            let flags = RelocationFlags::Generic {
-                kind,
-                encoding: RelocationEncoding::Generic,
-                size: reloc.size * 8,
-            };
+            let flags = RelocationFlags::Generic { kind, encoding: RelocationEncoding::Generic, size: reloc.size * 8 };
             product
                 .object
                 .add_relocation(*section, Relocation { offset: reloc.offset, symbol, addend, flags })

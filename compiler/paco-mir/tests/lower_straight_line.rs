@@ -1,7 +1,7 @@
 use paco_diag::Reporter;
 use paco_mir::{
-    BasicBlock, BasicBlockId, BinOp, Body, CallTarget, LocalDecl, Operand, Place, Profile,
-    Rvalue, Statement, Terminator,
+    BasicBlock, BasicBlockId, BinOp, Body, CallTarget, LocalDecl, Operand, Place, Profile, Rvalue, Statement,
+    Terminator,
 };
 use paco_span::SourceMap;
 use paco_syntax::ast::Item;
@@ -43,21 +43,9 @@ fn lowers_a_simple_arithmetic_function() {
     assert_eq!(
         body.locals,
         vec![
-            LocalDecl {
-                name: Some("a".to_string()),
-                ty: Type::Int(IntWidth::I64),
-                mutable: false
-            },
-            LocalDecl {
-                name: Some("b".to_string()),
-                ty: Type::Int(IntWidth::I64),
-                mutable: false
-            },
-            LocalDecl {
-                name: Some("c".to_string()),
-                ty: Type::Int(IntWidth::I64),
-                mutable: false
-            },
+            LocalDecl { name: Some("a".to_string()), ty: Type::Int(IntWidth::I64), mutable: false },
+            LocalDecl { name: Some("b".to_string()), ty: Type::Int(IntWidth::I64), mutable: false },
+            LocalDecl { name: Some("c".to_string()), ty: Type::Int(IntWidth::I64), mutable: false },
         ]
     );
 
@@ -100,10 +88,7 @@ fn lowers_a_call_into_a_terminator_and_resume_block() {
     assert_eq!(
         body.blocks[1],
         BasicBlock {
-            statements: vec![Statement::Assign(
-                x.clone(),
-                Rvalue::Use(Operand::Copy(call_result))
-            )],
+            statements: vec![Statement::Assign(x.clone(), Rvalue::Use(Operand::Copy(call_result)))],
             terminator: Terminator::Return(Operand::Copy(x)),
         }
     );

@@ -38,7 +38,8 @@ fn main() {
 
 #[test]
 fn join_on_a_panicking_task_returns_the_err_arm() {
-    let (stdout, stderr, status) = run_status(r#"
+    let (stdout, stderr, status) = run_status(
+        r#"
 fn boom() -> i64 { panic("kaboom"); }
 
 fn main() {
@@ -48,7 +49,8 @@ fn main() {
         Err(reason) => print("caught"),
     };
 }
-"#);
+"#,
+    );
     assert_eq!(stdout, "caught\n");
     assert!(stderr.contains("kaboom"), "{stderr}");
     assert_eq!(status, Some(0));

@@ -14,9 +14,7 @@ fn jit_module() -> JITModule {
     let mut flag_builder = cranelift_codegen::settings::builder();
     flag_builder.set("is_pic", "false").unwrap();
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder
-        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
-        .unwrap();
+    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
     let mut builder = crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names()));
     builder.symbols([
         ("paco_alloc", paco_runtime_ffi::paco_alloc as *const u8),
@@ -36,8 +34,7 @@ fn lower_all_functions(source: &str) -> (Vec<(String, Body)>, Module) {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
     let layouts = TypeLayouts::from_module(&module);
     let bodies = module
@@ -77,26 +74,17 @@ fn compiles_and_runs_a_simple_arithmetic_function() {
 
 #[test]
 fn compiles_and_runs_a_function_with_a_let_binding() {
-    assert_eq!(
-        compile_and_run_main("fn main() -> i64 { let a = 10; let b = 3; a - b }"),
-        7
-    );
+    assert_eq!(compile_and_run_main("fn main() -> i64 { let a = 10; let b = 3; a - b }"), 7);
 }
 
 #[test]
 fn compiles_and_runs_a_call_between_two_functions() {
-    assert_eq!(
-        compile_and_run_main("fn add(a: i64, b: i64) -> i64 { a + b } fn main() -> i64 { add(3, 4) }"),
-        7
-    );
+    assert_eq!(compile_and_run_main("fn add(a: i64, b: i64) -> i64 { a + b } fn main() -> i64 { add(3, 4) }"), 7);
 }
 
 #[test]
 fn compiles_and_runs_an_if_expression() {
-    assert_eq!(
-        compile_and_run_main("fn main() -> i64 { if 1 == 1 { 7 } else { 0 } }"),
-        7
-    );
+    assert_eq!(compile_and_run_main("fn main() -> i64 { if 1 == 1 { 7 } else { 0 } }"), 7);
 }
 
 #[test]

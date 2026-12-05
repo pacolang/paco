@@ -1,7 +1,5 @@
 use paco_diag::Reporter;
-use paco_mir::{
-    BasicBlockId, Body, Operand, Place, Profile, Rvalue, Statement, Terminator, TypeRegistry,
-};
+use paco_mir::{BasicBlockId, Body, Operand, Place, Profile, Rvalue, Statement, Terminator, TypeRegistry};
 use paco_span::SourceMap;
 use paco_syntax::ast::Item;
 use paco_syntax::{lex::lex, parse::parse_module};
@@ -57,10 +55,7 @@ fn lowers_if_to_a_switch_with_a_join_block() {
     assert_eq!(body.blocks[1].terminator, Terminator::Goto(BasicBlockId(3)));
     assert_eq!(body.blocks[2].terminator, Terminator::Goto(BasicBlockId(3)));
     // The join block reads back whatever the taken branch assigned.
-    assert!(matches!(
-        body.blocks[3].terminator,
-        Terminator::Return(Operand::Copy(_))
-    ));
+    assert!(matches!(body.blocks[3].terminator, Terminator::Return(Operand::Copy(_))));
 }
 
 #[test]
@@ -123,9 +118,7 @@ fn lowers_match_over_an_enum_with_a_wildcard_arm() {
         .blocks
         .iter()
         .find_map(|block| match &block.terminator {
-            Terminator::SwitchInt {
-                targets, otherwise, ..
-            } => Some((targets.clone(), *otherwise)),
+            Terminator::SwitchInt { targets, otherwise, .. } => Some((targets.clone(), *otherwise)),
             _ => None,
         })
         .expect("expected a SwitchInt lowered from the match");
@@ -138,22 +131,24 @@ fn lowers_match_over_an_enum_with_a_wildcard_arm() {
     // Somewhere, the `Circle` arm reads its payload's field 0 into a local
     // and returns it (matching `r`).
     let has_variant_field_read = body.blocks.iter().any(|block| {
-        block.statements.iter().any(|statement| matches!(
-            statement,
-            Statement::Assign(_, Rvalue::Use(Operand::Copy(Place::VariantField { index: 0, .. }) | Operand::Move(Place::VariantField { index: 0, .. })))
-        ))
+        block.statements.iter().any(|statement| {
+            matches!(
+                statement,
+                Statement::Assign(
+                    _,
+                    Rvalue::Use(
+                        Operand::Copy(Place::VariantField { index: 0, .. })
+                            | Operand::Move(Place::VariantField { index: 0, .. })
+                    )
+                )
+            )
+        })
     });
-    assert!(
-        has_variant_field_read,
-        "expected the Circle arm to project its payload field: {body:#?}"
-    );
+    assert!(has_variant_field_read, "expected the Circle arm to project its payload field: {body:#?}");
 
     // And the enum's discriminant is read via Rvalue::Discriminant somewhere.
     let has_discriminant_read = body.blocks.iter().any(|block| {
-        block
-            .statements
-            .iter()
-            .any(|statement| matches!(statement, Statement::Assign(_, Rvalue::Discriminant(_))))
+        block.statements.iter().any(|statement| matches!(statement, Statement::Assign(_, Rvalue::Discriminant(_))))
     });
     assert!(has_discriminant_read);
 }

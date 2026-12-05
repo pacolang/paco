@@ -50,7 +50,10 @@ pub struct LocalDecl {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Place {
     Local(Local),
-    Field { base: Box<Place>, field: String },
+    Field {
+        base: Box<Place>,
+        field: String,
+    },
     VariantField {
         base: Box<Place>,
         variant: String,
@@ -60,7 +63,10 @@ pub enum Place {
     /// slice case, which needs a runtime bounds check against `base`'s own
     /// stored length (codegen's job; `base`'s slice-ness is what tells
     /// codegen a check is needed here, unlike `Deref` below).
-    Index { base: Box<Place>, index: Box<Operand> },
+    Index {
+        base: Box<Place>,
+        index: Box<Operand>,
+    },
     /// An already-computed pointer value, treated as a place at that
     /// address — the structurally-dispatched `Index<Idx>` case (a
     /// user-defined `fn index(&self, i: Idx) -> &Output` method call's
@@ -70,7 +76,10 @@ pub enum Place {
     /// type (`Output`) — unlike `Field`/`VariantField`/`Index`, there is no
     /// base place/layout to derive it from structurally, so (matching
     /// `Rvalue::Load`'s identical need) it is carried explicitly.
-    Deref { address: Box<Operand>, ty: Type },
+    Deref {
+        address: Box<Operand>,
+        ty: Type,
+    },
 }
 
 impl From<Local> for Place {
@@ -212,8 +221,20 @@ impl MathOp {
             MathOp::Tanh => libm::tanh(x),
             MathOp::Powf => libm::pow(x, y),
             MathOp::Min | MathOp::Max if x.is_nan() || y.is_nan() => f64::NAN,
-            MathOp::Min if x == y => if x.is_sign_negative() { x } else { y },
-            MathOp::Max if x == y => if x.is_sign_positive() { x } else { y },
+            MathOp::Min if x == y => {
+                if x.is_sign_negative() {
+                    x
+                } else {
+                    y
+                }
+            }
+            MathOp::Max if x == y => {
+                if x.is_sign_positive() {
+                    x
+                } else {
+                    y
+                }
+            }
             MathOp::Min => x.min(y),
             MathOp::Max => x.max(y),
         }
@@ -227,7 +248,10 @@ pub enum Rvalue {
     Math(MathOp, Vec<Operand>),
     BinaryOp(BinOp, Operand, Operand),
     UnaryOp(UnOp, Operand),
-    Ref { mutable: bool, place: Place },
+    Ref {
+        mutable: bool,
+        place: Place,
+    },
     Aggregate {
         ty: Type,
         variant: Option<String>,
@@ -235,21 +259,29 @@ pub enum Rvalue {
     },
     Discriminant(Place),
     SliceLen(Place),
-    Cast { operand: Operand, target: Type },
+    Cast {
+        operand: Operand,
+        target: Type,
+    },
     /// Loads a `ty`-typed value from a computed address — the inverse of
     /// `Ref`. Unlike `Place::Field`, `address` is not a name-keyed
     /// structured place; it is an arbitrary pointer value (e.g. a spawn
     /// thunk's captures-buffer pointer plus a byte offset already baked
     /// into how `address` was computed). Scoped, for now, to compiler-
     /// generated thunk lowering (capture unpacking), not Paco's `*p`.
-    Load { address: Operand, ty: Type },
+    Load {
+        address: Operand,
+        ty: Type,
+    },
     /// Allocates `size` bytes of scratch stack storage and produces its
     /// address — a raw, type-less buffer for compiler-internal marshaling
     /// (a spawn thunk's packed captures buffer, one 8-byte slot per
     /// captured scalar — see `Lowerer::lower_spawn_via`'s own scoping
     /// note), not a real Paco value or a place any Paco-level pattern
     /// ever names.
-    RawAlloc { size: u64 },
+    RawAlloc {
+        size: u64,
+    },
     /// The address of the named top-level function — resolved the same
     /// way `Terminator::Call`'s `CallTarget` already is (by-name, against
     /// codegen's `func_ids` table), just producing the address as an
@@ -260,7 +292,10 @@ pub enum Rvalue {
     FuncAddr(String),
     /// A `quote { .. }` template and the value of each splice, keyed by the
     /// splice's span; only compile-time code evaluates it.
-    Quote { template: QuoteTemplate, splices: Vec<(Span, Operand)> },
+    Quote {
+        template: QuoteTemplate,
+        splices: Vec<(Span, Operand)>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,10 +312,17 @@ pub enum Statement {
     /// which takes no return value).
     /// An aggregate `ty` (struct, enum, tuple, string, slice) is moved into
     /// a fresh heap box and the box's address is stored instead.
-    Store { address: Operand, value: Operand, ty: Type },
+    Store {
+        address: Operand,
+        value: Operand,
+        ty: Type,
+    },
     /// Frees the heap box a `Store` of an aggregate `ty` left at `address`;
     /// a no-op for any other `ty`.
-    FreeBox { address: Operand, ty: Type },
+    FreeBox {
+        address: Operand,
+        ty: Type,
+    },
     Drop(Place),
     StorageDead(Local),
 }
@@ -300,23 +342,9 @@ pub struct CallTarget(pub String);
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Terminator {
     Goto(BasicBlockId),
-    SwitchInt {
-        discriminant: Operand,
-        targets: Vec<(i128, BasicBlockId)>,
-        otherwise: BasicBlockId,
-    },
-    Call {
-        target: CallTarget,
-        args: Vec<Operand>,
-        destination: Option<Place>,
-        resume: BasicBlockId,
-    },
-    CallIndirect {
-        callee: Operand,
-        args: Vec<Operand>,
-        destination: Option<Place>,
-        resume: BasicBlockId,
-    },
+    SwitchInt { discriminant: Operand, targets: Vec<(i128, BasicBlockId)>, otherwise: BasicBlockId },
+    Call { target: CallTarget, args: Vec<Operand>, destination: Option<Place>, resume: BasicBlockId },
+    CallIndirect { callee: Operand, args: Vec<Operand>, destination: Option<Place>, resume: BasicBlockId },
     Return(Operand),
     Unreachable,
 }

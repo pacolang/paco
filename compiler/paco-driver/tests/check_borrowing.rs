@@ -23,13 +23,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -50,13 +44,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -372,13 +360,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -814,13 +796,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -844,13 +820,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1020,13 +990,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1169,10 +1133,7 @@ fn bad(flag: bool) -> &Box {
     }
 }
 "#;
-    let file = write_temp_paco(
-        "return_statement_match_local_borrow_distinct_owners",
-        source,
-    );
+    let file = write_temp_paco("return_statement_match_local_borrow_distinct_owners", source);
     let cli = paco_driver::Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap();
 
     let error = run(cli).unwrap_err();
@@ -1444,13 +1405,7 @@ fn choose_input(keeper: Keeper, input: &Box) -> &Box {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1588,13 +1543,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1696,13 +1645,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1725,13 +1668,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1753,13 +1690,7 @@ fn choose(input: &Box) -> &Box {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1905,13 +1836,7 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -1966,30 +1891,16 @@ fn main() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_borrowing_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_borrowing_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

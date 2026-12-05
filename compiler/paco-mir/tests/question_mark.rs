@@ -18,8 +18,7 @@ fn lower_source_fn(source: &str, fn_name: &str) -> Body {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
 
     let function = module
@@ -78,9 +77,7 @@ fn matching_error_type_question_mark_propagation_has_no_conversion_call() {
     );
 
     assert!(
-        call_targets(&body)
-            .iter()
-            .all(|target| target.0 != "AppError::from"),
+        call_targets(&body).iter().all(|target| target.0 != "AppError::from"),
         "expected no conversion call when error types already match: {body:#?}"
     );
 }

@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use paco_mir::autodiff::activity::{self, Callees, Summary};
 use paco_mir::autodiff::types::Types;
 use paco_mir::{
-    BasicBlock, BasicBlockId, BinOp, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Profile, Rvalue, Statement,
-    Terminator, TypeLayouts,
+    BasicBlock, BasicBlockId, BinOp, Body, CallTarget, Constant, Local, LocalDecl, Operand, Place, Profile, Rvalue,
+    Statement, Terminator, TypeLayouts,
 };
 use paco_span::Span;
 use paco_syntax::ast::Module;
@@ -80,7 +80,11 @@ fn looped() -> Body {
             ),
             block(
                 vec![assign(3, Rvalue::BinaryOp(BinOp::Lt, copy(2), int(3)))],
-                Terminator::SwitchInt { discriminant: copy(3), targets: vec![(1, BasicBlockId(2))], otherwise: BasicBlockId(3) },
+                Terminator::SwitchInt {
+                    discriminant: copy(3),
+                    targets: vec![(1, BasicBlockId(2))],
+                    otherwise: BasicBlockId(3),
+                },
             ),
             block(
                 vec![
@@ -117,7 +121,10 @@ fn a_float_only_feeding_a_comparison_is_varied_but_not_useful() {
         &[F64],
         &[F64, Type::Bool],
         vec![block(
-            vec![assign(1, Rvalue::BinaryOp(BinOp::Mul, copy(0), float(2.0))), assign(2, Rvalue::BinaryOp(BinOp::Gt, copy(1), float(1.0)))],
+            vec![
+                assign(1, Rvalue::BinaryOp(BinOp::Mul, copy(0), float(2.0))),
+                assign(2, Rvalue::BinaryOp(BinOp::Gt, copy(1), float(1.0))),
+            ],
             Terminator::Return(float(0.0)),
         )],
         F64,
@@ -141,7 +148,12 @@ fn fp8_locals_are_never_active() {
 }
 
 fn call(target: &str, args: Vec<Operand>, destination: u32) -> Terminator {
-    Terminator::Call { target: CallTarget(target.to_string()), args, destination: Some(Place::Local(Local(destination))), resume: BasicBlockId(1) }
+    Terminator::Call {
+        target: CallTarget(target.to_string()),
+        args,
+        destination: Some(Place::Local(Local(destination))),
+        resume: BasicBlockId(1),
+    }
 }
 
 #[test]
@@ -161,14 +173,26 @@ fn a_helper_that_returns_a_constant_has_an_inactive_result() {
         &[F64, F64, F64],
         vec![
             block(Vec::new(), call("constant", vec![copy(0)], 1)),
-            block(Vec::new(), Terminator::Call { target: CallTarget("square".to_string()), args: vec![copy(0)], destination: Some(Place::Local(Local(2))), resume: BasicBlockId(2) }),
+            block(
+                Vec::new(),
+                Terminator::Call {
+                    target: CallTarget("square".to_string()),
+                    args: vec![copy(0)],
+                    destination: Some(Place::Local(Local(2))),
+                    resume: BasicBlockId(2),
+                },
+            ),
             block(vec![assign(3, Rvalue::BinaryOp(BinOp::Add, copy(1), copy(2)))], Terminator::Return(copy(3))),
         ],
         F64,
     );
     let bodies: HashMap<String, &Body> =
-        [("constant".to_string(), &constant), ("square".to_string(), &square), ("caller".to_string(), &caller)].into_iter().collect();
-    let params = |name: &str| bodies.get(name).map(|body| body.locals[..body.param_count].iter().map(|local| local.ty.clone()).collect());
+        [("constant".to_string(), &constant), ("square".to_string(), &square), ("caller".to_string(), &caller)]
+            .into_iter()
+            .collect();
+    let params = |name: &str| {
+        bodies.get(name).map(|body| body.locals[..body.param_count].iter().map(|local| local.ty.clone()).collect())
+    };
     let summaries = activity::summaries(&["caller".to_string()], &bodies, &types, &params);
     assert!(summaries["constant"].result.is_empty(), "a constant does not depend on its parameter");
     assert!(summaries["square"].result.contains(&0));
@@ -190,12 +214,21 @@ fn mutually_recursive_functions_reach_a_fixed_point() {
             vec![
                 block(
                     vec![assign(1, Rvalue::BinaryOp(BinOp::Lt, copy(0), float(1.0)))],
-                    Terminator::SwitchInt { discriminant: copy(1), targets: vec![(1, BasicBlockId(1))], otherwise: BasicBlockId(2) },
+                    Terminator::SwitchInt {
+                        discriminant: copy(1),
+                        targets: vec![(1, BasicBlockId(1))],
+                        otherwise: BasicBlockId(2),
+                    },
                 ),
                 block(Vec::new(), Terminator::Return(copy(0))),
                 block(
                     vec![assign(2, Rvalue::BinaryOp(BinOp::Mul, copy(0), float(0.5)))],
-                    Terminator::Call { target: CallTarget(callee.to_string()), args: vec![copy(2)], destination: Some(Place::Local(Local(3))), resume: BasicBlockId(3) },
+                    Terminator::Call {
+                        target: CallTarget(callee.to_string()),
+                        args: vec![copy(2)],
+                        destination: Some(Place::Local(Local(3))),
+                        resume: BasicBlockId(3),
+                    },
                 ),
                 block(Vec::new(), Terminator::Return(copy(3))),
             ],

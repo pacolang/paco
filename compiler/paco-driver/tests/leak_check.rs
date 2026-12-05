@@ -60,7 +60,8 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
         if !test.build || test.kind != TestKind::Run || matches!(test.status, GoldenStatus::Skipped { .. }) {
             continue;
         }
-        let legs: &[(&str, &[&str])] = if crate::llvm_backend() { &[("cranelift", &[]), ("llvm", &["--release"])] } else { &[("cranelift", &[])] };
+        let legs: &[(&str, &[&str])] =
+            if crate::llvm_backend() { &[("cranelift", &[]), ("llvm", &["--release"])] } else { &[("cranelift", &[])] };
         for &(leg, flags) in legs {
             let work = scratch.join(format!("{}-{leg}", test.path.file_name().unwrap().to_string_lossy()));
             copy_dir(&test.path, &work);
@@ -86,7 +87,8 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 continue;
             }
             let expected = test.expected_run(!flags.is_empty());
-            let panics = expected.exit != 0 || expected.stderr.as_deref().is_some_and(|stderr| stderr.contains("panic at "));
+            let panics =
+                expected.exit != 0 || expected.stderr.as_deref().is_some_and(|stderr| stderr.contains("panic at "));
             let detect_leaks = if panics || !cfg!(target_os = "linux") { "detect_leaks=0" } else { "detect_leaks=1" };
             let run = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
                 .current_dir(manifest_dir)
@@ -126,9 +128,17 @@ fn leak_sanitizer_sees_allocations_made_through_the_runtime_allocator() {
         "extern \"C\" {\n    fn paco_alloc(size: i64) -> *const i64;\n}\n\nfn main() {\n    unsafe {\n        paco_alloc(64);\n    }\n    print(1)\n}\n",
     )
     .unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_paco")).arg("build").arg(&input).env("PACO_SANITIZE", "address").output().unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_paco"))
+        .arg("build")
+        .arg(&input)
+        .env("PACO_SANITIZE", "address")
+        .output()
+        .unwrap();
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
-    let run = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).env("ASAN_OPTIONS", "detect_leaks=1").output().unwrap();
+    let run = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
+        .env("ASAN_OPTIONS", "detect_leaks=1")
+        .output()
+        .unwrap();
     let stderr = String::from_utf8_lossy(&run.stderr);
     let _ = fs::remove_dir_all(&scratch);
     assert!(!run.status.success(), "the leak went unreported");
@@ -148,13 +158,20 @@ fn leak_sanitizer_reports_a_gradient_tape_that_is_never_freed() {
         return;
     }
     let input = scratch.join("input.paco");
-    let case = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/autodiff/mutation_accumulator/input.paco");
+    let case =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/autodiff/mutation_accumulator/input.paco");
     fs::copy(case, &input).unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_paco")).arg("build").arg(&input).env("PACO_SANITIZE", "address").output().unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_paco"))
+        .arg("build")
+        .arg(&input)
+        .env("PACO_SANITIZE", "address")
+        .output()
+        .unwrap();
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
     let binary = input.with_extension(std::env::consts::EXE_EXTENSION);
     let clean = Command::new(&binary).env("ASAN_OPTIONS", "detect_leaks=1").output().unwrap();
-    let leaked = Command::new(&binary).env("ASAN_OPTIONS", "detect_leaks=1").env("PACO_AD_LEAK_TAPE", "1").output().unwrap();
+    let leaked =
+        Command::new(&binary).env("ASAN_OPTIONS", "detect_leaks=1").env("PACO_AD_LEAK_TAPE", "1").output().unwrap();
     let _ = fs::remove_dir_all(&scratch);
     assert!(clean.status.success(), "{}", String::from_utf8_lossy(&clean.stderr));
     let stderr = String::from_utf8_lossy(&leaked.stderr);

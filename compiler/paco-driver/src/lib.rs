@@ -1,17 +1,13 @@
 //! Paco driver command-line interface.
 
-use std::{
-    collections::HashSet,
-    fs,
-    path::PathBuf,
-};
+use std::{collections::HashSet, fs, path::PathBuf};
 
 pub mod cache;
 pub mod git;
+mod lowering;
 pub mod manifest;
 pub mod pkg_cache;
 pub mod safetensors;
-mod lowering;
 
 use clap::{Parser, Subcommand};
 use paco_diag::{Diagnostic, Reporter, Severity};
@@ -325,9 +321,10 @@ pub struct DriverOutput {
 
 pub fn run(cli: Cli) -> Result<DriverOutput, String> {
     let format = match &cli.command {
-        Commands::Run { format, .. } | Commands::Build { format, .. } | Commands::Check { format, .. } | Commands::Shapes { format, .. } => {
-            format.unwrap_or_default()
-        }
+        Commands::Run { format, .. }
+        | Commands::Build { format, .. }
+        | Commands::Check { format, .. }
+        | Commands::Shapes { format, .. } => format.unwrap_or_default(),
         _ => Format::Human,
     };
     set_format(format);
@@ -342,7 +339,11 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             let (output, status) = run_program(&file.unwrap_or_else(|| PathBuf::from("main.paco")), &args)?;
             match status {
                 Some(0) => Ok(output),
-                status => Err(format!("{}program exited with {}", output.stderr, status.map_or("a signal".to_string(), |code| format!("status {code}")))),
+                status => Err(format!(
+                    "{}program exited with {}",
+                    output.stderr,
+                    status.map_or("a signal".to_string(), |code| format!("status {code}"))
+                )),
             }
         }
         Commands::Build { path, release, target, backend, link, sysroot, search_dir, .. } => {
@@ -354,9 +355,13 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             )
         }
         Commands::Check { file, .. } => check_file(file),
-        Commands::Explain { code } => explain_in(REGISTRY, &code).map(|stdout| DriverOutput { stdout, stderr: String::new() }),
+        Commands::Explain { code } => {
+            explain_in(REGISTRY, &code).map(|stdout| DriverOutput { stdout, stderr: String::new() })
+        }
         Commands::Shapes { file, format } => shapes_file(file, format.unwrap_or_default()),
-        Commands::Test { path, filter, backend } => test_command(path, filter, backend.unwrap_or(BackendChoice::Cranelift)),
+        Commands::Test { path, filter, backend } => {
+            test_command(path, filter, backend.unwrap_or(BackendChoice::Cranelift))
+        }
         Commands::Fmt { file, write } => format_file(file, write),
         Commands::Doc => not_implemented("doc"),
         Commands::Clean { path, cache } => clean(path, cache),
@@ -372,7 +377,8 @@ const REGISTRY: &str = include_str!("../../../docs/diagnostics/registry.toml");
 /// means, its cause, its fix and the rules it enforces.
 pub fn explain_in(registry: &str, code: &str) -> Result<String, String> {
     let code = code.strip_prefix("PACO-").unwrap_or(code);
-    let table: toml::Table = registry.parse().map_err(|error| format!("the diagnostics registry is malformed: {error}"))?;
+    let table: toml::Table =
+        registry.parse().map_err(|error| format!("the diagnostics registry is malformed: {error}"))?;
     let Some(entry) = table.get(code).and_then(toml::Value::as_table) else {
         return Err(format!("unknown diagnostic code `PACO-{code}`"));
     };
@@ -385,7 +391,13 @@ pub fn explain_in(registry: &str, code: &str) -> Result<String, String> {
         }
         return Err(format!("PACO-{code} is retired; its successor is PACO-{successor} (`paco explain {successor}`)"));
     }
-    let mut out = format!("PACO-{code}: {}\n\n{}\n\nCause: {}\nFix: {}\n", field("message_template"), field("explanation"), field("cause"), field("fix"));
+    let mut out = format!(
+        "PACO-{code}: {}\n\n{}\n\nCause: {}\nFix: {}\n",
+        field("message_template"),
+        field("explanation"),
+        field("cause"),
+        field("fix")
+    );
     for (label, name) in [("Spec", "spec_ref"), ("ADR", "adr_ref")] {
         let value = field(name);
         if !value.is_empty() {
@@ -447,7 +459,11 @@ fn shapes_file(file: PathBuf, format: Format) -> Result<DriverOutput, String> {
                 let names: Vec<String> = origins
                     .iter()
                     .map(|(name, origin_file, origin_line)| {
-                        format!("{{\"name\":{},\"file\":{},\"line\":{origin_line}}}", json_text(name), json_text(origin_file))
+                        format!(
+                            "{{\"name\":{},\"file\":{},\"line\":{origin_line}}}",
+                            json_text(name),
+                            json_text(origin_file)
+                        )
                     })
                     .collect();
                 stdout.push_str(&format!(
@@ -570,7 +586,8 @@ fn lower_prelude_module(
 ) -> Option<(paco_types::TypedModule<'_>, paco_borrow::DropPlan<'_>, paco_mir::TypeRegistry<'_>)> {
     let mut prelude_reporter = Reporter::new();
     let prelude_typed = paco_types::infer_module_with_imports(prelude_module, &[], &mut prelude_reporter).ok()?;
-    let prelude_drops = paco_borrow::analyze_typed_module(prelude_module, &[], Some(&prelude_typed), &mut prelude_reporter).ok()?;
+    let prelude_drops =
+        paco_borrow::analyze_typed_module(prelude_module, &[], Some(&prelude_typed), &mut prelude_reporter).ok()?;
     let prelude_registry = paco_mir::TypeRegistry::from_module_with_imports(prelude_module, &[]);
     Some((prelude_typed, prelude_drops, prelude_registry))
 }
@@ -589,14 +606,9 @@ fn function_is_generic(typed: &paco_types::TypedModule<'_>, function: &FnDecl) -
     {
         return true;
     }
-    let return_is_generic = typed
-        .type_of_fn_return(function)
-        .is_some_and(type_contains_generic);
+    let return_is_generic = typed.type_of_fn_return(function).is_some_and(type_contains_generic);
     return_is_generic
-        || function
-            .params
-            .iter()
-            .any(|param| typed.type_of_param(param).is_some_and(type_contains_generic))
+        || function.params.iter().any(|param| typed.type_of_param(param).is_some_and(type_contains_generic))
 }
 
 fn type_contains_generic(ty: &paco_types::Type) -> bool {
@@ -606,7 +618,9 @@ fn type_contains_generic(ty: &paco_types::Type) -> bool {
         Type::Spread(_) => true,
         Type::Dim(paco_types::Dim::Const(expr)) => {
             let names = expr.names();
-            expr.as_lit().is_none() && (names.is_empty() || !names.iter().all(|name| paco_types::is_existential(name) || paco_types::is_atom(name)))
+            expr.as_lit().is_none()
+                && (names.is_empty()
+                    || !names.iter().all(|name| paco_types::is_existential(name) || paco_types::is_atom(name)))
         }
         Type::Struct(_, args) | Type::Enum(_, args) | Type::Pack(args) => args.iter().any(type_contains_generic),
         Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) => type_contains_generic(ty),
@@ -623,11 +637,7 @@ fn type_contains_generic(ty: &paco_types::Type) -> bool {
 /// specifically, since only its own `ModuleContext::typed` has cached
 /// types for that method body's own expressions (keyed by AST pointer
 /// identity).
-fn module_owns_method<'a>(
-    module: &'a Module,
-    type_name: &str,
-    method_name: &str,
-) -> Option<(&'a FnDecl, Vec<String>)> {
+fn module_owns_method<'a>(module: &'a Module, type_name: &str, method_name: &str) -> Option<(&'a FnDecl, Vec<String>)> {
     for item in &module.items {
         let (name, methods, generics) = match item {
             Item::Struct(decl) => (&decl.name, &decl.methods, &decl.generics),
@@ -650,18 +660,16 @@ fn module_owns_method<'a>(
         })
         .unwrap_or_default();
     module.items.iter().find_map(|item| match item {
-        Item::Methods(block) if simple_ty_name(&block.target) == type_name => block
-            .methods
-            .iter()
-            .find(|method| method.name == method_name)
-            .map(|method| {
+        Item::Methods(block) if simple_ty_name(&block.target) == type_name => {
+            block.methods.iter().find(|method| method.name == method_name).map(|method| {
                 let generics = if matches!(block.target, Ty::Slice(..)) {
                     paco_syntax::ast::generic_names(&block.generics)
                 } else {
                     generics.clone()
                 };
                 (method, generics)
-            }),
+            })
+        }
         _ => None,
     })
 }
@@ -794,9 +802,9 @@ fn moved_std_module(path: &[String]) -> Option<(&'static str, &'static str)> {
 /// shorter prefix covering it) — the same longest-prefix-match
 /// `resolve_domain_use_path` itself uses.
 fn declares_library_module(project: Option<&Result<ProjectManifest, String>>, new_module: &str) -> bool {
-    project
-        .and_then(|result| result.as_ref().ok())
-        .is_some_and(|project| manifest::longest_prefix_match(&project.manifest.dependencies, &library_domain_segments(new_module)).is_some())
+    project.and_then(|result| result.as_ref().ok()).is_some_and(|project| {
+        manifest::longest_prefix_match(&project.manifest.dependencies, &library_domain_segments(new_module)).is_some()
+    })
 }
 
 /// Whether `entry_dir` is `stdlib_root()` itself (or under it) — i.e.
@@ -890,7 +898,8 @@ fn apply_tensor_missing_library_hint(reporter: &mut Reporter, project: Option<&R
             continue;
         }
         let span = diagnostic.primary().span;
-        let mut hint = Diagnostic::error("PACO-E0903", span, format!("cannot find `Tensor`; add `use {library_path};`"));
+        let mut hint =
+            Diagnostic::error("PACO-E0903", span, format!("cannot find `Tensor`; add `use {library_path};`"));
         if !declared {
             hint = hint.with_note(format!("run `paco get {library_path}` to add the dependency"));
         }
@@ -903,8 +912,7 @@ fn parse_file(
     sources: &mut SourceMap,
     reporter: &mut Reporter,
 ) -> Result<(Module, Vec<(String, Span)>), String> {
-    let source = fs::read_to_string(path)
-        .map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
+    let source = fs::read_to_string(path).map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
     parse_source(path, source, sources, reporter)
 }
 
@@ -927,7 +935,9 @@ fn qualified_heads(tokens: &[Token], module: &Module) -> Vec<(String, Span)> {
                 && (*index == 0 || tokens[index - 1].kind != TokenKind::ColonColon)
         })
         .map(|(_, pair)| &pair[0])
-        .filter(|token| !use_spans.iter().any(|span| span.start() <= token.span.start() && token.span.end() <= span.end()))
+        .filter(|token| {
+            !use_spans.iter().any(|span| span.start() <= token.span.start() && token.span.end() <= span.end())
+        })
         .map(|token| (token.lexeme.clone(), token.span))
         .collect()
 }
@@ -1097,7 +1107,8 @@ fn load_project_manifest(entry_dir: &std::path::Path) -> Option<Result<ProjectMa
     Some((|| {
         let manifest = manifest::Manifest::read(&manifest_path)?;
         let lock_path = entry_dir.join("paco.lock");
-        let lock = if lock_path.is_file() { manifest::Lockfile::read(&lock_path)? } else { manifest::Lockfile::default() };
+        let lock =
+            if lock_path.is_file() { manifest::Lockfile::read(&lock_path)? } else { manifest::Lockfile::default() };
         let cache_root = pkg_cache::pkg_cache_root(|name| std::env::var_os(name))
             .ok_or_else(|| "cannot determine a package cache directory: set PACO_PKG_CACHE or HOME".to_string())?;
         Ok(ProjectManifest { manifest, lock, cache_root, project_dir: entry_dir.to_path_buf() })
@@ -1138,7 +1149,8 @@ fn check_compiler_version(project: Option<&Result<ProjectManifest, String>>) -> 
         // A `path` dependency's own `paco.mod` (if any) is out of scope
         // here — no cache directory exists for it to look up.
         let Some(key) = source.cache_key() else { continue };
-        let dependency_manifest_path = pkg_cache::cache_dir_for(&project.cache_root, dependency_path, key).join("paco.mod");
+        let dependency_manifest_path =
+            pkg_cache::cache_dir_for(&project.cache_root, dependency_path, key).join("paco.mod");
         if !dependency_manifest_path.is_file() {
             continue;
         }
@@ -1168,7 +1180,10 @@ fn check_compiler_version(project: Option<&Result<ProjectManifest, String>>) -> 
 /// build against the wrong code) — then resolves the unmatched remainder
 /// (or, if empty, the dependency's own last declared segment) via
 /// `use_path_to_file` rooted at `<cache_dir>/src/` or `<local_dir>/src/`.
-fn resolve_domain_use_path(project: Option<&Result<ProjectManifest, String>>, path: &[String]) -> Result<PathBuf, String> {
+fn resolve_domain_use_path(
+    project: Option<&Result<ProjectManifest, String>>,
+    path: &[String],
+) -> Result<PathBuf, String> {
     let joined = path.join(".");
     let not_fetched = || {
         format!(
@@ -1185,8 +1200,10 @@ fn resolve_domain_use_path(project: Option<&Result<ProjectManifest, String>>, pa
         return Err(not_fetched());
     };
     let (dependency_path, source) = dependency;
-    let last_declared_segment = || manifest::key_segments(dependency_path).pop().expect("dependency path is never empty");
-    let effective_path = |remainder: Vec<String>| if remainder.is_empty() { vec![last_declared_segment()] } else { remainder };
+    let last_declared_segment =
+        || manifest::key_segments(dependency_path).pop().expect("dependency path is never empty");
+    let effective_path =
+        |remainder: Vec<String>| if remainder.is_empty() { vec![last_declared_segment()] } else { remainder };
 
     if let manifest::DependencySource::Path(local_path) = source {
         let local_dir = project.project_dir.join(local_path);
@@ -1201,8 +1218,8 @@ fn resolve_domain_use_path(project: Option<&Result<ProjectManifest, String>>, pa
     if !cache_dir.is_dir() {
         return Err(not_fetched());
     }
-    let actual_commit =
-        git::resolve_ref(&cache_dir, "HEAD").map_err(|error| format!("cannot resolve domain-shaped `use {joined}`: {error}"))?;
+    let actual_commit = git::resolve_ref(&cache_dir, "HEAD")
+        .map_err(|error| format!("cannot resolve domain-shaped `use {joined}`: {error}"))?;
     if actual_commit != locked.commit {
         return Err(format!(
             "cannot resolve domain-shaped `use {joined}`: the cached copy of `{dependency_path}` is at commit `{actual_commit}`, \
@@ -1217,10 +1234,8 @@ fn direct_imports<'a>(module: &Module, discovered: &'a [DiscoveredFile]) -> Vec<
     let mut imports = Vec::new();
     for item in &module.items {
         let Item::Use(decl) = item else { continue };
-        let bound_name = decl
-            .alias
-            .clone()
-            .unwrap_or_else(|| decl.path.last().expect("use path is never empty").clone());
+        let bound_name =
+            decl.alias.clone().unwrap_or_else(|| decl.path.last().expect("use path is never empty").clone());
         let target_qualifier = decl.path.last().expect("use path is never empty");
         if let Some(found) = discovered.iter().find(|file| &file.qualifier == target_qualifier) {
             imports.push((bound_name, &found.module));
@@ -1330,11 +1345,7 @@ fn load_prelude_from(std_root: &std::path::Path, sources: &mut SourceMap) -> Res
         merged_items.extend(module.items);
     }
 
-    Ok(Some(Module {
-        name: None,
-        items: merged_items,
-        span: paco_span::Span::new_root(0, 0),
-    }))
+    Ok(Some(Module { name: None, items: merged_items, span: paco_span::Span::new_root(0, 0) }))
 }
 
 fn simple_ty_name(ty: &Ty) -> String {
@@ -1366,7 +1377,12 @@ pub fn compiler_identity() -> String {
         let modified = metadata.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok());
         format!("{}:{}", metadata.len(), modified.map_or(0, |time| time.as_nanos()))
     });
-    format!("{} {} {}", env!("CARGO_PKG_VERSION"), exe.map(|exe| exe.display().to_string()).unwrap_or_default(), stamp.unwrap_or_default())
+    format!(
+        "{} {} {}",
+        env!("CARGO_PKG_VERSION"),
+        exe.map(|exe| exe.display().to_string()).unwrap_or_default(),
+        stamp.unwrap_or_default()
+    )
 }
 
 /// Everything besides source files that decides what `paco run` builds.
@@ -1408,8 +1424,9 @@ pub fn build_cached(file: &std::path::Path, cache: &cache::Cache, compiler: &str
         sysroot: std::env::var_os("PACO_SYSROOT").map(PathBuf::from),
         search_dirs: Vec::new(),
     };
-    let entry = compile(file, options, &output)
-        .and_then(|compilation| cache.publish(file, &key, &output, compilation.inputs, &compilation.stdout, &compilation.stderr));
+    let entry = compile(file, options, &output).and_then(|compilation| {
+        cache.publish(file, &key, &output, compilation.inputs, &compilation.stdout, &compilation.stderr)
+    });
     let _ = fs::remove_dir_all(&scratch);
     entry
 }
@@ -1441,8 +1458,7 @@ pub fn last_object_count() -> usize {
 /// Builds `file` into the executable `output`; object files go next to it.
 fn compile(file: &std::path::Path, options: BuildOptions, output: &std::path::Path) -> Result<Compilation, String> {
     let file = file.to_path_buf();
-    let source = fs::read_to_string(&file)
-        .map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
+    let source = fs::read_to_string(&file).map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
     let mut sources = SourceMap::new();
     let file_id = sources.add_file(file.display().to_string(), source);
     let source_ref = sources.source(file_id).unwrap_or("");
@@ -1452,8 +1468,7 @@ fn compile(file: &std::path::Path, options: BuildOptions, output: &std::path::Pa
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
-    let module =
-        parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
+    let module = parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
@@ -1488,14 +1503,20 @@ fn compile_parsed_module(
     let BuildOptions { release, target: requested_target, backend, link, sysroot, search_dirs } = options;
     let profile = if release { paco_mir::Profile::Release } else { paco_mir::Profile::Debug };
 
-    let entry_dir = use_resolution_dir.unwrap_or_else(|| file.parent().unwrap_or(std::path::Path::new(".")).to_path_buf());
+    let entry_dir =
+        use_resolution_dir.unwrap_or_else(|| file.parent().unwrap_or(std::path::Path::new(".")).to_path_buf());
     let project = load_project_manifest(&entry_dir);
     check_compiler_version(project.as_ref())?;
     let discovered = discover_used_files(&entry_dir, &module, project.as_ref(), &mut sources, &mut reporter)?;
     report_unimported_modules(&qualified_heads, &module, &discovered, &mut reporter);
     validate_test_attribute_placement(&module, &sources, &mut reporter);
     for discovered_file in &discovered {
-        report_unimported_modules(&discovered_file.qualified_heads, &discovered_file.module, &discovered, &mut reporter);
+        report_unimported_modules(
+            &discovered_file.qualified_heads,
+            &discovered_file.module,
+            &discovered,
+            &mut reporter,
+        );
         validate_test_attribute_placement(&discovered_file.module, &sources, &mut reporter);
     }
     if reporter.has_errors() {
@@ -1511,16 +1532,8 @@ fn compile_parsed_module(
     apply_tensor_missing_library_hint(&mut reporter, project.as_ref());
     let module = expanded.map_err(|_| emit(&reporter, &sources))?;
 
-    if !module
-        .items
-        .iter()
-        .any(|item| matches!(item, Item::Fn(function) if function.name == "main"))
-    {
-        reporter.push(Diagnostic::error(
-            "PACO-E0001",
-            module.span,
-            "main function was not found",
-        ));
+    if !module.items.iter().any(|item| matches!(item, Item::Fn(function) if function.name == "main")) {
+        reporter.push(Diagnostic::error("PACO-E0001", module.span, "main function was not found"));
         return Err(emit(&reporter, &sources));
     }
 
@@ -1559,9 +1572,17 @@ fn compile_parsed_module(
     let mut modules: Vec<&Module> = vec![&module];
     modules.extend(discovered.iter().map(|file| &file.module));
     modules.extend(prelude.as_ref());
-    let lowering::Lowered { bodies, differentiated } =
-        lowering::lower_evaluating_comptime(&module_contexts, &layouts, &externs, &modules, &sources, profile, &mut reporter, &mut comptime_output)
-            .map_err(|_| emit(&reporter, &sources))?;
+    let lowering::Lowered { bodies, differentiated } = lowering::lower_evaluating_comptime(
+        &module_contexts,
+        &layouts,
+        &externs,
+        &modules,
+        &sources,
+        profile,
+        &mut reporter,
+        &mut comptime_output,
+    )
+    .map_err(|_| emit(&reporter, &sources))?;
     if differentiated {
         externs.extend(paco_mir::autodiff::runtime_externs());
     }
@@ -1572,7 +1593,9 @@ fn compile_parsed_module(
             let backend = paco_codegen_cranelift::CraneliftBackend::new(externs, &layouts).with_sources(&sources);
             emit_object(backend, &bodies, &target)
         }
-        BackendChoice::Llvm => llvm_backend(externs, &layouts, &sources).and_then(|backend| emit_object(backend, &bodies, &target)),
+        BackendChoice::Llvm => {
+            llvm_backend(externs, &layouts, &sources).and_then(|backend| emit_object(backend, &bodies, &target))
+        }
     };
     let objects = vec![(output.with_extension("o"), object)];
     OBJECTS.with(|count| count.set(objects.len()));
@@ -1621,7 +1644,10 @@ fn compile_parsed_module(
 fn label_origins(contexts: &mut [ModuleContext<'_>], sources: &SourceMap) {
     for context in contexts {
         context.typed.label_origins(|span| {
-            sources.location(span).map(|location| format!("{}:{}", location.file_name, location.start.line)).unwrap_or_default()
+            sources
+                .location(span)
+                .map(|location| format!("{}:{}", location.file_name, location.start.line))
+                .unwrap_or_default()
         });
     }
 }
@@ -1646,8 +1672,10 @@ fn module_contexts<'a>(
         {
             file_imports.push((String::new(), prelude_module));
         }
-        let typed = paco_types::infer_module_with_imports(&discovered_file.module, &file_imports, reporter).map_err(|_| ())?;
-        let drops = paco_borrow::analyze_typed_module(&discovered_file.module, &file_imports, Some(&typed), reporter).map_err(|_| ())?;
+        let typed =
+            paco_types::infer_module_with_imports(&discovered_file.module, &file_imports, reporter).map_err(|_| ())?;
+        let drops = paco_borrow::analyze_typed_module(&discovered_file.module, &file_imports, Some(&typed), reporter)
+            .map_err(|_| ())?;
         let registry = paco_mir::TypeRegistry::from_module_with_imports(&discovered_file.module, &file_imports)
             .with_own_qualifier(&discovered_file.qualifier);
         contexts.push(ModuleContext {
@@ -1701,30 +1729,39 @@ fn check_file(file: PathBuf) -> Result<DriverOutput, String> {
     let mut modules: Vec<&Module> = vec![&module];
     modules.extend(discovered.iter().map(|file| &file.module));
     modules.extend(prelude.as_ref());
-    if !reporter.has_errors() && (lowering::has_comptime(&modules) || modules.iter().any(|module| find_grad_call(module).is_some())) {
+    if !reporter.has_errors()
+        && (lowering::has_comptime(&modules) || modules.iter().any(|module| find_grad_call(module).is_some()))
+    {
         let mut imports = visible_imports(&module, &discovered);
         imports.extend(prelude.as_ref().map(|prelude| (String::new(), prelude)));
         let mut layout_imports = imports.clone();
         layout_imports.extend(discovered.iter().map(|file| (file.qualifier.clone(), &file.module)));
         let layouts = paco_mir::TypeLayouts::from_module_with_imports(&module, &layout_imports);
-        let externs: Vec<_> = std::iter::once(&module).chain(discovered.iter().map(|file| &file.module)).flat_map(extern_signatures).collect();
+        let externs: Vec<_> = std::iter::once(&module)
+            .chain(discovered.iter().map(|file| &file.module))
+            .flat_map(extern_signatures)
+            .collect();
         let mut contexts = module_contexts(&module, &imports, &discovered, prelude.as_ref(), &mut reporter)
             .map_err(|_| emit(&reporter, &sources))?;
         label_origins(&mut contexts, &sources);
-        lowering::lower_evaluating_comptime(&contexts, &layouts, &externs, &modules, &sources, paco_mir::Profile::Debug, &mut reporter, &mut output)
-            .map_err(|_| emit(&reporter, &sources))?;
+        lowering::lower_evaluating_comptime(
+            &contexts,
+            &layouts,
+            &externs,
+            &modules,
+            &sources,
+            paco_mir::Profile::Debug,
+            &mut reporter,
+            &mut output,
+        )
+        .map_err(|_| emit(&reporter, &sources))?;
     }
-    let stderr = if reporter.diagnostics().is_empty() {
-        output.stderr
-    } else {
-        emit(&reporter, &sources)
-    };
+    let stderr = if reporter.diagnostics().is_empty() { output.stderr } else { emit(&reporter, &sources) };
     Ok(DriverOutput { stdout: output.stdout, stderr })
 }
 
 fn format_file(file: PathBuf, write: bool) -> Result<DriverOutput, String> {
-    let source = fs::read_to_string(&file)
-        .map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
+    let source = fs::read_to_string(&file).map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
     let mut sources = SourceMap::new();
     let file_id = sources.add_file(file.display().to_string(), source);
     let source_ref = sources.source(file_id).unwrap_or("");
@@ -1735,8 +1772,7 @@ fn format_file(file: PathBuf, write: bool) -> Result<DriverOutput, String> {
         return Err(emit(&reporter, &sources));
     }
 
-    let module =
-        parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
+    let module = parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
@@ -1744,17 +1780,10 @@ fn format_file(file: PathBuf, write: bool) -> Result<DriverOutput, String> {
     let formatted = paco_syntax::fmt::format_module(&module, Some(source_ref));
 
     if write {
-        fs::write(&file, &formatted)
-            .map_err(|error| format!("failed to write `{}`: {error}", file.display()))?;
-        Ok(DriverOutput {
-            stdout: String::new(),
-            stderr: String::new(),
-        })
+        fs::write(&file, &formatted).map_err(|error| format!("failed to write `{}`: {error}", file.display()))?;
+        Ok(DriverOutput { stdout: String::new(), stderr: String::new() })
     } else {
-        Ok(DriverOutput {
-            stdout: formatted,
-            stderr: String::new(),
-        })
+        Ok(DriverOutput { stdout: formatted, stderr: String::new() })
     }
 }
 
@@ -1819,8 +1848,7 @@ fn check_program(file: PathBuf) -> Result<CheckedProgram, String> {
 /// passes `None` and instead merges into the production module before
 /// calling `check_parsed_module` (see `merge_test_items`).
 fn check_program_at(file: PathBuf, use_resolution_dir: Option<PathBuf>) -> Result<CheckedProgram, String> {
-    let source = fs::read_to_string(&file)
-        .map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
+    let source = fs::read_to_string(&file).map_err(|error| format!("failed to read `{}`: {error}", file.display()))?;
     let mut sources = SourceMap::new();
     let file_id = sources.add_file(file.display().to_string(), source);
     let source = sources.source(file_id).unwrap_or("");
@@ -1831,8 +1859,7 @@ fn check_program_at(file: PathBuf, use_resolution_dir: Option<PathBuf>) -> Resul
         return Err(emit(&reporter, &sources));
     }
 
-    let module =
-        parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
+    let module = parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
@@ -1859,25 +1886,27 @@ fn check_parsed_module(
     mut reporter: Reporter,
     use_resolution_dir: Option<PathBuf>,
 ) -> Result<CheckedProgram, String> {
-    let entry_dir = use_resolution_dir.unwrap_or_else(|| file.parent().unwrap_or(std::path::Path::new(".")).to_path_buf());
+    let entry_dir =
+        use_resolution_dir.unwrap_or_else(|| file.parent().unwrap_or(std::path::Path::new(".")).to_path_buf());
     let project = load_project_manifest(&entry_dir);
     check_compiler_version(project.as_ref())?;
     let discovered = discover_used_files(&entry_dir, &module, project.as_ref(), &mut sources, &mut reporter)?;
     report_unimported_modules(&qualified_heads, &module, &discovered, &mut reporter);
     validate_test_attribute_placement(&module, &sources, &mut reporter);
     for discovered_file in &discovered {
-        report_unimported_modules(&discovered_file.qualified_heads, &discovered_file.module, &discovered, &mut reporter);
+        report_unimported_modules(
+            &discovered_file.qualified_heads,
+            &discovered_file.module,
+            &discovered,
+            &mut reporter,
+        );
         validate_test_attribute_placement(&discovered_file.module, &sources, &mut reporter);
     }
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
     let prelude = load_prelude(&mut sources)?;
-    let (module, prelude) = if is_prelude_file(file) {
-        (prelude.unwrap_or(module), None)
-    } else {
-        (module, prelude)
-    };
+    let (module, prelude) = if is_prelude_file(file) { (prelude.unwrap_or(module), None) } else { (module, prelude) };
     let mut imports = visible_imports(&module, &discovered);
     if let Some(prelude_module) = &prelude {
         imports.push((String::new(), prelude_module));
@@ -1900,14 +1929,7 @@ fn check_parsed_module(
             .map_err(|_| emit(&reporter, &sources))?;
     }
 
-    Ok(CheckedProgram {
-        sources,
-        module,
-        reporter,
-        discovered,
-        prelude,
-        output,
-    })
+    Ok(CheckedProgram { sources, module, reporter, discovered, prelude, output })
 }
 
 /// `src/<name>_test.paco`'s colocated compilation mode (unit-testing
@@ -1962,8 +1984,7 @@ fn run_check_pipeline(
     reporter: &mut Reporter,
 ) -> Result<(), GeneratedItemError> {
     let resolve_names = resolve_names_from_imports(imports);
-    paco_resolve::resolve_module_with_imports(module, &resolve_names, reporter)
-        .map_err(|_| GeneratedItemError)?;
+    paco_resolve::resolve_module_with_imports(module, &resolve_names, reporter).map_err(|_| GeneratedItemError)?;
     let typed = paco_types::infer_module_with_imports(module, imports, reporter).map_err(|_| GeneratedItemError)?;
     paco_borrow::check_typed_module(module, imports, &typed, reporter).map_err(|_| GeneratedItemError)?;
     Ok(())
@@ -2040,7 +2061,9 @@ fn expand_derives_with_output(
                     continue;
                 }
                 match derivable.get(trait_name) {
-                    Some(function) => requests.push(DeriveRequest { function: function.clone(), ty: ty.clone(), span: *span }),
+                    Some(function) => {
+                        requests.push(DeriveRequest { function: function.clone(), ty: ty.clone(), span: *span })
+                    }
                     None => reporter.push(Diagnostic::error(
                         "PACO-E0353",
                         *span,
@@ -2075,7 +2098,8 @@ fn derive_items(
     paco_resolve::resolve_module_with_imports(&slice, &resolve_names_from_imports(imports), reporter)
         .map_err(|_| GeneratedItemError)?;
     let typed = paco_types::infer_module_with_imports(&slice, imports, reporter).map_err(|_| GeneratedItemError)?;
-    let drops = paco_borrow::analyze_typed_module(&slice, imports, Some(&typed), reporter).map_err(|_| GeneratedItemError)?;
+    let drops =
+        paco_borrow::analyze_typed_module(&slice, imports, Some(&typed), reporter).map_err(|_| GeneratedItemError)?;
     let registry = paco_mir::TypeRegistry::from_module_with_imports(&slice, imports);
     let mut contexts = vec![ModuleContext { module: &slice, qualifier: String::new(), typed, registry, drops }];
     for (index, (qualifier, imported)) in imports.iter().enumerate() {
@@ -2084,7 +2108,9 @@ fn derive_items(
         let others: &[(String, &Module)] = if qualifier.is_empty() { &[] } else { &others };
         let mut scratch = Reporter::new();
         let Ok(typed) = paco_types::infer_module_with_imports(imported, others, &mut scratch) else { continue };
-        let Ok(drops) = paco_borrow::analyze_typed_module(imported, others, Some(&typed), &mut scratch) else { continue };
+        let Ok(drops) = paco_borrow::analyze_typed_module(imported, others, Some(&typed), &mut scratch) else {
+            continue;
+        };
         let registry = paco_mir::TypeRegistry::from_module_with_imports(imported, others).with_own_qualifier(qualifier);
         contexts.push(ModuleContext { module: imported, qualifier: qualifier.clone(), typed, registry, drops });
     }
@@ -2099,12 +2125,25 @@ fn derive_items(
     let mut items = Vec::new();
     for request in requests {
         let fail = |reporter: &mut Reporter, message: String| {
-            reporter.push(Diagnostic::error("PACO-E0350", request.span, format!("comptime evaluation failed: {message}")));
+            reporter.push(Diagnostic::error(
+                "PACO-E0350",
+                request.span,
+                format!("comptime evaluation failed: {message}"),
+            ));
             GeneratedItemError
         };
-        let argument = (paco_types::Type::TypeValue(Box::new(request.ty.clone())), paco_mir::ComptimeValue::Type(request.ty.clone()));
-        let evaluation = paco_comptime::evaluate(&program, &mut provider, &request.function, &[argument], paco_comptime::Limits::default())
-            .map_err(|error| fail(reporter, error.message))?;
+        let argument = (
+            paco_types::Type::TypeValue(Box::new(request.ty.clone())),
+            paco_mir::ComptimeValue::Type(request.ty.clone()),
+        );
+        let evaluation = paco_comptime::evaluate(
+            &program,
+            &mut provider,
+            &request.function,
+            &[argument],
+            paco_comptime::Limits::default(),
+        )
+        .map_err(|error| fail(reporter, error.message))?;
         output.stdout.push_str(&evaluation.output);
         output.stderr.push_str(&evaluation.stderr);
         match evaluation.value {
@@ -2130,7 +2169,8 @@ fn clean(path: Option<PathBuf>, cache: bool) -> Result<DriverOutput, String> {
         }
     } else {
         let binary = path.unwrap_or_else(|| PathBuf::from("main.paco")).with_extension(std::env::consts::EXE_EXTENSION);
-        for output in [binary.with_extension("o"), binary.with_extension("llvm.o"), cache::debug_file(&binary), binary] {
+        for output in [binary.with_extension("o"), binary.with_extension("llvm.o"), cache::debug_file(&binary), binary]
+        {
             match fs::remove_file(&output) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     return Err(format!("failed to remove `{}`: {error}", output.display()));
@@ -2154,9 +2194,11 @@ fn run_get(path: Option<PathBuf>) -> Result<DriverOutput, String> {
         ));
     }
     let manifest = manifest::Manifest::read(&manifest_path)?;
-    let project_dir = manifest_path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let project_dir =
+        manifest_path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
     let lock_path = project_dir.join("paco.lock");
-    let existing_lock = if lock_path.is_file() { manifest::Lockfile::read(&lock_path)? } else { manifest::Lockfile::default() };
+    let existing_lock =
+        if lock_path.is_file() { manifest::Lockfile::read(&lock_path)? } else { manifest::Lockfile::default() };
     // `path` dependencies need no cache at all (task 8.4); only compute
     // (and require) a cache root when some other dependency needs one.
     let cache_root = if manifest.dependencies.iter().any(|(_, source)| source.cache_key().is_some()) {
@@ -2174,20 +2216,34 @@ fn run_get(path: Option<PathBuf>) -> Result<DriverOutput, String> {
         // `path` dependencies (task 8.4): no `paco get` fetch step at all,
         // and no `paco.lock` entry.
         let Some(key) = source.cache_key() else { continue };
-        let cache_root = cache_root.as_ref().expect("a cache root was computed above whenever any dependency needs one");
+        let cache_root =
+            cache_root.as_ref().expect("a cache root was computed above whenever any dependency needs one");
         let existing = existing_lock.find(dependency_path).filter(|package| package.matches_source(source));
         let locked_commit = existing.map(|package| package.commit.clone());
         let url = pkg_cache::dependency_url(dependency_path);
-        let ref_kind = if matches!(source, manifest::DependencySource::Rev(_)) { pkg_cache::RefKind::Commit } else { pkg_cache::RefKind::TagOrBranch };
-        let fetched = pkg_cache::fetch_into_cache(cache_root, dependency_path, key, ref_kind, &url, locked_commit.as_deref())?;
+        let ref_kind = if matches!(source, manifest::DependencySource::Rev(_)) {
+            pkg_cache::RefKind::Commit
+        } else {
+            pkg_cache::RefKind::TagOrBranch
+        };
+        let fetched =
+            pkg_cache::fetch_into_cache(cache_root, dependency_path, key, ref_kind, &url, locked_commit.as_deref())?;
         stdout.push_str(&format!("{dependency_path} {key} => {}\n", fetched.commit));
         let (tag, branch, rev) = match source {
             manifest::DependencySource::Tag(tag) => (Some(tag.clone()), None, None),
             manifest::DependencySource::Branch(branch) => (None, Some(branch.clone()), None),
             manifest::DependencySource::Rev(rev) => (None, None, Some(rev.clone())),
-            manifest::DependencySource::Path(_) => unreachable!("path dependencies have no cache key and are skipped above"),
+            manifest::DependencySource::Path(_) => {
+                unreachable!("path dependencies have no cache key and are skipped above")
+            }
         };
-        packages.push(manifest::LockedPackage { path: dependency_path.clone(), tag, branch, rev, commit: fetched.commit });
+        packages.push(manifest::LockedPackage {
+            path: dependency_path.clone(),
+            tag,
+            branch,
+            rev,
+            commit: fetched.commit,
+        });
     }
     manifest::Lockfile { packages }.write(&lock_path)?;
     Ok(DriverOutput { stdout, stderr: String::new() })
@@ -2205,7 +2261,8 @@ fn run_mod_tidy(path: Option<PathBuf>) -> Result<DriverOutput, String> {
         ));
     }
     let manifest = manifest::Manifest::read(&manifest_path)?;
-    let project_dir = manifest_path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let project_dir =
+        manifest_path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
 
     let mut used_paths = Vec::new();
     collect_domain_use_paths(project_dir, &mut used_paths)?;
@@ -2218,7 +2275,10 @@ fn run_mod_tidy(path: Option<PathBuf>) -> Result<DriverOutput, String> {
     }
     for used_path in &used_paths {
         if manifest::longest_prefix_match(&manifest.dependencies, used_path).is_none() {
-            stdout.push_str(&format!("undeclared dependency: `use {}` has no matching paco.mod entry\n", used_path.join(".")));
+            stdout.push_str(&format!(
+                "undeclared dependency: `use {}` has no matching paco.mod entry\n",
+                used_path.join(".")
+            ));
         }
     }
     Ok(DriverOutput { stdout, stderr: String::new() })
@@ -2279,10 +2339,16 @@ const LIBRARY_DEFAULT_VERSION: &str = "v0.1.0";
 fn run_fix(path: Option<PathBuf>) -> Result<DriverOutput, String> {
     let manifest_path = path.unwrap_or_else(|| PathBuf::from("paco.mod"));
     if !manifest_path.is_file() {
-        return Err(format!("no `paco.mod` found at `{}`; `paco fix` needs a manifest to migrate", manifest_path.display()));
+        return Err(format!(
+            "no `paco.mod` found at `{}`; `paco fix` needs a manifest to migrate",
+            manifest_path.display()
+        ));
     }
-    let project_dir =
-        manifest_path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).to_path_buf();
+    let project_dir = manifest_path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."))
+        .to_path_buf();
 
     let mut paco_files = Vec::new();
     collect_paco_files(&project_dir, &mut paco_files)?;
@@ -2321,7 +2387,8 @@ fn run_fix(path: Option<PathBuf>) -> Result<DriverOutput, String> {
 /// moved `stdlib` qualifier, in `MOVED_STD_MODULES`'s own order (stable,
 /// so `paco fix` adds dependency lines in a deterministic order).
 fn moved_std_modules_used(paco_files: &[PathBuf]) -> Vec<&'static str> {
-    let used: std::collections::HashSet<&'static str> = paco_files.iter().flat_map(|file_path| file_moved_std_modules(file_path)).collect();
+    let used: std::collections::HashSet<&'static str> =
+        paco_files.iter().flat_map(|file_path| file_moved_std_modules(file_path)).collect();
     MOVED_STD_MODULES.iter().map(|(_, new)| *new).filter(|new_module| used.contains(new_module)).collect()
 }
 
@@ -2369,7 +2436,8 @@ fn add_dependency_line(manifest_text: &str, dependency_path: &str, version: &str
     let entry_line = format!("\"{dependency_path}\" = \"{version}\"\n");
     let mut updated = manifest_text.to_string();
     if let Some(header_start) = manifest_text.find("[dependencies]") {
-        let header_end = manifest_text[header_start..].find('\n').map_or(manifest_text.len(), |offset| header_start + offset + 1);
+        let header_end =
+            manifest_text[header_start..].find('\n').map_or(manifest_text.len(), |offset| header_start + offset + 1);
         updated.insert_str(header_end, &entry_line);
     } else {
         if !updated.ends_with('\n') {
@@ -2394,7 +2462,8 @@ fn fix_paco_file(
     entry_dir: &std::path::Path,
     project: Option<&Result<ProjectManifest, String>>,
 ) -> Result<bool, String> {
-    let source = fs::read_to_string(file_path).map_err(|error| format!("failed to read `{}`: {error}", file_path.display()))?;
+    let source =
+        fs::read_to_string(file_path).map_err(|error| format!("failed to read `{}`: {error}", file_path.display()))?;
     let mut sources = SourceMap::new();
     let mut reporter = Reporter::new();
     let file_id = sources.add_file(file_path.display().to_string(), source.clone());
@@ -2425,7 +2494,8 @@ fn fix_paco_file(
 
     let prelude = load_prelude(&mut sources).ok().flatten();
     if let Some(loaded_project) = project
-        && let Ok(discovered) = discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut Reporter::new())
+        && let Ok(discovered) =
+            discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut Reporter::new())
     {
         let mut imports = visible_imports(&module, &discovered);
         if let Some(prelude_module) = &prelude {
@@ -2462,7 +2532,12 @@ fn fix_paco_file(
 /// `typed`'s real type information rather than an unresolved-name
 /// message, so a generic or unrelated same-named method is never
 /// mistaken for it) and appends its rewrite to `edits`.
-fn collect_operator_rewrites(module: &Module, typed: &paco_types::TypedModule<'_>, source: &str, edits: &mut Vec<(usize, usize, String)>) {
+fn collect_operator_rewrites(
+    module: &Module,
+    typed: &paco_types::TypedModule<'_>,
+    source: &str,
+    edits: &mut Vec<(usize, usize, String)>,
+) {
     use paco_syntax::ast::Visit;
     struct Finder<'a> {
         typed: &'a paco_types::TypedModule<'a>,
@@ -2483,7 +2558,8 @@ fn collect_operator_rewrites(module: &Module, typed: &paco_types::TypedModule<'_
                 }
                 if let Some(new_method) = new_method
                     && receiver_is_tensor(self.typed, receiver)
-                    && let Some((start, end)) = locate_method_name(self.source, expr_span(receiver).end(), span.end(), method)
+                    && let Some((start, end)) =
+                        locate_method_name(self.source, expr_span(receiver).end(), span.end(), method)
                 {
                     self.edits.push((start, end, new_method.to_string()));
                 }
@@ -2725,20 +2801,23 @@ fn compile_test_binary(
         }
     };
 
-    let (main_module, main_heads) =
-        parse_source(std::path::Path::new("<paco test main>"), synthesize_test_main(&selected), &mut sources, &mut reporter)?;
+    let (main_module, main_heads) = parse_source(
+        std::path::Path::new("<paco test main>"),
+        synthesize_test_main(&selected),
+        &mut sources,
+        &mut reporter,
+    )?;
     heads.extend(main_heads);
     module.items.extend(main_module.items);
 
-    let options =
-        BuildOptions {
-            release: false,
-            target: None,
-            backend,
-            link: None,
-            sysroot: std::env::var_os("PACO_SYSROOT").map(PathBuf::from),
-            search_dirs: Vec::new(),
-        };
+    let options = BuildOptions {
+        release: false,
+        target: None,
+        backend,
+        link: None,
+        sysroot: std::env::var_os("PACO_SYSROOT").map(PathBuf::from),
+        search_dirs: Vec::new(),
+    };
     compile_parsed_module(module, heads, test_file, sources, reporter, use_resolution_dir, options, output)?;
     Ok(selected)
 }
@@ -2751,7 +2830,9 @@ fn compile_test_binary(
 /// before reporting it) is still reported, as a failure naming what
 /// happened, rather than silently dropped.
 fn execute_test_binary(binary: &std::path::Path, expected: &[String]) -> Result<Vec<TestCaseReport>, String> {
-    let run = std::process::Command::new(binary).output().map_err(|error| format!("failed to run `{}`: {error}", binary.display()))?;
+    let run = std::process::Command::new(binary)
+        .output()
+        .map_err(|error| format!("failed to run `{}`: {error}", binary.display()))?;
     let stdout = String::from_utf8_lossy(&run.stdout);
     let lines: Vec<&str> = stdout.lines().collect();
     let mut reports = Vec::with_capacity(expected.len());
@@ -2767,7 +2848,10 @@ fn execute_test_binary(binary: &std::path::Path, expected: &[String]) -> Result<
             let stderr = String::from_utf8_lossy(&run.stderr);
             reports.push(TestCaseReport {
                 name: name.clone(),
-                message: Some(format!("the test binary ended ({status}) before reporting this test; stderr: {}", stderr.trim())),
+                message: Some(format!(
+                    "the test binary ended ({status}) before reporting this test; stderr: {}",
+                    stderr.trim()
+                )),
             });
         }
     }
@@ -2820,7 +2904,10 @@ fn report_test_cases(cases: Vec<TestCaseReport>) -> Result<DriverOutput, String>
         }
         summary.push('\n');
     }
-    summary.push_str(&format!("test result: {}. {passed} passed; {failed} failed\n", if failed == 0 { "ok" } else { "FAILED" }));
+    summary.push_str(&format!(
+        "test result: {}. {passed} passed; {failed} failed\n",
+        if failed == 0 { "ok" } else { "FAILED" }
+    ));
 
     if failed > 0 { Err(summary) } else { Ok(DriverOutput { stdout: summary, stderr: String::new() }) }
 }
@@ -2841,7 +2928,8 @@ mod domain_resolution_tests {
     }
 
     fn git(dir: &std::path::Path, args: &[&str]) {
-        let output = std::process::Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed");
+        let output =
+            std::process::Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed");
         assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
@@ -2874,12 +2962,17 @@ mod domain_resolution_tests {
 
     #[test]
     fn a_broken_project_manifest_propagates_its_error() {
-        let broken: Result<ProjectManifest, String> = Err("paco.mod is missing the required `module` field".to_string());
+        let broken: Result<ProjectManifest, String> =
+            Err("paco.mod is missing the required `module` field".to_string());
         let error = resolve_domain_use_path(Some(&broken), &path(&["example", "com", "team", "json"])).unwrap_err();
         assert!(error.contains("module"), "{error}");
     }
 
-    fn project(dependencies: Vec<(String, manifest::DependencySource)>, packages: Vec<manifest::LockedPackage>, cache_root: PathBuf) -> Result<ProjectManifest, String> {
+    fn project(
+        dependencies: Vec<(String, manifest::DependencySource)>,
+        packages: Vec<manifest::LockedPackage>,
+        cache_root: PathBuf,
+    ) -> Result<ProjectManifest, String> {
         Ok(ProjectManifest {
             manifest: manifest::Manifest { module: "m".to_string(), dependencies, paco: None },
             lock: manifest::Lockfile { packages },
@@ -2935,13 +3028,21 @@ mod domain_resolution_tests {
         let (_, commit) = fake_cache_dir(&root, "example.com/team/json", "v1.0.0");
         let project = project(
             vec![("example.com/team/json".to_string(), manifest::DependencySource::Tag("v1.0.0".to_string()))],
-            vec![manifest::LockedPackage { path: "example.com/team/json".to_string(), tag: Some("v1.0.0".to_string()), commit, ..Default::default() }],
+            vec![manifest::LockedPackage {
+                path: "example.com/team/json".to_string(),
+                tag: Some("v1.0.0".to_string()),
+                commit,
+                ..Default::default()
+            }],
             root.clone(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "json"])).unwrap();
 
-        assert_eq!(resolved, pkg_cache::cache_dir_for(&root, "example.com/team/json", "v1.0.0").join("src").join("json.paco"));
+        assert_eq!(
+            resolved,
+            pkg_cache::cache_dir_for(&root, "example.com/team/json", "v1.0.0").join("src").join("json.paco")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2955,13 +3056,22 @@ mod domain_resolution_tests {
         let commit = git::resolve_ref(&dir, "HEAD").unwrap_or(commit);
         let project = project(
             vec![("example.com/team/toolkit".to_string(), manifest::DependencySource::Tag("v1.0.0".to_string()))],
-            vec![manifest::LockedPackage { path: "example.com/team/toolkit".to_string(), tag: Some("v1.0.0".to_string()), commit, ..Default::default() }],
+            vec![manifest::LockedPackage {
+                path: "example.com/team/toolkit".to_string(),
+                tag: Some("v1.0.0".to_string()),
+                commit,
+                ..Default::default()
+            }],
             root.clone(),
         );
 
-        let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "toolkit", "helper"])).unwrap();
+        let resolved =
+            resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "toolkit", "helper"])).unwrap();
 
-        assert_eq!(resolved, pkg_cache::cache_dir_for(&root, "example.com/team/toolkit", "v1.0.0").join("src").join("helper.paco"));
+        assert_eq!(
+            resolved,
+            pkg_cache::cache_dir_for(&root, "example.com/team/toolkit", "v1.0.0").join("src").join("helper.paco")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2971,13 +3081,21 @@ mod domain_resolution_tests {
         let (_, commit) = fake_cache_dir(&root, "example.com/team/dev", "main");
         let project = project(
             vec![("example.com/team/dev".to_string(), manifest::DependencySource::Branch("main".to_string()))],
-            vec![manifest::LockedPackage { path: "example.com/team/dev".to_string(), branch: Some("main".to_string()), commit, ..Default::default() }],
+            vec![manifest::LockedPackage {
+                path: "example.com/team/dev".to_string(),
+                branch: Some("main".to_string()),
+                commit,
+                ..Default::default()
+            }],
             root.clone(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "dev"])).unwrap();
 
-        assert_eq!(resolved, pkg_cache::cache_dir_for(&root, "example.com/team/dev", "main").join("src").join("dev.paco"));
+        assert_eq!(
+            resolved,
+            pkg_cache::cache_dir_for(&root, "example.com/team/dev", "main").join("src").join("dev.paco")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -2998,7 +3116,10 @@ mod domain_resolution_tests {
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "pinned"])).unwrap();
 
-        assert_eq!(resolved, pkg_cache::cache_dir_for(&root, "example.com/team/pinned", "a1b2c3d").join("src").join("pinned.paco"));
+        assert_eq!(
+            resolved,
+            pkg_cache::cache_dir_for(&root, "example.com/team/pinned", "a1b2c3d").join("src").join("pinned.paco")
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -3055,8 +3176,16 @@ mod domain_resolution_tests {
 
         let diagnostic = &reporter.diagnostics()[0];
         assert_eq!(diagnostic.code(), "PACO-E0903");
-        assert!(diagnostic.primary().message.contains("use github.com/pacolang/tensor;"), "{}", diagnostic.primary().message);
-        assert!(diagnostic.notes().iter().any(|note| note.contains("paco get github.com/pacolang/tensor")), "{:?}", diagnostic.notes());
+        assert!(
+            diagnostic.primary().message.contains("use github.com/pacolang/tensor;"),
+            "{}",
+            diagnostic.primary().message
+        );
+        assert!(
+            diagnostic.notes().iter().any(|note| note.contains("paco get github.com/pacolang/tensor")),
+            "{:?}",
+            diagnostic.notes()
+        );
     }
 
     #[test]
@@ -3116,7 +3245,10 @@ mod domain_resolution_tests {
         let manifest = "module = \"m\"\n";
         let updated = add_dependency_line(manifest, "github.com/pacolang/tensor", "v0.1.0");
         let parsed = manifest::Manifest::parse(&updated).unwrap();
-        assert_eq!(parsed.dependencies, vec![("github.com/pacolang/tensor".to_string(), manifest::DependencySource::Tag("v0.1.0".to_string()))]);
+        assert_eq!(
+            parsed.dependencies,
+            vec![("github.com/pacolang/tensor".to_string(), manifest::DependencySource::Tag("v0.1.0".to_string()))]
+        );
     }
 
     #[test]
@@ -3296,13 +3428,9 @@ mod test_file_visibility_tests {
 
         let mut sources = SourceMap::new();
         let mut reporter = Reporter::new();
-        let (production_module, heads) = parse_source(
-            &production_file,
-            fs::read_to_string(&production_file).unwrap(),
-            &mut sources,
-            &mut reporter,
-        )
-        .unwrap();
+        let (production_module, heads) =
+            parse_source(&production_file, fs::read_to_string(&production_file).unwrap(), &mut sources, &mut reporter)
+                .unwrap();
         let (test_module, _) = parse_source(
             &dir.join("amount_test.paco"),
             "fn call_helper() -> i64 {\n    private_helper()\n}\n".to_string(),
@@ -3318,7 +3446,8 @@ mod test_file_visibility_tests {
 
         fs::create_dir_all(dir.join("tests")).unwrap();
         let tests_dir_file = dir.join("tests").join("amount_test.paco");
-        fs::write(&tests_dir_file, "use amount;\n\nfn call_helper() -> i64 {\n    amount::private_helper()\n}\n").unwrap();
+        fs::write(&tests_dir_file, "use amount;\n\nfn call_helper() -> i64 {\n    amount::private_helper()\n}\n")
+            .unwrap();
         let tests_dir_error = match check_program_at(tests_dir_file, Some(dir.clone())) {
             Ok(_) => panic!("expected a visibility error, got success"),
             Err(error) => error,

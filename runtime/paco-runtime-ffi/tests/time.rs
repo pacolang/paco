@@ -3,7 +3,10 @@
 use std::sync::Once;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use paco_runtime_ffi::{paco_rt_init, paco_rt_join, paco_rt_join_handle_release, paco_rt_monotonic_ns, paco_rt_sleep_ns, paco_rt_spawn, paco_rt_wall_ns};
+use paco_runtime_ffi::{
+    paco_rt_init, paco_rt_join, paco_rt_join_handle_release, paco_rt_monotonic_ns, paco_rt_sleep_ns, paco_rt_spawn,
+    paco_rt_wall_ns,
+};
 
 static INIT: Once = Once::new();
 

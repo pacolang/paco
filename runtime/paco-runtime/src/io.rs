@@ -94,7 +94,12 @@ impl IoDriver {
     /// the caller (a `std::net` socket wrapper over libc FFI) owns it and
     /// guarantees it stays open and valid for the duration of this call.
     #[cfg(unix)]
-    pub(crate) fn wait_fd(&self, fd: std::os::fd::RawFd, interest: Interest, scheduler: &Arc<SchedulerShared>) -> io::Result<()> {
+    pub(crate) fn wait_fd(
+        &self,
+        fd: std::os::fd::RawFd,
+        interest: Interest,
+        scheduler: &Arc<SchedulerShared>,
+    ) -> io::Result<()> {
         let event_for = match interest {
             Interest::Readable => Event::readable,
             Interest::Writable => Event::writable,

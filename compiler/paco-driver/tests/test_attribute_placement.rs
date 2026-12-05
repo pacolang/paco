@@ -1,5 +1,5 @@
 use clap::Parser;
-use paco_driver::{run, Cli};
+use paco_driver::{Cli, run};
 
 /// unit-testing tasks 2.1/2.2: `#[test]` is only meaningful inside a
 /// `_test.paco` file (`is_test_file`); anywhere else it is `PACO-E1002`,

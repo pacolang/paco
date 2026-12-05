@@ -21,8 +21,7 @@ fn lower_source_fn(source: &str, fn_name: &str) -> Body {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
 
     let function = module
@@ -105,10 +104,8 @@ fn destructor_call_on_break() {
 
 #[test]
 fn a_moved_local_is_passed_by_move() {
-    let body = lower_source_fn(
-        "fn consume(shape: Shape) { } fn main() { let s = Shape::Circle(5); consume(s); }",
-        "main",
-    );
+    let body =
+        lower_source_fn("fn consume(shape: Shape) { } fn main() { let s = Shape::Circle(5); consume(s); }", "main");
     let s = local_of(&body, "s");
 
     assert_eq!(call_args(&body, "consume"), vec![Operand::Move(Place::Local(s))]);
@@ -116,10 +113,8 @@ fn a_moved_local_is_passed_by_move() {
 
 #[test]
 fn a_statement_temporary_is_dropped_at_the_end_of_its_statement() {
-    let body = lower_source_fn(
-        "fn make() -> Shape { Shape::Other } fn main() { make(); let t = Shape::Other; }",
-        "main",
-    );
+    let body =
+        lower_source_fn("fn make() -> Shape { Shape::Other } fn main() { make(); let t = Shape::Other; }", "main");
     let temp = body
         .blocks
         .iter()

@@ -35,7 +35,9 @@ fn every_emitted_code_is_registered() {
     assert!(missing.is_empty(), "codes emitted by the compiler but absent from registry.toml: {missing:?}");
 
     for (code, entry) in &registry {
-        for field in ["message_template", "severity", "explanation", "cause", "fix", "spec_ref", "introduced_in", "status"] {
+        for field in
+            ["message_template", "severity", "explanation", "cause", "fix", "spec_ref", "introduced_in", "status"]
+        {
             assert!(entry.get(field).is_some(), "registry entry {code} lacks `{field}`");
         }
     }

@@ -37,8 +37,10 @@ fn lower(name: &str) -> Body {
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).unwrap();
     let layouts = paco_mir::TypeLayouts::from_module(&module);
-    let typed = infer_module(&module, &mut reporter).unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
-    let drops = paco_borrow::analyze_module(&module, &mut reporter).unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
+    let typed =
+        infer_module(&module, &mut reporter).unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
+    let drops = paco_borrow::analyze_module(&module, &mut reporter)
+        .unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
     let registry = TypeRegistry::from_module(&module);
     let function = module
         .items
@@ -55,7 +57,9 @@ fn calls(body: &Body, prefix: &str) -> Vec<usize> {
     body.blocks
         .iter()
         .enumerate()
-        .filter(|(_, block)| matches!(&block.terminator, Terminator::Call { target, .. } if target.0.starts_with(prefix)))
+        .filter(
+            |(_, block)| matches!(&block.terminator, Terminator::Call { target, .. } if target.0.starts_with(prefix)),
+        )
         .map(|(index, _)| index)
         .collect()
 }
@@ -97,7 +101,9 @@ fn a_dim_parameter_is_one_hidden_leading_argument() {
     let typed = infer_module(&module, &mut reporter).unwrap();
     let drops = paco_borrow::analyze_module(&module, &mut reporter).unwrap();
     let registry = TypeRegistry::from_module(&module);
-    let Some(Item::Fn(rows)) = module.items.iter().find(|item| matches!(item, Item::Fn(function) if function.name == "rows")) else {
+    let Some(Item::Fn(rows)) =
+        module.items.iter().find(|item| matches!(item, Item::Fn(function) if function.name == "rows"))
+    else {
         panic!("rows")
     };
     let args = vec![paco_types::Type::Dim(paco_types::Dim::Dyn)];
@@ -107,9 +113,21 @@ fn a_dim_parameter_is_one_hidden_leading_argument() {
     let hidden = paco_types::fresh_atom("B");
     let substitutions = [("B".to_string(), paco_types::Type::Generic(hidden.clone()))].into_iter().collect();
     let instances = paco_mir::InstantiationRegistry::new();
-    let (body, _) =
-        paco_mir::lower_instance(rows, &typed, &registry, &drops, &layouts, Profile::Release, &substitutions, &[hidden], &instances, &Default::default());
+    let (body, _) = paco_mir::lower_instance(
+        rows,
+        &typed,
+        &registry,
+        &drops,
+        &layouts,
+        Profile::Release,
+        &substitutions,
+        &[hidden],
+        &instances,
+        &Default::default(),
+    );
     assert_eq!(body.param_count, 2);
     assert_eq!(body.locals[0].ty, paco_types::Type::Int(paco_types::IntWidth::I64));
-    assert!(matches!(&body.blocks[0].terminator, Terminator::Return(paco_mir::Operand::Copy(paco_mir::Place::Local(local))) if local.0 == 0));
+    assert!(
+        matches!(&body.blocks[0].terminator, Terminator::Return(paco_mir::Operand::Copy(paco_mir::Place::Local(local))) if local.0 == 0)
+    );
 }

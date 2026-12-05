@@ -15,8 +15,7 @@ fn lower_source(source: &str) -> Body {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
 
     let function = module
@@ -44,9 +43,7 @@ fn struct_literal_fields_are_stored_in_declaration_order_regardless_of_source_or
         })
         .expect("expected a struct-literal aggregate assignment");
 
-    let Rvalue::Aggregate { fields, .. } = aggregate else {
-        unreachable!()
-    };
+    let Rvalue::Aggregate { fields, .. } = aggregate else { unreachable!() };
     assert_eq!(
         fields,
         &[

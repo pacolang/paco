@@ -63,17 +63,11 @@ fn generic_struct_monomorphizes_a_field_by_its_concrete_type_argument() {
 
     let as_i64 = layouts.struct_layout("Wrapper", std::slice::from_ref(&i64_ty));
     assert_eq!(as_i64.size, 8);
-    assert_eq!(
-        layouts.struct_field("Wrapper", std::slice::from_ref(&i64_ty), "value").0,
-        i64_ty
-    );
+    assert_eq!(layouts.struct_field("Wrapper", std::slice::from_ref(&i64_ty), "value").0, i64_ty);
 
     let as_bool = layouts.struct_layout("Wrapper", std::slice::from_ref(&bool_ty));
     assert_eq!(as_bool.size, 1);
-    assert_eq!(
-        layouts.struct_field("Wrapper", std::slice::from_ref(&bool_ty), "value").0,
-        bool_ty
-    );
+    assert_eq!(layouts.struct_field("Wrapper", std::slice::from_ref(&bool_ty), "value").0, bool_ty);
 }
 
 #[test]
@@ -104,11 +98,7 @@ fn excessive_monomorphization_is_a_reported_compile_time_error() {
     let module = parsed_module("struct Box<T> { value: T }");
     let layouts = TypeLayouts::from_module(&module).with_max_instantiations(2);
 
-    for width in [
-        paco_types::IntWidth::I8,
-        paco_types::IntWidth::I16,
-        paco_types::IntWidth::I32,
-    ] {
+    for width in [paco_types::IntWidth::I8, paco_types::IntWidth::I16, paco_types::IntWidth::I32] {
         layouts.struct_layout("Box", &[paco_types::Type::Int(width)]);
     }
 }

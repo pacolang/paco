@@ -1,8 +1,8 @@
+use paco_driver::{BackendChoice, Cli, Commands, LinkChoice, run};
+use paco_test_harness::{GoldenStatus, TestKind, discover_golden_tests};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use paco_driver::{run, BackendChoice, Cli, Commands, LinkChoice};
-use paco_test_harness::{discover_golden_tests, GoldenStatus, TestKind};
 
 /// Every `paco build` leg of the differential check (`paco run` is one
 /// more): the dev and release profiles through both backends, each linked
@@ -30,7 +30,11 @@ const BUILD_LEGS: [(&str, bool, BackendChoice, LinkChoice); 8] = [
 /// Cranelift debug and LLVM release builds; LLVM legs only when paco has
 /// the LLVM backend.
 fn build_legs() -> Vec<(&'static str, bool, BackendChoice, LinkChoice)> {
-    let legs: &[_] = if std::env::var("PACO_CONFORMANCE_LEGS").as_deref() == Ok("representative") { &BUILD_LEGS[..2] } else { &BUILD_LEGS };
+    let legs: &[_] = if std::env::var("PACO_CONFORMANCE_LEGS").as_deref() == Ok("representative") {
+        &BUILD_LEGS[..2]
+    } else {
+        &BUILD_LEGS
+    };
     legs.iter().copied().filter(|&(_, _, backend, _)| crate::llvm_backend() || backend != BackendChoice::Llvm).collect()
 }
 
@@ -45,8 +49,7 @@ fn conformance_tests() {
         .join("tests")
         .join("conformance");
 
-    let tests = discover_golden_tests(&conformance_dir, 2)
-        .expect("failed to discover conformance tests");
+    let tests = discover_golden_tests(&conformance_dir, 2).expect("failed to discover conformance tests");
 
     let only = std::env::var("PACO_CONFORMANCE_FILTER").ok();
     for test in tests {
@@ -54,22 +57,12 @@ fn conformance_tests() {
             continue;
         }
         if let GoldenStatus::Skipped { feature_min } = test.status {
-            println!(
-                "Skipping test: {} (requires feature level {})",
-                test.path.display(),
-                feature_min
-            );
+            println!("Skipping test: {} (requires feature level {})", test.path.display(), feature_min);
             continue;
         }
 
         println!("Running test: {}", test.path.display());
-        let cli = Cli {
-            command: Commands::Run {
-                file: Some(test.input.clone()),
-                format: None,
-                args: Vec::new(),
-            },
-        };
+        let cli = Cli { command: Commands::Run { file: Some(test.input.clone()), format: None, args: Vec::new() } };
 
         let expected_content = fs::read_to_string(&test.expected)
             .unwrap_or_else(|e| panic!("failed to read expected file {}: {}", test.expected.display(), e));
@@ -84,10 +77,15 @@ fn conformance_tests() {
                         continue;
                     }
                     Err(err) if err.contains(LIBRARY_MISSING) => {
-                        println!("Skipping test: {} (a linked library is missing on this host: {err})", test.path.display());
+                        println!(
+                            "Skipping test: {} (a linked library is missing on this host: {err})",
+                            test.path.display()
+                        );
                         continue;
                     }
-                    result => result.unwrap_or_else(|err| panic!("`paco run` failed to build {}: {err}", test.path.display())),
+                    result => {
+                        result.unwrap_or_else(|err| panic!("`paco run` failed to build {}: {err}", test.path.display()))
+                    }
                 };
                 let expected = test.expected_run(false);
                 let place = test.path.display();
@@ -103,7 +101,9 @@ fn conformance_tests() {
                             .iter()
                             .map(|&(leg, release, backend, link)| {
                                 let path = &test.path;
-                                scope.spawn(move || (leg, release, build_and_run(path, leg, release, backend, link, None)))
+                                scope.spawn(move || {
+                                    (leg, release, build_and_run(path, leg, release, backend, link, None))
+                                })
                             })
                             .collect();
                         for handle in handles {
@@ -121,13 +121,16 @@ fn conformance_tests() {
                 }
                 if test.comptime_differential {
                     let variant = comptime_variant(&fs::read_to_string(&test.input).unwrap());
-                    for (leg, release, backend) in
-                        [("comptime-cranelift-debug", false, BackendChoice::Cranelift), ("comptime-llvm-release", true, BackendChoice::Llvm)]
-                            .into_iter()
-                            .filter(|&(_, _, backend)| crate::llvm_backend() || backend != BackendChoice::Llvm)
+                    for (leg, release, backend) in [
+                        ("comptime-cranelift-debug", false, BackendChoice::Cranelift),
+                        ("comptime-llvm-release", true, BackendChoice::Llvm),
+                    ]
+                    .into_iter()
+                    .filter(|&(_, _, backend)| crate::llvm_backend() || backend != BackendChoice::Llvm)
                     {
-                        let output = build_and_run(&test.path, leg, release, backend, LinkChoice::Static, Some(&variant))
-                            .expect("comptime cases link statically");
+                        let output =
+                            build_and_run(&test.path, leg, release, backend, LinkChoice::Static, Some(&variant))
+                                .expect("comptime cases link statically");
                         assert_eq!(
                             output.stdout,
                             test.expected_run(release).stdout,
@@ -231,9 +234,12 @@ fn build_and_run(
         }
         panic!("`paco build` ({leg}) failed for {}: {err}", test_dir.display());
     }
-    let output = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).output().expect("compiled binary should run");
+    let output = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
+        .output()
+        .expect("compiled binary should run");
     let _ = fs::remove_dir_all(&work);
-    let text = |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
+    let text =
+        |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
     Some(LegOutput { stdout: text(&output.stdout), stderr: text(&output.stderr), status: output.status.code() })
 }
 

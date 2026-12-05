@@ -9,7 +9,9 @@ use cranelift_codegen::ir::{AbiParam, AtomicRmwOp, InstBuilder, MemFlagsData, Si
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{FuncId, Linkage, Module};
 
-use paco_mir::glue::{CELL_VALUE_OFFSET, CLOSURE_DROP_FN, CLOSURE_HEADER, glue_fields, handle_fns, is_cell, owning_types};
+use paco_mir::glue::{
+    CELL_VALUE_OFFSET, CLOSURE_DROP_FN, CLOSURE_HEADER, glue_fields, handle_fns, is_cell, owning_types,
+};
 use paco_mir::{Body, TypeLayouts};
 use paco_types::Type;
 
@@ -60,14 +62,14 @@ pub fn build_glue<M: Module>(
     libc_sig.params.push(AbiParam::new(types::I64));
     let free = module.declare_function("paco_free", Linkage::Import, &libc_sig).map_err(|error| error.to_string())?;
     libc_sig.returns.push(AbiParam::new(types::I64));
-    let malloc = module.declare_function("paco_alloc", Linkage::Import, &libc_sig).map_err(|error| error.to_string())?;
+    let malloc =
+        module.declare_function("paco_alloc", Linkage::Import, &libc_sig).map_err(|error| error.to_string())?;
 
     let mut handles = HashMap::new();
     for ty in &owning {
         if let Some((retain, release)) = handle_fns(ty, layouts) {
-            let mut declare = |name: &str| {
-                module.declare_function(name, Linkage::Import, &sig).map_err(|error| error.to_string())
-            };
+            let mut declare =
+                |name: &str| module.declare_function(name, Linkage::Import, &sig).map_err(|error| error.to_string());
             handles.insert(ty.clone(), (declare(retain)?, declare(release)?));
         }
     }
@@ -221,7 +223,8 @@ impl<M: Module> Emitter<'_, '_, M> {
                 builder.switch_to_block(live);
                 let header = builder.ins().iadd_imm_s(env, -CLOSURE_HEADER);
                 let one = builder.ins().iconst(types::I64, 1);
-                let previous = builder.ins().atomic_rmw(types::I64, MemFlagsData::trusted(), AtomicRmwOp::Sub, header, one);
+                let previous =
+                    builder.ins().atomic_rmw(types::I64, MemFlagsData::trusted(), AtomicRmwOp::Sub, header, one);
                 let last = builder.ins().icmp_imm_s(IntCC::Equal, previous, 1);
                 builder.ins().brif(last, release, &[], exit, &[]);
                 builder.switch_to_block(release);
@@ -257,7 +260,8 @@ impl<M: Module> Emitter<'_, '_, M> {
                 builder.ins().brif(cell, live, &[], exit, &[]);
                 builder.switch_to_block(live);
                 let one = builder.ins().iconst(types::I64, 1);
-                let previous = builder.ins().atomic_rmw(types::I64, MemFlagsData::trusted(), AtomicRmwOp::Sub, cell, one);
+                let previous =
+                    builder.ins().atomic_rmw(types::I64, MemFlagsData::trusted(), AtomicRmwOp::Sub, cell, one);
                 let last = builder.ins().icmp_imm_s(IntCC::Equal, previous, 1);
                 builder.ins().brif(last, release, &[], exit, &[]);
                 builder.switch_to_block(release);

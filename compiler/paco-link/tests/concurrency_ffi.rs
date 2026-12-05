@@ -13,19 +13,12 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 
 fn temp_path(name: &str, extension: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_link_{name}_{}_{}.{extension}",
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_link_{name}_{}_{}.{extension}", std::process::id(), monotonic_suffix()));
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }
 
 #[test]
@@ -148,7 +141,8 @@ fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
         target: &crate::link::native_target(),
         sysroot: None,
         debug: false,
-    }).expect("linking should succeed");
+    })
+    .expect("linking should succeed");
 
     let status = Command::new(&exe_path).status().expect("compiled binary should run");
     assert_eq!(status.code().expect("process should exit normally"), 42);

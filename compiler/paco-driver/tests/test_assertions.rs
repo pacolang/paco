@@ -38,9 +38,7 @@ fn assert_does_nothing_observable_when_its_condition_holds() {
 
 #[test]
 fn assert_names_the_failing_expression_and_both_values() {
-    let stderr = assert_fails(
-        "    let x = 1;\n    let y = 2;\n    test::assert(x == y);",
-    );
+    let stderr = assert_fails("    let x = 1;\n    let y = 2;\n    test::assert(x == y);");
     assert!(stderr.contains("x == y"), "{stderr}");
     assert!(stderr.contains('1'), "{stderr}");
     assert!(stderr.contains('2'), "{stderr}");

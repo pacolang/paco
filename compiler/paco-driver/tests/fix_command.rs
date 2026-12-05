@@ -7,7 +7,10 @@
 
 use std::{fs, path::PathBuf, process::Command};
 
-use paco_driver::{manifest, pkg_cache::{self, RefKind}};
+use paco_driver::{
+    manifest,
+    pkg_cache::{self, RefKind},
+};
 
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
@@ -18,7 +21,8 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) {
-    let output = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
+    let output =
+        Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
     assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -110,9 +114,23 @@ fn paco() -> Command {
 /// up by dependency path and tag alone, so this is harmless until `paco
 /// fix` adds the same entry to `paco.mod`, exactly matching what a real
 /// prior `paco get` followed by `paco fix` would leave behind.
-fn prefetch_library(module_path: &str, repo: &std::path::Path, cache_root: &std::path::Path, program_dir: &std::path::Path) {
-    let fetched = pkg_cache::fetch_into_cache(cache_root, module_path, LIBRARY_TAG, RefKind::TagOrBranch, repo.to_str().unwrap(), None).unwrap();
-    let mut lockfile = manifest::Lockfile::read(&program_dir.join("paco.lock")).unwrap_or(manifest::Lockfile { packages: Vec::new() });
+fn prefetch_library(
+    module_path: &str,
+    repo: &std::path::Path,
+    cache_root: &std::path::Path,
+    program_dir: &std::path::Path,
+) {
+    let fetched = pkg_cache::fetch_into_cache(
+        cache_root,
+        module_path,
+        LIBRARY_TAG,
+        RefKind::TagOrBranch,
+        repo.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
+    let mut lockfile =
+        manifest::Lockfile::read(&program_dir.join("paco.lock")).unwrap_or(manifest::Lockfile { packages: Vec::new() });
     lockfile.packages.push(manifest::LockedPackage {
         path: module_path.to_string(),
         tag: Some(LIBRARY_TAG.to_string()),
@@ -129,7 +147,8 @@ fn fix_rewrites_an_aliased_import_and_adds_the_dependency() {
     let program_dir = temp_dir("aliased_program");
     prefetch_library("github.com/pacolang/math", &repo, &cache_root, &program_dir);
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
-    fs::write(program_dir.join("main.paco"), "use stdlib::math as m;\n\nfn main() {\n    print(m::value())\n}\n").unwrap();
+    fs::write(program_dir.join("main.paco"), "use stdlib::math as m;\n\nfn main() {\n    print(m::value())\n}\n")
+        .unwrap();
 
     let fix = paco().arg("fix").arg(program_dir.join("paco.mod")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
     assert!(fix.status.success(), "paco fix failed: {}", String::from_utf8_lossy(&fix.stderr));
@@ -139,7 +158,10 @@ fn fix_rewrites_an_aliased_import_and_adds_the_dependency() {
 
     let manifest_text = fs::read_to_string(program_dir.join("paco.mod")).unwrap();
     let parsed = manifest::Manifest::parse(&manifest_text).unwrap();
-    assert_eq!(parsed.dependencies, vec![("github.com/pacolang/math".to_string(), manifest::DependencySource::Tag(LIBRARY_TAG.to_string()))]);
+    assert_eq!(
+        parsed.dependencies,
+        vec![("github.com/pacolang/math".to_string(), manifest::DependencySource::Tag(LIBRARY_TAG.to_string()))]
+    );
 
     // `paco check` (type-checking only, no codegen): an *aliased*
     // `Domain`-kind import (`as m`) hits a pre-existing codegen panic
@@ -150,9 +172,14 @@ fn fix_rewrites_an_aliased_import_and_adds_the_dependency() {
     // `paco-codegen-cranelift`) to fix. `paco check` still proves the
     // rewritten import resolves and type-checks cleanly, which is what
     // this task owns; see the final report for the codegen finding.
-    let check = paco().arg("check").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let check =
+        paco().arg("check").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
     assert!(check.status.success(), "paco check failed after `paco fix`: {}", String::from_utf8_lossy(&check.stderr));
-    assert!(check.stderr.is_empty(), "expected no warnings after `paco fix`: {}", String::from_utf8_lossy(&check.stderr));
+    assert!(
+        check.stderr.is_empty(),
+        "expected no warnings after `paco fix`: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
 
     let _ = fs::remove_dir_all(&repo);
     let _ = fs::remove_dir_all(&cache_root);
@@ -214,11 +241,17 @@ fn fix_adds_a_dependency_for_each_moved_module_a_file_actually_uses() {
     let parsed = manifest::Manifest::parse(&manifest_text).unwrap();
     assert_eq!(parsed.dependencies.len(), 2, "{manifest_text}");
     assert!(
-        parsed.dependencies.contains(&("github.com/pacolang/tensor".to_string(), manifest::DependencySource::Tag(LIBRARY_TAG.to_string()))),
+        parsed.dependencies.contains(&(
+            "github.com/pacolang/tensor".to_string(),
+            manifest::DependencySource::Tag(LIBRARY_TAG.to_string())
+        )),
         "{manifest_text}"
     );
     assert!(
-        parsed.dependencies.contains(&("github.com/pacolang/math".to_string(), manifest::DependencySource::Tag(LIBRARY_TAG.to_string()))),
+        parsed.dependencies.contains(&(
+            "github.com/pacolang/math".to_string(),
+            manifest::DependencySource::Tag(LIBRARY_TAG.to_string())
+        )),
         "{manifest_text}"
     );
 
@@ -250,7 +283,10 @@ fn fix_leaves_a_generic_receivers_same_named_method_untouched() {
     assert_eq!(fixed, source, "a generic receiver's own `.add` must be left exactly as written");
 
     let manifest_text = fs::read_to_string(program_dir.join("paco.mod")).unwrap();
-    assert_eq!(manifest_text, "module = \"example.com/myprogram\"\n", "no moved import means no dependency should be added");
+    assert_eq!(
+        manifest_text, "module = \"example.com/myprogram\"\n",
+        "no moved import means no dependency should be added"
+    );
 
     let _ = fs::remove_dir_all(&program_dir);
 }
@@ -268,14 +304,20 @@ fn fix_is_idempotent() {
     )
     .unwrap();
 
-    let first = paco().arg("fix").arg(program_dir.join("paco.mod")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let first =
+        paco().arg("fix").arg(program_dir.join("paco.mod")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
     assert!(first.status.success(), "first `paco fix` failed: {}", String::from_utf8_lossy(&first.stderr));
     let fixed_once = fs::read_to_string(program_dir.join("main.paco")).unwrap();
     let manifest_once = fs::read_to_string(program_dir.join("paco.mod")).unwrap();
 
-    let second = paco().arg("fix").arg(program_dir.join("paco.mod")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
+    let second =
+        paco().arg("fix").arg(program_dir.join("paco.mod")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
     assert!(second.status.success(), "second `paco fix` failed: {}", String::from_utf8_lossy(&second.stderr));
-    assert!(second.stdout.is_empty(), "a second `paco fix` should have nothing left to fix: {}", String::from_utf8_lossy(&second.stdout));
+    assert!(
+        second.stdout.is_empty(),
+        "a second `paco fix` should have nothing left to fix: {}",
+        String::from_utf8_lossy(&second.stdout)
+    );
 
     let fixed_twice = fs::read_to_string(program_dir.join("main.paco")).unwrap();
     let manifest_twice = fs::read_to_string(program_dir.join("paco.mod")).unwrap();

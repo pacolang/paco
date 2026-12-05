@@ -141,9 +141,11 @@ impl PartialEq<&str> for GenericParam {
 }
 
 pub fn has_derive(attrs: &[Attribute], name: &str) -> bool {
-    attrs.iter().filter(|attr| attr.name == "derive").flat_map(|attr| &attr.args).any(
-        |arg| matches!(arg, AttributeArg::Path(path, _) if path.last().is_some_and(|last| last == name)),
-    )
+    attrs
+        .iter()
+        .filter(|attr| attr.name == "derive")
+        .flat_map(|attr| &attr.args)
+        .any(|arg| matches!(arg, AttributeArg::Path(path, _) if path.last().is_some_and(|last| last == name)))
 }
 
 /// The names of the parameters in `params` bounded by the trait `bound`.
@@ -158,11 +160,7 @@ pub fn bounded_by(params: &[GenericParam], bound: &str) -> Vec<String> {
 }
 
 pub fn generic_names(params: &[GenericParam]) -> Vec<String> {
-    params
-        .iter()
-        .filter(|param| param.kind != GenericParamKind::Lifetime)
-        .map(|param| param.name.clone())
-        .collect()
+    params.iter().filter(|param| param.kind != GenericParamKind::Lifetime).map(|param| param.name.clone()).collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -498,34 +496,12 @@ pub enum Pat {
     Wildcard(Span),
     Literal(Literal, Span),
     Tuple(Vec<Pat>, Span),
-    Struct {
-        path: Vec<String>,
-        fields: Vec<(String, Pat)>,
-        rest: bool,
-        span: Span,
-    },
-    Enum {
-        path: Vec<String>,
-        fields: Vec<Pat>,
-        span: Span,
-    },
-    Range {
-        start: Box<Pat>,
-        end: Box<Pat>,
-        inclusive: bool,
-        span: Span,
-    },
+    Struct { path: Vec<String>, fields: Vec<(String, Pat)>, rest: bool, span: Span },
+    Enum { path: Vec<String>, fields: Vec<Pat>, span: Span },
+    Range { start: Box<Pat>, end: Box<Pat>, inclusive: bool, span: Span },
     Or(Vec<Pat>, Span),
-    Binding {
-        name: String,
-        pattern: Box<Pat>,
-        span: Span,
-    },
-    Reference {
-        mutable: bool,
-        pattern: Box<Pat>,
-        span: Span,
-    },
+    Binding { name: String, pattern: Box<Pat>, span: Span },
+    Reference { mutable: bool, pattern: Box<Pat>, span: Span },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -688,12 +664,7 @@ pub fn walk_expr<V: Visit + ?Sized>(visitor: &mut V, expr: &Expr) {
         Expr::Ident(_, _) | Expr::Continue(_) => {}
         Expr::Block(block) => visitor.visit_block(block),
         Expr::Unsafe(block, _) => visitor.visit_block(block),
-        Expr::If {
-            condition,
-            then_branch,
-            else_branch,
-            ..
-        } => {
+        Expr::If { condition, then_branch, else_branch, .. } => {
             visitor.visit_expr(condition);
             visitor.visit_block(then_branch);
             if let Some(else_branch) = else_branch {
@@ -701,15 +672,11 @@ pub fn walk_expr<V: Visit + ?Sized>(visitor: &mut V, expr: &Expr) {
             }
         }
         Expr::Loop { body, .. } => visitor.visit_block(body),
-        Expr::While {
-            condition, body, ..
-        } => {
+        Expr::While { condition, body, .. } => {
             visitor.visit_expr(condition);
             visitor.visit_block(body);
         }
-        Expr::Match {
-            scrutinee, arms, ..
-        } => {
+        Expr::Match { scrutinee, arms, .. } => {
             visitor.visit_expr(scrutinee);
             for arm in arms {
                 if let Some(guard) = &arm.guard {
@@ -756,9 +723,7 @@ pub fn walk_expr<V: Visit + ?Sized>(visitor: &mut V, expr: &Expr) {
                 visitor.visit_expr(value);
             }
         }
-        Expr::Spawn { expr, .. } | Expr::Comptime { expr, .. } | Expr::Splice(expr, _) => {
-            visitor.visit_expr(expr)
-        }
+        Expr::Spawn { expr, .. } | Expr::Comptime { expr, .. } | Expr::Splice(expr, _) => visitor.visit_expr(expr),
         Expr::Closure { body, .. } => visitor.visit_expr(body),
         Expr::Quote(body, _) => match body.as_ref() {
             QuoteBody::Item(item) => visitor.visit_item(item),
@@ -850,12 +815,7 @@ pub fn walk_expr_mut<V: MutVisit + ?Sized>(visitor: &mut V, expr: &mut Expr) {
         Expr::Literal(_, _) | Expr::Ident(_, _) | Expr::Continue(_) => {}
         Expr::Block(block) => walk_block_mut(visitor, block),
         Expr::Unsafe(block, _) => walk_block_mut(visitor, block),
-        Expr::If {
-            condition,
-            then_branch,
-            else_branch,
-            ..
-        } => {
+        Expr::If { condition, then_branch, else_branch, .. } => {
             visitor.visit_expr_mut(condition);
             walk_block_mut(visitor, then_branch);
             if let Some(else_branch) = else_branch {
@@ -863,15 +823,11 @@ pub fn walk_expr_mut<V: MutVisit + ?Sized>(visitor: &mut V, expr: &mut Expr) {
             }
         }
         Expr::Loop { body, .. } => walk_block_mut(visitor, body),
-        Expr::While {
-            condition, body, ..
-        } => {
+        Expr::While { condition, body, .. } => {
             visitor.visit_expr_mut(condition);
             walk_block_mut(visitor, body);
         }
-        Expr::Match {
-            scrutinee, arms, ..
-        } => {
+        Expr::Match { scrutinee, arms, .. } => {
             visitor.visit_expr_mut(scrutinee);
             for arm in arms {
                 if let Some(guard) = &mut arm.guard {
@@ -918,9 +874,7 @@ pub fn walk_expr_mut<V: MutVisit + ?Sized>(visitor: &mut V, expr: &mut Expr) {
                 visitor.visit_expr_mut(value);
             }
         }
-        Expr::Spawn { expr, .. } | Expr::Comptime { expr, .. } | Expr::Splice(expr, _) => {
-            visitor.visit_expr_mut(expr)
-        }
+        Expr::Spawn { expr, .. } | Expr::Comptime { expr, .. } | Expr::Splice(expr, _) => visitor.visit_expr_mut(expr),
         Expr::Closure { body, .. } => visitor.visit_expr_mut(body),
         Expr::Quote(body, _) => match body.as_mut() {
             QuoteBody::Item(item) => visitor.visit_item_mut(item),
@@ -972,7 +926,14 @@ pub fn visit_template_ty_splices(body: &QuoteBody, f: &mut dyn FnMut(&Expr)) {
                         self.ty(return_ty);
                     }
                 }
-                Ty::Path(..) | Ty::Dyn { .. } | Ty::Infer(_) | Ty::Never(_) | Ty::Const(..) | Ty::DynDim(_) | Ty::Expand(..) | Ty::Existential(..) => {}
+                Ty::Path(..)
+                | Ty::Dyn { .. }
+                | Ty::Infer(_)
+                | Ty::Never(_)
+                | Ty::Const(..)
+                | Ty::DynDim(_)
+                | Ty::Expand(..)
+                | Ty::Existential(..) => {}
             }
         }
     }

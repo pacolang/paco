@@ -10,13 +10,7 @@ fn run_executes_hello_world_program() {
 
     let output = run(cli).unwrap();
 
-    assert_eq!(
-        output,
-        DriverOutput {
-            stdout: "Hello, world!\n".to_string(),
-            stderr: String::new(),
-        }
-    );
+    assert_eq!(output, DriverOutput { stdout: "Hello, world!\n".to_string(), stderr: String::new() });
 }
 
 #[test]
@@ -74,10 +68,8 @@ fn run_reports_early_return_type_mismatch_before_evaluation() {
 
 #[test]
 fn run_reports_assignment_type_mismatch_before_evaluation() {
-    let file = write_temp_paco(
-        "assignment_mismatch",
-        "fn main() { let mut value: i64 = 1; value = true; print(value) }",
-    );
+    let file =
+        write_temp_paco("assignment_mismatch", "fn main() { let mut value: i64 = 1; value = true; print(value) }");
     let cli = Cli::try_parse_from(["paco", "run", file.to_str().unwrap()]).unwrap();
 
     let error = run(cli).unwrap_err();
@@ -127,10 +119,7 @@ fn main() {
 
 #[test]
 fn run_reports_assignment_to_immutable_binding_before_evaluation() {
-    let file = write_temp_paco(
-        "immutable_assignment",
-        "fn main() { let value: i64 = 1; value = 2; print(value) }",
-    );
+    let file = write_temp_paco("immutable_assignment", "fn main() { let value: i64 = 1; value = 2; print(value) }");
     let cli = Cli::try_parse_from(["paco", "run", file.to_str().unwrap()]).unwrap();
 
     let error = run(cli).unwrap_err();
@@ -163,14 +152,15 @@ fn run_reports_break_outside_loop_before_evaluation() {
 
 #[test]
 fn run_reports_integer_overflow_as_a_located_panic() {
-    let file = write_temp_paco(
-        "integer_overflow",
-        "fn main() { print(9223372036854775807 + 1) }",
-    );
+    let file = write_temp_paco("integer_overflow", "fn main() { print(9223372036854775807 + 1) }");
     let (output, status) = paco_driver::run_program(&file, &[]).unwrap();
 
     assert_eq!(status, Some(101));
-    assert!(output.stderr.starts_with(&format!("panic at {}:1:19: attempt to add with overflow\n", file.display())), "{}", output.stderr);
+    assert!(
+        output.stderr.starts_with(&format!("panic at {}:1:19: attempt to add with overflow\n", file.display())),
+        "{}",
+        output.stderr
+    );
     assert_eq!(output.stdout, "");
 }
 
@@ -218,19 +208,11 @@ fn main() {
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_core_programs_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_core_programs_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

@@ -31,7 +31,8 @@ fn main() {
     {
         std::process::exit(code);
     }
-    let compiler = std::env::current_exe().map(|exe| exe.with_file_name(COMPILER_EXE)).unwrap_or_else(|_| COMPILER_EXE.into());
+    let compiler =
+        std::env::current_exe().map(|exe| exe.with_file_name(COMPILER_EXE)).unwrap_or_else(|_| COMPILER_EXE.into());
     let mut command = Command::new(&compiler);
     command.args(&args);
     #[cfg(unix)]

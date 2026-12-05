@@ -17,7 +17,8 @@ use crate::git;
 /// directory instead of the real developer cache.
 pub fn pkg_cache_root(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |name: &str| env(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("PACO_PKG_CACHE").or_else(|| set("HOME").or_else(|| set("USERPROFILE")).map(|home| home.join(".paco").join("pkg")))
+    set("PACO_PKG_CACHE")
+        .or_else(|| set("HOME").or_else(|| set("USERPROFILE")).map(|home| home.join(".paco").join("pkg")))
 }
 
 /// Where a dependency `dependency_path` (e.g. `"example.com/team/json"`)
@@ -63,7 +64,8 @@ pub enum RefKind {
 
 fn unique_suffix() -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos());
+    let nanos =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_nanos());
     let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     format!("{}-{nanos}-{count}", std::process::id())
 }
@@ -116,8 +118,9 @@ pub fn fetch_into_cache(
     if let Some(locked_commit) = locked_commit
         && locked_commit != commit
     {
-        git::fetch_and_checkout_commit(&tmp, locked_commit)
-            .map_err(|error| format!("could not pin dependency `{dependency_path}` to its locked commit `{locked_commit}`: {error}"))?;
+        git::fetch_and_checkout_commit(&tmp, locked_commit).map_err(|error| {
+            format!("could not pin dependency `{dependency_path}` to its locked commit `{locked_commit}`: {error}")
+        })?;
         commit = locked_commit.to_string();
     }
 
@@ -149,7 +152,8 @@ mod tests {
     }
 
     fn git(dir: &Path, args: &[&str]) {
-        let output = Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
+        let output =
+            Command::new("git").arg("-C").arg(dir).args(args).output().expect("git should be installed for this test");
         assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
@@ -219,10 +223,14 @@ mod tests {
 
         let root_a = root.clone();
         let url_a = url.clone();
-        let handle_a = std::thread::spawn(move || fetch_into_cache(&root_a, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_a, None));
+        let handle_a = std::thread::spawn(move || {
+            fetch_into_cache(&root_a, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_a, None)
+        });
         let root_b = root.clone();
         let url_b = url.clone();
-        let handle_b = std::thread::spawn(move || fetch_into_cache(&root_b, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_b, None));
+        let handle_b = std::thread::spawn(move || {
+            fetch_into_cache(&root_b, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_b, None)
+        });
 
         let result_a = handle_a.join().unwrap().unwrap();
         let result_b = handle_b.join().unwrap().unwrap();
@@ -263,7 +271,9 @@ mod tests {
     #[test]
     fn an_unreachable_repository_is_a_clear_error_naming_the_dependency() {
         let root = temp_dir("root_unreachable");
-        let error = fetch_into_cache(&root, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, "/no/such/repository/at/all", None).unwrap_err();
+        let error =
+            fetch_into_cache(&root, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, "/no/such/repository/at/all", None)
+                .unwrap_err();
         assert!(error.contains(DEP_PATH), "{error}");
         let _ = fs::remove_dir_all(&root);
     }
@@ -279,7 +289,8 @@ mod tests {
         git(&repo, &["tag", "-f", "v1.0.0"]);
         let root = temp_dir("root_pin");
 
-        let fetched = fetch_into_cache(&root, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, url, Some(&first_commit)).unwrap();
+        let fetched =
+            fetch_into_cache(&root, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, url, Some(&first_commit)).unwrap();
 
         assert_eq!(fetched.commit, first_commit);
         let target = cache_dir_for(&root, DEP_PATH, "v1.0.0");
@@ -298,10 +309,18 @@ mod tests {
         // needs real network — task 4's tests already establish this
         // testing boundary).
         let repo = throwaway_repo("branch_source", "v1.0.0");
-        let original_branch = String::from_utf8(Command::new("git").arg("-C").arg(&repo).args(["rev-parse", "--abbrev-ref", "HEAD"]).output().unwrap().stdout)
-            .unwrap()
-            .trim()
-            .to_string();
+        let original_branch = String::from_utf8(
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(["rev-parse", "--abbrev-ref", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
         git(&repo, &["branch", "dev"]);
         let root = temp_dir("root_branch");
         let url = repo.to_str().unwrap();

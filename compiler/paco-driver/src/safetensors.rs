@@ -23,17 +23,20 @@ pub fn read_header(path: &Path) -> Result<Vec<TensorInfo>, String> {
     let mut file = File::open(path).map_err(|error| format!("failed to open `{}`: {error}", path.display()))?;
 
     let mut length_bytes = [0u8; 8];
-    file.read_exact(&mut length_bytes).map_err(|error| format!("failed to read `{}`'s header length: {error}", path.display()))?;
+    file.read_exact(&mut length_bytes)
+        .map_err(|error| format!("failed to read `{}`'s header length: {error}", path.display()))?;
     let header_len = u64::from_le_bytes(length_bytes);
 
     let mut header_bytes = vec![0u8; header_len as usize];
-    file.read_exact(&mut header_bytes).map_err(|error| format!("failed to read `{}`'s header: {error}", path.display()))?;
+    file.read_exact(&mut header_bytes)
+        .map_err(|error| format!("failed to read `{}`'s header: {error}", path.display()))?;
 
     parse_header(&header_bytes).map_err(|error| format!("`{}`'s header {error}", path.display()))
 }
 
 fn parse_header(bytes: &[u8]) -> Result<Vec<TensorInfo>, String> {
-    let header: serde_json::Value = serde_json::from_slice(bytes).map_err(|error| format!("is not valid JSON: {error}"))?;
+    let header: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| format!("is not valid JSON: {error}"))?;
     let Some(header) = header.as_object() else {
         return Err("is not a JSON object".to_string());
     };

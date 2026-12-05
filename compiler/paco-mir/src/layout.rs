@@ -22,13 +22,7 @@ pub struct Layout {
 }
 
 pub fn scalar_layout(ty: &Type) -> Option<Layout> {
-    let leaf = |size, align| {
-        Some(Layout {
-            size,
-            align,
-            fields: Vec::new(),
-        })
-    };
+    let leaf = |size, align| Some(Layout { size, align, fields: Vec::new() });
     match ty {
         Type::Unit | Type::Never | Type::Dim(_) | Type::Pack(_) | Type::Spread(_) => leaf(0, 1),
         Type::Bool => leaf(1, 1),
@@ -54,14 +48,7 @@ pub fn scalar_layout(ty: &Type) -> Option<Layout> {
         // `TypeValue` above — comptime-only, never actually materialized
         // in compiled code.
         Type::TypeValue(_) | Type::Code => leaf(8, 8),
-        Type::Struct(_, _)
-        | Type::Enum(_, _)
-        | Type::Tuple(_)
-        | Type::Generic(_)
-        | Type::Unknown
-        | Type::Error => {
-            None
-        }
+        Type::Struct(_, _) | Type::Enum(_, _) | Type::Tuple(_) | Type::Generic(_) | Type::Unknown | Type::Error => None,
     }
 }
 
@@ -81,18 +68,11 @@ pub fn struct_layout(fields: &[(String, Layout)], repr: Repr) -> Layout {
     for (name, layout) in ordered {
         align = align.max(layout.align);
         offset = align_up(offset, layout.align);
-        field_layouts.push(FieldLayout {
-            name: name.clone(),
-            offset,
-        });
+        field_layouts.push(FieldLayout { name: name.clone(), offset });
         offset += layout.size;
     }
 
-    Layout {
-        size: align_up(offset, align),
-        align,
-        fields: field_layouts,
-    }
+    Layout { size: align_up(offset, align), align, fields: field_layouts }
 }
 
 #[cfg(test)]
@@ -119,18 +99,9 @@ mod tests {
         assert_eq!(
             layout.fields,
             vec![
-                FieldLayout {
-                    name: "a".to_string(),
-                    offset: 0
-                },
-                FieldLayout {
-                    name: "b".to_string(),
-                    offset: 8
-                },
-                FieldLayout {
-                    name: "c".to_string(),
-                    offset: 16
-                },
+                FieldLayout { name: "a".to_string(), offset: 0 },
+                FieldLayout { name: "b".to_string(), offset: 8 },
+                FieldLayout { name: "c".to_string(), offset: 16 },
             ]
         );
     }
@@ -150,18 +121,9 @@ mod tests {
         assert_eq!(
             layout.fields,
             vec![
-                FieldLayout {
-                    name: "b".to_string(),
-                    offset: 0
-                },
-                FieldLayout {
-                    name: "a".to_string(),
-                    offset: 8
-                },
-                FieldLayout {
-                    name: "c".to_string(),
-                    offset: 9
-                },
+                FieldLayout { name: "b".to_string(), offset: 0 },
+                FieldLayout { name: "a".to_string(), offset: 8 },
+                FieldLayout { name: "c".to_string(), offset: 9 },
             ]
         );
     }
@@ -195,11 +157,7 @@ mod tests {
 
     #[test]
     fn borrow_of_a_non_slice_is_a_thin_pointer() {
-        let layout = scalar_layout(&Type::Borrow {
-            mutable: false,
-            ty: Box::new(Type::Int(IntWidth::I64)),
-        })
-        .unwrap();
+        let layout = scalar_layout(&Type::Borrow { mutable: false, ty: Box::new(Type::Int(IntWidth::I64)) }).unwrap();
 
         assert_eq!(layout.size, 8);
         assert_eq!(layout.align, 8);

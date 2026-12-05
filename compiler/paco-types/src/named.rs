@@ -12,7 +12,12 @@ pub enum AtomSource {
     Value(LocalId),
     /// `local(.field).extent(axis)`, read once when `local` is bound; `ty`
     /// is the type of the place read.
-    Extent { local: LocalId, field: Option<String>, axis: usize, ty: Type },
+    Extent {
+        local: LocalId,
+        field: Option<String>,
+        axis: usize,
+        ty: Type,
+    },
     /// The `dim` parameter of this name of the enclosing item.
     Param(String),
     Unknown,
@@ -80,7 +85,11 @@ pub fn record_shapes(on: bool) {
 /// The dimension parameters of the item being checked, for notes naming
 /// where a dimension in a diagnostic comes from.
 pub(crate) fn set_params<'p>(params: impl IntoIterator<Item = &'p ast::GenericParam>) {
-    let params = params.into_iter().filter(|param| param.is_const() || param.is_dim()).map(|param| (param.name.clone(), param.span)).collect();
+    let params = params
+        .into_iter()
+        .filter(|param| param.is_const() || param.is_dim())
+        .map(|param| (param.name.clone(), param.span))
+        .collect();
     PARAMS.with(|slot| *slot.borrow_mut() = params);
 }
 
@@ -274,7 +283,15 @@ pub(crate) fn new_atom(
     name
 }
 
-fn claim(atom: &str, display: String, origin: Span, source: AtomSource, binding: &str, program: &Program, context: &mut FunctionContext<'_>) {
+fn claim(
+    atom: &str,
+    display: String,
+    origin: Span,
+    source: AtomSource,
+    binding: &str,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+) {
     dims::rename_atom(atom, &display);
     if let Some(info) = program.atoms.borrow_mut().get_mut(atom) {
         info.origin = origin;
@@ -287,7 +304,13 @@ fn claim(atom: &str, display: String, origin: Span, source: AtomSource, binding:
 
 /// Gives `?b` in a producer's type a fresh name for this use; a `let` that
 /// binds the value then names it after the binding.
-pub(crate) fn open_existentials(ty: Type, producer: &str, span: Span, program: &Program, context: &mut FunctionContext<'_>) -> Type {
+pub(crate) fn open_existentials(
+    ty: Type,
+    producer: &str,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+) -> Type {
     fn collect(ty: &Type, out: &mut Vec<String>) {
         match ty {
             Type::Generic(name) if dims::is_existential(name) && !out.contains(name) => out.push(name.clone()),
@@ -373,8 +396,16 @@ fn has_open_positions(ty: &Type, unclaimed: &HashMap<String, String>) -> bool {
     }
 }
 
-pub(crate) fn open_binding(ty: Type, name: &str, id: LocalId, span: Span, program: &Program, context: &mut FunctionContext<'_>) -> Type {
-    let existential_fields = matches!(strip(&ty), Type::Struct(struct_name, _) if program.existential_structs.contains(struct_name));
+pub(crate) fn open_binding(
+    ty: Type,
+    name: &str,
+    id: LocalId,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+) -> Type {
+    let existential_fields =
+        matches!(strip(&ty), Type::Struct(struct_name, _) if program.existential_structs.contains(struct_name));
     if !existential_fields && !has_open_positions(&ty, &context.dims.unclaimed) {
         return ty;
     }
@@ -383,7 +414,18 @@ pub(crate) fn open_binding(ty: Type, name: &str, id: LocalId, span: Span, progra
             items
                 .iter()
                 .enumerate()
-                .map(|(index, item)| open_slots(item, name, &format!("{name}.{index}"), Some(index.to_string()), id, span, program, context))
+                .map(|(index, item)| {
+                    open_slots(
+                        item,
+                        name,
+                        &format!("{name}.{index}"),
+                        Some(index.to_string()),
+                        id,
+                        span,
+                        program,
+                        context,
+                    )
+                })
                 .collect(),
         ),
         _ => open_slots(&ty, name, name, None, id, span, program, context),
@@ -421,7 +463,14 @@ fn open_slots(
         let source = AtomSource::Extent { local: id, field: field.clone(), axis, ty: ty.clone() };
         match slot {
             Type::Dim(Dim::Dyn) => {
-                let atom = new_atom(&format!("{display}.dim{axis}"), span, source, Some(binding.to_string()), program, context);
+                let atom = new_atom(
+                    &format!("{display}.dim{axis}"),
+                    span,
+                    source,
+                    Some(binding.to_string()),
+                    program,
+                    context,
+                );
                 set_anonymous(&atom, true);
                 Some(Type::Generic(atom))
             }
@@ -437,12 +486,21 @@ fn open_slots(
 
 /// The type of `base.field`, with the existentials of `base`'s struct opened
 /// once per binding.
-pub(crate) fn field_type(base: &Expr, ty: Type, field: &str, span: Span, program: &Program, context: &mut FunctionContext<'_>) -> Type {
+pub(crate) fn field_type(
+    base: &Expr,
+    ty: Type,
+    field: &str,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+) -> Type {
     let mut names = Vec::new();
     fn existentials(ty: &Type, out: &mut Vec<String>) {
         match ty {
             Type::Generic(name) if dims::is_existential(name) => out.push(name.clone()),
-            Type::Struct(_, items) | Type::Pack(items) | Type::Tuple(items) => items.iter().for_each(|item| existentials(item, out)),
+            Type::Struct(_, items) | Type::Pack(items) | Type::Tuple(items) => {
+                items.iter().for_each(|item| existentials(item, out))
+            }
             Type::Borrow { ty, .. } => existentials(ty, out),
             _ => {}
         }
@@ -538,7 +596,12 @@ pub(crate) fn end_scope(result: Type, program: &Program, context: &mut FunctionC
 pub(crate) fn set_hint(expr: &Expr, ty: Type, context: &mut FunctionContext<'_>) {
     let consumes = matches!(
         expr,
-        Expr::MethodCall { .. } | Expr::Call { .. } | Expr::AssociatedCall { .. } | Expr::Try { .. } | Expr::Block(_) | Expr::Unsafe(..)
+        Expr::MethodCall { .. }
+            | Expr::Call { .. }
+            | Expr::AssociatedCall { .. }
+            | Expr::Try { .. }
+            | Expr::Block(_)
+            | Expr::Unsafe(..)
     );
     if consumes && !matches!(ty, Type::Unknown | Type::Error) {
         context.dims.hints.insert(expr as *const Expr, ty);
@@ -559,7 +622,8 @@ pub(crate) fn forward_hint(from: &Expr, to: &Expr, context: &mut FunctionContext
 fn shaped_name(ty: &Type, program: &Program) -> Option<String> {
     let Type::Struct(name, _) = strip(ty) else { return None };
     let signature = program.methods.get(&(name.clone(), "extent".to_string()))?;
-    (signature.params == [Type::Int(IntWidth::I64)] && signature.return_ty == Type::Int(IntWidth::I64)).then(|| name.clone())
+    (signature.params == [Type::Int(IntWidth::I64)] && signature.return_ty == Type::Int(IntWidth::I64))
+        .then(|| name.clone())
 }
 
 pub(crate) fn dim_error_type(program: &Program) -> Option<Type> {
@@ -618,7 +682,11 @@ pub(crate) fn infer_intrinsic(
                 reporter.push(Diagnostic::error(
                     "PACO-E0345",
                     span,
-                    format!("axis {axis} is out of range for `{}`, which has {} dimensions", strip(receiver_ty).name(), slots.len()),
+                    format!(
+                        "axis {axis} is out of range for `{}`, which has {} dimensions",
+                        strip(receiver_ty).name(),
+                        slots.len()
+                    ),
                 ));
                 return Some(Type::Error);
             }
@@ -660,17 +728,23 @@ pub(crate) fn infer_intrinsic(
             };
             Some(match method {
                 "with_dims" => Type::Enum("Result".to_string(), vec![target, error]),
-                "as_dims" => Type::Enum(
-                    "Result".to_string(),
-                    vec![Type::Borrow { mutable: false, ty: Box::new(target) }, error],
-                ),
+                "as_dims" => {
+                    Type::Enum("Result".to_string(), vec![Type::Borrow { mutable: false, ty: Box::new(target) }, error])
+                }
                 _ => target,
             })
         }
     }
 }
 
-fn check_refinement(source: &Type, target: &Type, method: &str, span: Span, program: &Program, reporter: &mut Reporter) -> bool {
+fn check_refinement(
+    source: &Type,
+    target: &Type,
+    method: &str,
+    span: Span,
+    program: &Program,
+    reporter: &mut Reporter,
+) -> bool {
     let (Type::Struct(source_name, source_args), Type::Struct(target_name, target_args)) = (source, target) else {
         reporter.push(Diagnostic::error(
             "PACO-E0348",
@@ -679,19 +753,28 @@ fn check_refinement(source: &Type, target: &Type, method: &str, span: Span, prog
         ));
         return false;
     };
-    let same_shape = |args: &[Type]| -> Vec<Type> {
-        args.iter().map(|arg| if matches!(arg, Type::Pack(_) | Type::Dim(_)) || is_symbolic(arg) { Type::Unit } else { arg.clone() }).collect()
-    };
-    let (source_slots, target_slots) = (slots(source, program).unwrap_or_default(), slots(target, program).unwrap_or_default());
-    if source_name != target_name || same_shape(source_args) != same_shape(target_args) || source_slots.len() != target_slots.len() {
+    let same_shape =
+        |args: &[Type]| -> Vec<Type> {
+            args.iter()
+                .map(|arg| {
+                    if matches!(arg, Type::Pack(_) | Type::Dim(_)) || is_symbolic(arg) {
+                        Type::Unit
+                    } else {
+                        arg.clone()
+                    }
+                })
+                .collect()
+        };
+    let (source_slots, target_slots) =
+        (slots(source, program).unwrap_or_default(), slots(target, program).unwrap_or_default());
+    if source_name != target_name
+        || same_shape(source_args) != same_shape(target_args)
+        || source_slots.len() != target_slots.len()
+    {
         reporter.push(Diagnostic::error(
             "PACO-E0348",
             span,
-            format!(
-                "`{method}` only renames dimensions; it cannot turn `{}` into `{}`",
-                source.name(),
-                target.name()
-            ),
+            format!("`{method}` only renames dimensions; it cannot turn `{}` into `{}`", source.name(), target.name()),
         ));
         return false;
     }
@@ -734,7 +817,8 @@ pub(crate) fn bind_witness(statement: &LetStmt, program: &Program, context: &mut
             if program.methods.contains_key(&(type_name, "dim".to_string())) {
                 return;
             }
-            let (Some(slots), [Expr::Literal(Literal::Int(axis), _)]) = (slots(&receiver_ty, program), args.as_slice()) else {
+            let (Some(slots), [Expr::Literal(Literal::Int(axis), _)]) = (slots(&receiver_ty, program), args.as_slice())
+            else {
                 return;
             };
             let Some(slot) = slots.get(*axis as usize) else { return };
@@ -742,7 +826,8 @@ pub(crate) fn bind_witness(statement: &LetStmt, program: &Program, context: &mut
         }
         Expr::Try { expr: inner, .. } => match inner.as_ref() {
             Expr::AssociatedCall { ty: Ty::Path(path, _), function, .. }
-                if function == "witness" && program.functions.contains_key(&format!("{}::witness", path.join("::"))) =>
+                if function == "witness"
+                    && program.functions.contains_key(&format!("{}::witness", path.join("::"))) =>
             {
                 None
             }
@@ -781,7 +866,9 @@ pub(crate) fn bind_witness(statement: &LetStmt, program: &Program, context: &mut
 fn mentions_dyn(ty: &Type) -> bool {
     match ty {
         Type::Dim(Dim::Dyn) => true,
-        Type::Struct(_, items) | Type::Enum(_, items) | Type::Tuple(items) | Type::Pack(items) => items.iter().any(mentions_dyn),
+        Type::Struct(_, items) | Type::Enum(_, items) | Type::Tuple(items) | Type::Pack(items) => {
+            items.iter().any(mentions_dyn)
+        }
         Type::Borrow { ty, .. } => mentions_dyn(ty),
         _ => false,
     }
@@ -799,16 +886,24 @@ fn subsume(expected: &Type, actual: &Type, program: &Program) -> Type {
         (Type::Borrow { ty: expected, .. }, Type::Borrow { mutable, ty }) => {
             Type::Borrow { mutable: *mutable, ty: Box::new(subsume(expected, ty, program)) }
         }
-        (Type::Tuple(expected_items), Type::Tuple(items)) if expected_items.len() == items.len() => {
-            Type::Tuple(expected_items.iter().zip(items).map(|(expected, item)| subsume(expected, item, program)).collect())
+        (Type::Tuple(expected_items), Type::Tuple(items)) if expected_items.len() == items.len() => Type::Tuple(
+            expected_items.iter().zip(items).map(|(expected, item)| subsume(expected, item, program)).collect(),
+        ),
+        (Type::Enum(expected_name, expected_args), Type::Enum(name, args))
+            if expected_name == name && expected_args.len() == args.len() =>
+        {
+            Type::Enum(
+                name.clone(),
+                expected_args.iter().zip(args).map(|(expected, arg)| subsume(expected, arg, program)).collect(),
+            )
         }
-        (Type::Enum(expected_name, expected_args), Type::Enum(name, args)) if expected_name == name && expected_args.len() == args.len() => {
-            Type::Enum(name.clone(), expected_args.iter().zip(args).map(|(expected, arg)| subsume(expected, arg, program)).collect())
-        }
-        (Type::Struct(expected_name, expected_args), Type::Struct(name, args)) if expected_name == name && expected_args.len() == args.len() => {
+        (Type::Struct(expected_name, expected_args), Type::Struct(name, args))
+            if expected_name == name && expected_args.len() == args.len() =>
+        {
             let Some(expected_slots) = slots(expected, program) else { return actual.clone() };
             let erased = map_slots(actual, program, &mut |axis, slot| {
-                (matches!(expected_slots.get(axis), Some(Type::Dim(Dim::Dyn))) && is_symbolic(slot)).then_some(Type::Dim(Dim::Dyn))
+                (matches!(expected_slots.get(axis), Some(Type::Dim(Dim::Dyn))) && is_symbolic(slot))
+                    .then_some(Type::Dim(Dim::Dyn))
             });
             let kinds = program.structs.get(name).map(|info| info.kinds.clone()).unwrap_or_default();
             match erased {
@@ -834,7 +929,9 @@ fn subsume(expected: &Type, actual: &Type, program: &Program) -> Type {
 pub(crate) fn dyn_escape(expected: &Type, actual: &Type, program: &Program) -> Option<(usize, Type)> {
     match (expected, actual) {
         (Type::Borrow { ty: expected, .. }, Type::Borrow { ty: actual, .. }) => dyn_escape(expected, actual, program),
-        (Type::Enum(a, expected_args), Type::Enum(b, actual_args)) if a == b && expected_args.len() == actual_args.len() => {
+        (Type::Enum(a, expected_args), Type::Enum(b, actual_args))
+            if a == b && expected_args.len() == actual_args.len() =>
+        {
             expected_args.iter().zip(actual_args).find_map(|(expected, actual)| dyn_escape(expected, actual, program))
         }
         (Type::Tuple(expected_args), Type::Tuple(actual_args)) if expected_args.len() == actual_args.len() => {
@@ -908,18 +1005,27 @@ pub(crate) fn fits_existential(expected: &Type, actual: &Type) -> bool {
     if names.is_empty() {
         return false;
     }
-    let mut substitutions: HashMap<String, Type> = names.iter().map(|name| (name.clone(), Type::Generic(name.clone()))).collect();
+    let mut substitutions: HashMap<String, Type> =
+        names.iter().map(|name| (name.clone(), Type::Generic(name.clone()))).collect();
     take_unproved();
     if !unify_type(expected, actual, &mut substitutions) {
         take_unproved();
         return false;
     }
-    names.iter().all(|name| !is_static(&substitutions[name])) && compatible(actual, &substitute_generics(expected, &substitutions))
+    names.iter().all(|name| !is_static(&substitutions[name]))
+        && compatible(actual, &substitute_generics(expected, &substitutions))
 }
 
 /// The fix for a `Dyn` return type that would drop a name: `?n` in the
 /// signature (when the position can be found), then `.erase_dims()`.
-pub(crate) fn escape_fixes(mut diagnostic: Diagnostic, value: Option<&Expr>, axis: usize, name: &Type, signature: Option<&Ty>, program: &Program) -> Diagnostic {
+pub(crate) fn escape_fixes(
+    mut diagnostic: Diagnostic,
+    value: Option<&Expr>,
+    axis: usize,
+    name: &Type,
+    signature: Option<&Ty>,
+    program: &Program,
+) -> Diagnostic {
     let display = match name {
         Type::Generic(atom) => dims::display_name(atom).rsplit('.').next().unwrap_or("n").to_string(),
         _ => "n".to_string(),
@@ -954,7 +1060,8 @@ fn dyn_arg_span(ty: &Ty, axis: usize, program: &Program) -> Option<Span> {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| {
-                    let kind = if has_pack && *index + 1 >= info.kinds.len() { ParamKind::Pack } else { info.kinds[*index] };
+                    let kind =
+                        if has_pack && *index + 1 >= info.kinds.len() { ParamKind::Pack } else { info.kinds[*index] };
                     kind != ParamKind::Type
                 })
                 .map(|(_, arg)| arg)
@@ -970,7 +1077,13 @@ fn dyn_arg_span(ty: &Ty, axis: usize, program: &Program) -> Option<Span> {
 
 /// `PACO-E0347`: a `const` parameter is monomorphised, so it cannot take an
 /// extent known only at run time.
-pub(crate) fn check_const_params(key: &str, substitutions: &HashMap<String, Type>, span: Span, program: &Program, reporter: &mut Reporter) {
+pub(crate) fn check_const_params(
+    key: &str,
+    substitutions: &HashMap<String, Type>,
+    span: Span,
+    program: &Program,
+    reporter: &mut Reporter,
+) {
     let Some(params) = program.own_generics.get(key) else { return };
     for param in params {
         if !matches!(param.kind, ast::GenericParamKind::Const(_)) {
@@ -991,7 +1104,10 @@ pub(crate) fn check_const_params(key: &str, substitutions: &HashMap<String, Type
                 ),
             )
             .with_secondary(param.span, format!("`{}` is declared `const` here", param.name))
-            .with_fix(format!("declare it `dim {}`", param.name), vec![Edit::new(param.span, format!("dim {}", param.name))]),
+            .with_fix(
+                format!("declare it `dim {}`", param.name),
+                vec![Edit::new(param.span, format!("dim {}", param.name))],
+            ),
         );
     }
 }
@@ -1011,7 +1127,9 @@ pub(crate) fn check_broadcast(
     let Some((source, target)) = program.broadcasts.get(key) else { return };
     let items = |name: &str| match substitutions.get(name) {
         Some(Type::Pack(items)) => Some(items.clone()),
-        Some(other @ (Type::Dim(_) | Type::Generic(_))) if other != &Type::Generic(name.to_string()) => Some(vec![other.clone()]),
+        Some(other @ (Type::Dim(_) | Type::Generic(_))) if other != &Type::Generic(name.to_string()) => {
+            Some(vec![other.clone()])
+        }
         _ => None,
     };
     let (Some(source_dims), Some(target_dims)) = (items(source), items(target)) else {
@@ -1049,15 +1167,24 @@ pub(crate) fn check_broadcast(
         let receiver_end = expr_span(receiver).end();
         let edit = Edit::new(Span::new(span.file_id(), receiver_end, span.end()), format!(".checked_{method}()"));
         reporter.push(
-            Diagnostic::error("PACO-E0346", span, format!("cannot prove this broadcast: {problem}"))
-                .with_fix(format!("compare at run time with `.checked_{method}()`, which returns `Result`"), vec![edit]),
+            Diagnostic::error("PACO-E0346", span, format!("cannot prove this broadcast: {problem}")).with_fix(
+                format!("compare at run time with `.checked_{method}()`, which returns `Result`"),
+                vec![edit],
+            ),
         );
     }
 }
 
 /// Unbound own generic parameters of a call — not just dimensions — are
 /// solved from the type the context expects of its result.
-pub(crate) fn solve_from_hint(call: &Expr, key: &str, return_ty: &Type, substitutions: &mut HashMap<String, Type>, program: &Program, context: &mut FunctionContext<'_>) {
+pub(crate) fn solve_from_hint(
+    call: &Expr,
+    key: &str,
+    return_ty: &Type,
+    substitutions: &mut HashMap<String, Type>,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+) {
     let hint = take_hint(call, context);
     let Some(params) = program.own_generics.get(key) else { return };
     // Every generic kind but `Lifetime` is represented as `Type::Generic(name)`
@@ -1072,7 +1199,11 @@ pub(crate) fn solve_from_hint(call: &Expr, key: &str, return_ty: &Type, substitu
     }
     if let Some(hint) = hint {
         let hint = match &hint {
-            Type::Enum(name, args) if name == "Result" && !matches!(return_ty, Type::Enum(name, _) if name == "Result") => args[0].clone(),
+            Type::Enum(name, args)
+                if name == "Result" && !matches!(return_ty, Type::Enum(name, _) if name == "Result") =>
+            {
+                args[0].clone()
+            }
             _ => hint,
         };
         unify_type(return_ty, &hint, substitutions);
@@ -1129,7 +1260,9 @@ pub(crate) fn operator_fixes(
     context: &FunctionContext<'_>,
 ) -> Diagnostic {
     let (Some(left_name), Some(right_name)) = (plain_name(left), plain_name(right)) else { return diagnostic };
-    let (Some(left_slots), Some(statement)) = (slots(left_ty, program), context.dims.statement) else { return diagnostic };
+    let (Some(left_slots), Some(statement)) = (slots(left_ty, program), context.dims.statement) else {
+        return diagnostic;
+    };
     if !refinable(left_ty, program) {
         return checked_fix(diagnostic, left_name, right_name, left_ty, method, span, program);
     }
@@ -1150,15 +1283,27 @@ pub(crate) fn operator_fixes(
         "{prelude}let {left_name}: {target} = {left_name}.with_dims(){suffix}; let {right_name}: {target} = {right_name}.with_dims(){suffix}; "
     );
     let at = Span::new(statement.file_id(), statement.start(), statement.start());
-    diagnostic = diagnostic.with_fix(format!("refine both operands once with `with_dims`: `{}`", text.trim_end()), vec![Edit::new(at, text)]);
+    diagnostic = diagnostic.with_fix(
+        format!("refine both operands once with `with_dims`: `{}`", text.trim_end()),
+        vec![Edit::new(at, text)],
+    );
     checked_fix(diagnostic, left_name, right_name, left_ty, method, span, program)
 }
 
-fn checked_fix(diagnostic: Diagnostic, left: &str, right: &str, left_ty: &Type, method: &str, span: Span, program: &Program) -> Diagnostic {
+fn checked_fix(
+    diagnostic: Diagnostic,
+    left: &str,
+    right: &str,
+    left_ty: &Type,
+    method: &str,
+    span: Span,
+    program: &Program,
+) -> Diagnostic {
     match target_type_name(strip(left_ty)) {
         Some(type_name) if program.methods.contains_key(&(type_name.clone(), format!("checked_{method}"))) => {
             let replacement = format!("{left}.checked_{method}(&{right})");
-            diagnostic.with_fix(format!("use `{replacement}`, which returns `Result`"), vec![Edit::new(span, replacement)])
+            diagnostic
+                .with_fix(format!("use `{replacement}`, which returns `Result`"), vec![Edit::new(span, replacement)])
         }
         _ => diagnostic,
     }
@@ -1166,12 +1311,21 @@ fn checked_fix(diagnostic: Diagnostic, left: &str, right: &str, left_ty: &Type, 
 
 /// The `with_dims` fix for an argument whose dimension cannot be proved
 /// equal to one fixed by an earlier argument.
-pub(crate) fn argument_fix(mut diagnostic: Diagnostic, arg: &Expr, expected: &Type, actual: &Type, program: &Program, context: &FunctionContext<'_>) -> Diagnostic {
+pub(crate) fn argument_fix(
+    mut diagnostic: Diagnostic,
+    arg: &Expr,
+    expected: &Type,
+    actual: &Type,
+    program: &Program,
+    context: &FunctionContext<'_>,
+) -> Diagnostic {
     let (Some(name), Some(statement)) = (plain_name(arg), context.dims.statement) else { return diagnostic };
     if !refinable(actual, program) {
         return diagnostic;
     }
-    let (Some(expected_slots), Some(actual_slots)) = (slots(expected, program), slots(actual, program)) else { return diagnostic };
+    let (Some(expected_slots), Some(actual_slots)) = (slots(expected, program), slots(actual, program)) else {
+        return diagnostic;
+    };
     if expected_slots.len() != actual_slots.len() {
         return diagnostic;
     }
@@ -1199,13 +1353,19 @@ pub(crate) fn argument_fix(mut diagnostic: Diagnostic, arg: &Expr, expected: &Ty
     let target = type_text(actual, &names, program);
     let text = format!("{prelude}let {name}: {target} = {name}.with_dims(){suffix}; ");
     let at = Span::new(statement.file_id(), statement.start(), statement.start());
-    diagnostic = diagnostic.with_fix(format!("refine `{name}` once with `with_dims`: `{}`", text.trim_end()), vec![Edit::new(at, text)]);
+    diagnostic = diagnostic
+        .with_fix(format!("refine `{name}` once with `with_dims`: `{}`", text.trim_end()), vec![Edit::new(at, text)]);
     diagnostic
 }
 
 /// How to write the dimension `ty` in source at the current point, with any
 /// `let` it needs first.
-fn source_text(ty: &Type, program: &Program, context: &FunctionContext<'_>, taken: &[String]) -> Option<(String, String)> {
+fn source_text(
+    ty: &Type,
+    program: &Program,
+    context: &FunctionContext<'_>,
+    taken: &[String],
+) -> Option<(String, String)> {
     if is_static(ty) {
         return Some((ty.name(), String::new()));
     }
@@ -1242,7 +1402,8 @@ pub(crate) fn origin_notes(mut diagnostic: Diagnostic, dims: &[&Type]) -> Diagno
                 if !seen.contains(&atom)
                     && let Some(span) = PARAMS.with(|params| params.borrow().get(&atom).copied())
                 {
-                    diagnostic = diagnostic.with_secondary(span, format!("`{atom}` is a dimension parameter of this item"));
+                    diagnostic =
+                        diagnostic.with_secondary(span, format!("`{atom}` is a dimension parameter of this item"));
                 }
                 seen.push(atom);
                 continue;
@@ -1253,7 +1414,9 @@ pub(crate) fn origin_notes(mut diagnostic: Diagnostic, dims: &[&Type]) -> Diagno
             if let Some(origin) = origin_of(&atom) {
                 let display = dims::display_name(&atom);
                 let what = match display.split_once(".dim") {
-                    Some((binding, axis)) => format!("`{display}` is the extent of `{binding}` along axis {axis}, bound here"),
+                    Some((binding, axis)) => {
+                        format!("`{display}` is the extent of `{binding}` along axis {axis}, bound here")
+                    }
                     None => format!("`{display}` is bound here"),
                 };
                 diagnostic = diagnostic.with_secondary(origin, what);
@@ -1284,7 +1447,13 @@ pub(crate) fn binding_depth(expr: &Expr, program: &Program, context: &FunctionCo
 
 /// `PACO-E0343` for an assignment that would carry a name out of the scope
 /// that bound it.
-pub(crate) fn outlives(target: &Expr, value_ty: &Type, span: Span, program: &Program, context: &FunctionContext<'_>) -> Option<Diagnostic> {
+pub(crate) fn outlives(
+    target: &Expr,
+    value_ty: &Type,
+    span: Span,
+    program: &Program,
+    context: &FunctionContext<'_>,
+) -> Option<Diagnostic> {
     let depth = binding_depth(target, program, context)?;
     let mut atoms = Vec::new();
     atoms_in(value_ty, &mut atoms);

@@ -6,7 +6,8 @@ use std::{fs, path::PathBuf};
 use clap::Parser;
 use paco_driver::{Cli, DriverOutput, run};
 
-const EXAMPLE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/conformance/programs/http_server/input.paco");
+const EXAMPLE_PATH: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/conformance/programs/http_server/input.paco");
 
 /// Task 5.1: the checked-in example parses and type-checks with `paco check`.
 #[test]
@@ -65,10 +66,7 @@ fn main() {
     // The slow client only sends its request well after the fast client
     // already got its response — proving the server was not blocked
     // waiting to read from the slow connection.
-    assert!(
-        fast_elapsed < Duration::from_millis(250),
-        "fast client waited {fast_elapsed:?} for a response"
-    );
+    assert!(fast_elapsed < Duration::from_millis(250), "fast client waited {fast_elapsed:?} for a response");
 
     std::thread::sleep(Duration::from_millis(300));
     slow.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
@@ -94,19 +92,11 @@ fn connect_with_retry(port: u16) -> TcpStream {
 
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_http_server_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
+    path.push(format!("paco_http_server_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
     fs::write(&path, source).unwrap();
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
 }

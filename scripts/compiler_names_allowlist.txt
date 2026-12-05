@@ -9,7 +9,7 @@
 # same two-core-minor-release transition window as the alias table itself;
 # removing the alias table also removes this allowlisting.
 compiler/paco-driver/src/lib.rs:if name.rsplit("::").next() != Some("Tensor") {
-compiler/paco-driver/src/lib.rs:let mut hint = Diagnostic::error("PACO-E0903", span, format!("cannot find `Tensor`; add `use {library_path};`"));
+compiler/paco-driver/src/lib.rs:Diagnostic::error("PACO-E0903", span, format!("cannot find `Tensor`; add `use {library_path};`"));
 compiler/paco-driver/src/lib.rs:matches!(typed.type_of(receiver), Some(paco_types::Type::Struct(key, _)) if key.rsplit("::").next() == Some("Tensor"))
 compiler/paco-driver/src/lib.rs:reporter.push(e0306(&mut sources, "Tensor"));
 compiler/paco-driver/src/lib.rs:reporter.push(e0306(&mut sources, "tensor::Tensor"));

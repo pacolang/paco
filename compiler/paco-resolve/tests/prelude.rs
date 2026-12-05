@@ -38,9 +38,7 @@ fn an_unrelated_undeclared_identifier_still_fails_to_resolve() {
 
 #[test]
 fn extern_block_function_names_resolve_as_calls() {
-    assert!(resolve_source(
-        "extern \"C\" { fn risky(); } fn main() { unsafe { risky() } }"
-    ));
+    assert!(resolve_source("extern \"C\" { fn risky(); } fn main() { unsafe { risky() } }"));
 }
 
 #[test]

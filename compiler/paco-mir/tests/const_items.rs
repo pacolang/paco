@@ -15,8 +15,7 @@ fn lower_source(source: &str) -> Body {
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-    let drops =
-        paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
 
     let function = module
@@ -47,10 +46,7 @@ fn constant_operands(body: &Body) -> Vec<Constant> {
                 operand_constant(operand).into_iter().collect::<Vec<_>>()
             }
             paco_mir::Rvalue::BinaryOp(_, left, right) => {
-                [operand_constant(left), operand_constant(right)]
-                    .into_iter()
-                    .flatten()
-                    .collect()
+                [operand_constant(left), operand_constant(right)].into_iter().flatten().collect()
             }
             _ => Vec::new(),
         })
@@ -61,16 +57,21 @@ fn constant_operands(body: &Body) -> Vec<Constant> {
 fn const_reference_lowers_to_its_literal_value() {
     let body = lower_source("const TILE: i64 = 64;\nfn main() -> i64 { TILE }");
 
-    assert!(matches!(body.blocks.last().unwrap().terminator,
-        paco_mir::Terminator::Return(Operand::Constant(Constant::Int(64, IntWidth::I64)))));
+    assert!(matches!(
+        body.blocks.last().unwrap().terminator,
+        paco_mir::Terminator::Return(Operand::Constant(Constant::Int(64, IntWidth::I64)))
+    ));
 }
 
 #[test]
 fn const_arithmetic_is_folded_at_compile_time() {
-    let body = lower_source("const TILE: i64 = 64;\nconst DOUBLE_TILE: i64 = TILE * 2;\nfn main() -> i64 { DOUBLE_TILE }");
+    let body =
+        lower_source("const TILE: i64 = 64;\nconst DOUBLE_TILE: i64 = TILE * 2;\nfn main() -> i64 { DOUBLE_TILE }");
 
-    assert!(matches!(body.blocks.last().unwrap().terminator,
-        paco_mir::Terminator::Return(Operand::Constant(Constant::Int(128, IntWidth::I64)))));
+    assert!(matches!(
+        body.blocks.last().unwrap().terminator,
+        paco_mir::Terminator::Return(Operand::Constant(Constant::Int(128, IntWidth::I64)))
+    ));
 }
 
 #[test]

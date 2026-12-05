@@ -30,7 +30,11 @@ fn format_g(value: f64, precision: usize) -> String {
     let (mantissa, exponent) = scientific.split_once('e').expect("`{:e}` always has an exponent");
     let exponent: i32 = exponent.parse().expect("`{:e}` exponent is an integer");
     let strip = |digits: &str| -> String {
-        if digits.contains('.') { digits.trim_end_matches('0').trim_end_matches('.').to_string() } else { digits.to_string() }
+        if digits.contains('.') {
+            digits.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            digits.to_string()
+        }
     };
     if exponent < -4 || exponent >= precision as i32 {
         let sign = if exponent < 0 { '-' } else { '+' };
@@ -43,9 +47,36 @@ fn format_g(value: f64, precision: usize) -> String {
 #[test]
 fn formatting_matches_the_c_runtime_goldens() {
     let floats = [
-        0.0, -0.0, 1e-5, 1e-4, 1e16, 1e15, 123456.0, 1234567.0, 0.1 + 0.2, f64::NAN, -f64::NAN, f64::INFINITY,
-        f64::NEG_INFINITY, 1.0, -2.5, 3.14159265358979, 1e100, 1e-300, 5e-324, 1.7976931348623157e308, 0.5, 999999.5,
-        9999995.0, 0.00001234565, 100000.0, 2.5e-5, 123.456, -0.000123456789, 1e21, 4.9406564584124654e-324,
+        0.0,
+        -0.0,
+        1e-5,
+        1e-4,
+        1e16,
+        1e15,
+        123456.0,
+        1234567.0,
+        0.1 + 0.2,
+        f64::NAN,
+        -f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        1.0,
+        -2.5,
+        3.14159265358979,
+        1e100,
+        1e-300,
+        5e-324,
+        1.7976931348623157e308,
+        0.5,
+        999999.5,
+        9999995.0,
+        0.00001234565,
+        100000.0,
+        2.5e-5,
+        123.456,
+        -0.000123456789,
+        1e21,
+        4.9406564584124654e-324,
     ];
     let mut out = String::new();
     for value in floats {
@@ -64,8 +95,30 @@ fn formatting_matches_the_c_runtime_goldens() {
             out.push_str(&format!("{code} {bits} {}\n", format_g(paco_float_to_f64(bits, code), 17)));
         }
         let values = [
-            0.0, -0.0, 1.0, -1.0, 0.1, 65504.0, 65520.0, 1e10, -1e10, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 448.0,
-            464.0, 57344.0, 1e-8, 6e-8, 3.0e-5, 0.3333333, 2.5, -0.75, 1e-40, 240.0, 300.0,
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            0.1,
+            65504.0,
+            65520.0,
+            1e10,
+            -1e10,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            448.0,
+            464.0,
+            57344.0,
+            1e-8,
+            6e-8,
+            3.0e-5,
+            0.3333333,
+            2.5,
+            -0.75,
+            1e-40,
+            240.0,
+            300.0,
         ];
         for value in values {
             out.push_str(&format!("{code} {} -> {}\n", format_g(value, 17), paco_float_from_f64(value, code)));

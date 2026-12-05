@@ -1,12 +1,11 @@
 //! AST-based code formatter for Paco.
 
-use crate::parse::is_block_like;
 use crate::ast::{
-    AssocTypeDecl,
-    BinaryOp, Block, ConstDecl, EnumDecl, Expr, ExternBlock, FnDecl, GenericParam, GenericParamKind, Item, Literal,
-    MethodsBlock, Module, Param, Pat, QuoteBody, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl,
+    AssocTypeDecl, BinaryOp, Block, ConstDecl, EnumDecl, Expr, ExternBlock, FnDecl, GenericParam, GenericParamKind,
+    Item, Literal, MethodsBlock, Module, Param, Pat, QuoteBody, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl,
     VariantFields,
 };
+use crate::parse::is_block_like;
 use paco_span::Span;
 
 pub fn format_module(module: &Module, source: Option<&str>) -> String {
@@ -41,11 +40,7 @@ struct Formatter<'a> {
 
 impl<'a> Formatter<'a> {
     fn new(source: Option<&'a str>) -> Self {
-        Self {
-            output: String::new(),
-            indent_level: 0,
-            source,
-        }
+        Self { output: String::new(), indent_level: 0, source }
     }
 
     fn write(&mut self, s: &str) {
@@ -872,11 +867,7 @@ impl<'a> Formatter<'a> {
                 } else {
                     let has_parens = if let Some(src) = self.source {
                         let end = span.end();
-                        if end > 0 && end <= src.len() {
-                            src[..end].trim_end().ends_with(')')
-                        } else {
-                            false
-                        }
+                        if end > 0 && end <= src.len() { src[..end].trim_end().ends_with(')') } else { false }
                     } else {
                         function.chars().next().is_some_and(|c| c.is_lowercase())
                     };

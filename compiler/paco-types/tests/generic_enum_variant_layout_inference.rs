@@ -14,9 +14,8 @@ fn typed_module(source: &str) -> (&'static paco_syntax::ast::Module, paco_types:
     let module = parse_module(&tokens, &mut reporter).unwrap();
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
     let module: &'static paco_syntax::ast::Module = Box::leak(Box::new(module));
-    let typed = infer_module(module, &mut reporter).unwrap_or_else(|_| {
-        panic!("module should type-check: {}", reporter.emit_to_string(&sources))
-    });
+    let typed = infer_module(module, &mut reporter)
+        .unwrap_or_else(|_| panic!("module should type-check: {}", reporter.emit_to_string(&sources)));
     (module, typed)
 }
 

@@ -1,0 +1,2 @@
+# `unwrap()` in tests is fine; `clippy::unwrap_used` targets shipped code.
+allow-unwrap-in-tests = true

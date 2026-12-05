@@ -51,6 +51,7 @@ jobs:
               - 'tests/**'
               - 'scripts/**'
               - 'rust-toolchain.toml'
+              - 'clippy.toml'
               - '.github/workflows/**'
 
   compiler:
@@ -106,13 +107,18 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
 
+      - name: Clippy (runtime)
+        if: ${{ !cancelled() }}
+        working-directory: runtime
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
       - name: Static link every std module (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled()
         working-directory: .
         run: scripts/check_static_link.sh
 
       - name: Build and check the distribution (Linux, main)
-        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !cancelled()
         working-directory: .
         env:
           PACO_NO_LLVM: 1
@@ -122,6 +128,7 @@ jobs:
           scripts/check-dist.sh "$dist"
 
       - name: Test
+        if: ${{ !cancelled() }}
         run: cargo test --workspace --no-default-features --no-fail-fast
 
       - name: Runtime tests
@@ -201,3 +208,33 @@ jobs:
         run: python3 scripts/check_std_scope.py
       - name: Compiler and runtime name hygiene
         run: python3 scripts/check_compiler_names.py
+
+  fmt:
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install Rust toolchain
+        run: rustup show
+      - name: rustfmt
+        run: |
+          cargo fmt --manifest-path compiler/Cargo.toml --all --check
+          cargo fmt --manifest-path runtime/Cargo.toml --all --check
+
+  deny:
+    name: Dependencies (${{ matrix.workspace }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [compiler, runtime]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Advisories, licenses, bans and sources
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          manifest-path: ${{ matrix.workspace }}/Cargo.toml

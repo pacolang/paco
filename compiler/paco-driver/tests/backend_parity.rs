@@ -86,7 +86,10 @@ fn cross_compiles_for_aarch64_when_its_toolchain_is_installed() {
     if !foreign_runtime_built() {
         return;
     }
-    let input = scratch("aarch64", "fn main() {\n    let mut total: i64 = 0;\n    let mut i: i64 = 1;\n    while i <= 10 {\n        total = total + i;\n        i = i + 1;\n    }\n    print(total);\n}\n");
+    let input = scratch(
+        "aarch64",
+        "fn main() {\n    let mut total: i64 = 0;\n    let mut i: i64 = 1;\n    while i <= 10 {\n        total = total + i;\n        i = i + 1;\n    }\n    print(total);\n}\n",
+    );
     let target = format!("{}-unknown-linux", foreign_arch());
     let machine = if foreign_arch() == "aarch64" { 183u16 } else { 62 };
     let release = ["--release", "--backend", crate::backends()[0], "--target", target.as_str()];
@@ -140,14 +143,20 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
                     failures.push(format!("{} {args:?}: {stderr}", test.path.display()));
                     continue;
                 }
-                let run = match paco_test_harness::run_for_target(&input.with_extension(std::env::consts::EXE_EXTENSION), &target, None) {
+                let run = match paco_test_harness::run_for_target(
+                    &input.with_extension(std::env::consts::EXE_EXTENSION),
+                    &target,
+                    None,
+                ) {
                     paco_test_harness::TargetRun::Ran(run) => run,
                     paco_test_harness::TargetRun::Skipped(message) => {
                         eprintln!("{message}");
                         return;
                     }
                 };
-                if paco_test_harness::strip_dir(&String::from_utf8_lossy(&run.stdout), input.parent().unwrap()) != expected {
+                if paco_test_harness::strip_dir(&String::from_utf8_lossy(&run.stdout), input.parent().unwrap())
+                    != expected
+                {
                     failures.push(format!("{} {args:?}: stdout differs", test.path.display()));
                 }
                 let _ = fs::remove_dir_all(input.parent().unwrap());

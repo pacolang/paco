@@ -19,9 +19,7 @@ fn parse(source: &str) -> paco_syntax::ast::Module {
 #[test]
 fn a_well_formed_generated_methods_block_type_checks_cleanly() {
     let module = parse("struct User { name: string }\nfn main() {}");
-    let generated_module = parse(
-        "methods User { fn greeting(&self) -> string { self.name } }",
-    );
+    let generated_module = parse("methods User { fn greeting(&self) -> string { self.name } }");
     let Item::Methods(_) = &generated_module.items[0] else {
         panic!("expected a methods item");
     };

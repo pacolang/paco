@@ -29,7 +29,10 @@ impl Lowerer<'_> {
             _ => {
                 let value = Operand::Copy(Place::Deref { address: Box::new(borrowed), ty: value_ty.clone() });
                 let bits = self.declare_local(None, Type::Int(U64), false);
-                self.push(Statement::Assign(Place::Local(bits), Rvalue::Cast { operand: value, target: Type::Int(U64) }));
+                self.push(Statement::Assign(
+                    Place::Local(bits),
+                    Rvalue::Cast { operand: value, target: Type::Int(U64) },
+                ));
                 self.mix(Operand::Copy(Place::Local(bits)))
             }
         }

@@ -19,3 +19,6 @@ object = { version = "0.39.1", default-features = false, features = ["read_core"
 
 [features]
 system-alloc = []
+
+[lints]
+workspace = true

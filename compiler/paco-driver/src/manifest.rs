@@ -80,7 +80,10 @@ impl Manifest {
         let paco = match table.get("paco") {
             Some(value) => {
                 let raw = value.as_str().ok_or_else(|| "paco.mod's `paco` field must be a string".to_string())?;
-                Some(VersionRange::parse(raw).map_err(|error| format!("paco.mod's `paco` field is malformed: {error}"))?)
+                Some(
+                    VersionRange::parse(raw)
+                        .map_err(|error| format!("paco.mod's `paco` field is malformed: {error}"))?,
+                )
             }
             None => None,
         };
@@ -88,7 +91,8 @@ impl Manifest {
     }
 
     pub fn read(path: &Path) -> Result<Manifest, String> {
-        let source = std::fs::read_to_string(path).map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
+        let source =
+            std::fs::read_to_string(path).map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
         Manifest::parse(&source)
     }
 }
@@ -98,16 +102,22 @@ fn parse_dependency_source(dependency_path: &str, value: &toml::Value) -> Result
         return Ok(DependencySource::Tag(tag.to_string()));
     }
     let Some(table) = value.as_table() else {
-        return Err(format!("paco.mod dependency `{dependency_path}` must be a tag string or a table with `branch`, `rev` or `path`"));
+        return Err(format!(
+            "paco.mod dependency `{dependency_path}` must be a tag string or a table with `branch`, `rev` or `path`"
+        ));
     };
     let field = |name: &str| table.get(name).and_then(toml::Value::as_str).map(str::to_string);
-    let present: Vec<(&str, String)> =
-        [("branch", field("branch")), ("rev", field("rev")), ("path", field("path"))].into_iter().filter_map(|(name, value)| Some((name, value?))).collect();
+    let present: Vec<(&str, String)> = [("branch", field("branch")), ("rev", field("rev")), ("path", field("path"))]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect();
     match present.as_slice() {
         [("branch", value)] => Ok(DependencySource::Branch(value.clone())),
         [("rev", value)] => Ok(DependencySource::Rev(value.clone())),
         [("path", value)] => Ok(DependencySource::Path(value.clone())),
-        [] => Err(format!("paco.mod dependency `{dependency_path}` must have exactly one of `branch`, `rev` or `path`")),
+        [] => {
+            Err(format!("paco.mod dependency `{dependency_path}` must have exactly one of `branch`, `rev` or `path`"))
+        }
         _ => Err(format!("paco.mod dependency `{dependency_path}` has more than one of `branch`, `rev` and `path`")),
     }
 }
@@ -153,9 +163,11 @@ impl Lockfile {
         let table: toml::Table = source.parse().map_err(|error| format!("paco.lock is not valid TOML: {error}"))?;
         let mut packages = Vec::new();
         if let Some(value) = table.get("package") {
-            let entries = value.as_array().ok_or_else(|| "paco.lock's `package` must be an array of tables".to_string())?;
+            let entries =
+                value.as_array().ok_or_else(|| "paco.lock's `package` must be an array of tables".to_string())?;
             for entry in entries {
-                let entry = entry.as_table().ok_or_else(|| "paco.lock's `package` entries must be tables".to_string())?;
+                let entry =
+                    entry.as_table().ok_or_else(|| "paco.lock's `package` entries must be tables".to_string())?;
                 let field = |name: &str| -> Result<String, String> {
                     entry
                         .get(name)
@@ -177,7 +189,8 @@ impl Lockfile {
     }
 
     pub fn read(path: &Path) -> Result<Lockfile, String> {
-        let source = std::fs::read_to_string(path).map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
+        let source =
+            std::fs::read_to_string(path).map_err(|error| format!("failed to read `{}`: {error}", path.display()))?;
         Lockfile::parse(&source)
     }
 
@@ -350,7 +363,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(manifest.module, "example.com/myproject");
-        assert_eq!(manifest.dependencies, vec![("example.com/team/json".to_string(), DependencySource::Tag("v1.2.0".to_string()))]);
+        assert_eq!(
+            manifest.dependencies,
+            vec![("example.com/team/json".to_string(), DependencySource::Tag("v1.2.0".to_string()))]
+        );
     }
 
     #[test]
@@ -385,26 +401,42 @@ mod tests {
 
     #[test]
     fn manifest_parses_a_branch_dependency() {
-        let manifest = Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/dev\" = { branch = \"main\" }\n").unwrap();
-        assert_eq!(manifest.dependencies, vec![("example.com/team/dev".to_string(), DependencySource::Branch("main".to_string()))]);
+        let manifest =
+            Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/dev\" = { branch = \"main\" }\n")
+                .unwrap();
+        assert_eq!(
+            manifest.dependencies,
+            vec![("example.com/team/dev".to_string(), DependencySource::Branch("main".to_string()))]
+        );
     }
 
     #[test]
     fn manifest_parses_a_rev_dependency() {
-        let manifest = Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/pinned\" = { rev = \"a1b2c3d\" }\n").unwrap();
-        assert_eq!(manifest.dependencies, vec![("example.com/team/pinned".to_string(), DependencySource::Rev("a1b2c3d".to_string()))]);
+        let manifest =
+            Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/pinned\" = { rev = \"a1b2c3d\" }\n")
+                .unwrap();
+        assert_eq!(
+            manifest.dependencies,
+            vec![("example.com/team/pinned".to_string(), DependencySource::Rev("a1b2c3d".to_string()))]
+        );
     }
 
     #[test]
     fn manifest_parses_a_path_dependency() {
-        let manifest = Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/local\" = { path = \"../local\" }\n").unwrap();
-        assert_eq!(manifest.dependencies, vec![("example.com/team/local".to_string(), DependencySource::Path("../local".to_string()))]);
+        let manifest =
+            Manifest::parse("module = \"m\"\n\n[dependencies]\n\"example.com/team/local\" = { path = \"../local\" }\n")
+                .unwrap();
+        assert_eq!(
+            manifest.dependencies,
+            vec![("example.com/team/local".to_string(), DependencySource::Path("../local".to_string()))]
+        );
     }
 
     #[test]
     fn manifest_dependency_table_with_two_keys_is_a_named_error_not_a_panic() {
         let error =
-            Manifest::parse("module = \"m\"\n\n[dependencies]\n\"a\" = { branch = \"main\", rev = \"a1b2c3d\" }\n").unwrap_err();
+            Manifest::parse("module = \"m\"\n\n[dependencies]\n\"a\" = { branch = \"main\", rev = \"a1b2c3d\" }\n")
+                .unwrap_err();
         assert!(error.contains('a'), "{error}");
     }
 

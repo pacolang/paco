@@ -81,7 +81,8 @@ impl<'a> LlvmBackend<'a> {
         module.set_triple(&machine.get_triple());
         module.set_data_layout(&machine.get_target_data().get_data_layout());
         let locator = self.sources.map(paco_mir::SourceLocator::new);
-        let mut generator = Generator::new(context, &module, self.layouts, locator.as_ref(), target.profile == Profile::Debug);
+        let mut generator =
+            Generator::new(context, &module, self.layouts, locator.as_ref(), target.profile == Profile::Debug);
         generator.declare(&self.bodies, &self.imports, &self.externs);
         crate::glue::build(&mut generator, &self.bodies, &self.imports);
         for (name, body) in &self.bodies {
@@ -262,7 +263,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             let function = module.add_function(name, generator.fn_type(&params, None), Some(Linkage::External));
             for attribute in ["noreturn", "cold"] {
                 let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(attribute);
-                function.add_attribute(inkwell::attributes::AttributeLoc::Function, context.create_enum_attribute(kind, 0));
+                function
+                    .add_attribute(inkwell::attributes::AttributeLoc::Function, context.create_enum_attribute(kind, 0));
             }
         }
         generator
@@ -299,8 +301,16 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         let Some(debug) = &self.debug_info else { return };
         debug.builder.finalize();
         let i32_ = self.context.i32_type();
-        self.module.add_basic_value_flag("Debug Info Version", inkwell::module::FlagBehavior::Warning, i32_.const_int(3, false));
-        self.module.add_basic_value_flag("Dwarf Version", inkwell::module::FlagBehavior::Warning, i32_.const_int(4, false));
+        self.module.add_basic_value_flag(
+            "Debug Info Version",
+            inkwell::module::FlagBehavior::Warning,
+            i32_.const_int(3, false),
+        );
+        self.module.add_basic_value_flag(
+            "Dwarf Version",
+            inkwell::module::FlagBehavior::Warning,
+            i32_.const_int(4, false),
+        );
     }
 
     /// Attaches a subprogram for `body` to `function` and sets the location
@@ -476,7 +486,12 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         self.fn_type(&params, self.llvm_ty(&body.return_ty))
     }
 
-    fn declare(&mut self, bodies: &[(String, Body)], imports: &[(String, Body)], externs: &[(String, Vec<Type>, Type)]) {
+    fn declare(
+        &mut self,
+        bodies: &[(String, Body)],
+        imports: &[(String, Body)],
+        externs: &[(String, Vec<Type>, Type)],
+    ) {
         let i64_ty: BasicTypeEnum<'ctx> = self.i64().into();
         for (name, params, returns) in FFI_FUNCTIONS {
             let ret: Option<BasicTypeEnum<'ctx>> = match returns {
@@ -499,13 +514,22 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
     }
 
-    pub(crate) fn runtime_fn(&self, name: &str, params: &[BasicTypeEnum<'ctx>], ret: Option<BasicTypeEnum<'ctx>>) -> FunctionValue<'ctx> {
+    pub(crate) fn runtime_fn(
+        &self,
+        name: &str,
+        params: &[BasicTypeEnum<'ctx>],
+        ret: Option<BasicTypeEnum<'ctx>>,
+    ) -> FunctionValue<'ctx> {
         self.module
             .get_function(name)
             .unwrap_or_else(|| self.module.add_function(name, self.fn_type(params, ret), Some(Linkage::External)))
     }
 
-    pub(crate) fn call(&self, function: FunctionValue<'ctx>, args: &[BasicValueEnum<'ctx>]) -> Option<BasicValueEnum<'ctx>> {
+    pub(crate) fn call(
+        &self,
+        function: FunctionValue<'ctx>,
+        args: &[BasicValueEnum<'ctx>],
+    ) -> Option<BasicValueEnum<'ctx>> {
         let params = function.get_type().get_param_types();
         let args: Vec<BasicMetadataValueEnum<'ctx>> = args
             .iter()
@@ -561,7 +585,12 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         unsafe { self.builder.build_gep(self.i8(), base, &[offset], "").expect("gep") }
     }
 
-    pub(crate) fn load(&self, ty: BasicTypeEnum<'ctx>, address: PointerValue<'ctx>, offset: i64) -> BasicValueEnum<'ctx> {
+    pub(crate) fn load(
+        &self,
+        ty: BasicTypeEnum<'ctx>,
+        address: PointerValue<'ctx>,
+        offset: i64,
+    ) -> BasicValueEnum<'ctx> {
         let load = self.builder.build_load(ty, self.offset(address, offset), "").expect("load");
         load.as_instruction_value().expect("load instruction").set_alignment(1).expect("alignment");
         load
@@ -602,7 +631,6 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         self.builder.build_unreachable().expect("unreachable");
     }
 
-
     pub(crate) fn entry_alloca(&self, entry: BasicBlock<'ctx>, size: u64, align: u64) -> PointerValue<'ctx> {
         let builder = self.context.create_builder();
         match entry.get_first_instruction() {
@@ -622,8 +650,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         self.begin_debug_scope(name, function, body);
         self.locations = (0..body.blocks.len())
             .map(|block| {
-                let statements =
-                    (0..body.blocks[block].statements.len()).map(|index| self.locate(body.statement_span(block, index))).collect();
+                let statements = (0..body.blocks[block].statements.len())
+                    .map(|index| self.locate(body.statement_span(block, index)))
+                    .collect();
                 (statements, self.locate(body.terminator_span(block)))
             })
             .collect();
@@ -991,7 +1020,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     fn statement(&self, frame: &Frame<'ctx, '_>, statement: &Statement) {
         match statement {
             Statement::Assign(place, rvalue) => {
-                if matches!(place, Place::Local(local) if matches!(frame.body.locals[local.0 as usize].ty, Type::Unit | Type::Never)) {
+                if matches!(place, Place::Local(local) if matches!(frame.body.locals[local.0 as usize].ty, Type::Unit | Type::Never))
+                {
                     return;
                 }
                 let value = match rvalue {
@@ -1064,7 +1094,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             }
             Rvalue::Aggregate { ty, variant, fields } => self.aggregate(frame, ty, variant.as_deref(), fields),
             Rvalue::Math(op, args) => {
-                let Type::Float(width) = self.operand_ty(frame, &args[0]) else { panic!("`{}` needs a float receiver", op.name()) };
+                let Type::Float(width) = self.operand_ty(frame, &args[0]) else {
+                    panic!("`{}` needs a float receiver", op.name())
+                };
                 let values: Vec<_> = args.iter().map(|arg| self.operand(frame, arg)).collect();
                 self.math(*op, &values, width)
             }
@@ -1093,7 +1125,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
     }
 
-    fn aggregate(&self, frame: &Frame<'ctx, '_>, ty: &Type, variant: Option<&str>, fields: &[Operand]) -> BasicValueEnum<'ctx> {
+    fn aggregate(
+        &self,
+        frame: &Frame<'ctx, '_>,
+        ty: &Type,
+        variant: Option<&str>,
+        fields: &[Operand],
+    ) -> BasicValueEnum<'ctx> {
         match (ty, variant) {
             (Type::Struct(name, args), None) => {
                 let layout = self.layouts.struct_layout(name, args);
@@ -1194,9 +1232,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         match ty {
             Type::Float(_) => {
                 let (left, right) = (left.into_float_value(), right.into_float_value());
-                let compare = |predicate| {
-                    self.bool_value(builder.build_float_compare(predicate, left, right, "").expect("fcmp"))
-                };
+                let compare =
+                    |predicate| self.bool_value(builder.build_float_compare(predicate, left, right, "").expect("fcmp"));
                 match op {
                     BinOp::Add => builder.build_float_add(left, right, "").expect("fadd").into(),
                     BinOp::Sub => builder.build_float_sub(left, right, "").expect("fsub").into(),
@@ -1254,7 +1291,14 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     /// Wrapping in release, panicking on overflow in debug.
-    fn checked(&self, frame: &Frame<'ctx, '_>, op: BinOp, left: IntValue<'ctx>, right: IntValue<'ctx>, signed: bool) -> BasicValueEnum<'ctx> {
+    fn checked(
+        &self,
+        frame: &Frame<'ctx, '_>,
+        op: BinOp,
+        left: IntValue<'ctx>,
+        right: IntValue<'ctx>,
+        signed: bool,
+    ) -> BasicValueEnum<'ctx> {
         let builder = &self.builder;
         if frame.body.profile == Profile::Release {
             return match op {
@@ -1276,7 +1320,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     /// The wrapped result and the overflow flag of an add, subtract or multiply.
-    fn with_overflow(&self, op: BinOp, left: IntValue<'ctx>, right: IntValue<'ctx>, signed: bool) -> (BasicValueEnum<'ctx>, IntValue<'ctx>) {
+    fn with_overflow(
+        &self,
+        op: BinOp,
+        left: IntValue<'ctx>,
+        right: IntValue<'ctx>,
+        signed: bool,
+    ) -> (BasicValueEnum<'ctx>, IntValue<'ctx>) {
         let name = match (op, signed) {
             (BinOp::Add | BinOp::AddOverflows, true) => "llvm.sadd.with.overflow",
             (BinOp::Add | BinOp::AddOverflows, false) => "llvm.uadd.with.overflow",
@@ -1296,14 +1346,25 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     /// Panics in debug on an amount outside `0..bits`; masks it in release.
-    fn shift(&self, frame: &Frame<'ctx, '_>, op: BinOp, left: IntValue<'ctx>, right: IntValue<'ctx>, signed: bool) -> BasicValueEnum<'ctx> {
+    fn shift(
+        &self,
+        frame: &Frame<'ctx, '_>,
+        op: BinOp,
+        left: IntValue<'ctx>,
+        right: IntValue<'ctx>,
+        signed: bool,
+    ) -> BasicValueEnum<'ctx> {
         let builder = &self.builder;
         let bits = left.get_type().get_bit_width();
         let amount_ty = right.get_type();
         if frame.body.profile == Profile::Debug {
             let limit = amount_ty.const_int(u64::from(bits), false);
             let overflow = builder.build_int_compare(IntPredicate::UGE, right, limit, "").expect("icmp");
-            let message = if op == BinOp::Shl { "attempt to shift left with overflow" } else { "attempt to shift right with overflow" };
+            let message = if op == BinOp::Shl {
+                "attempt to shift left with overflow"
+            } else {
+                "attempt to shift right with overflow"
+            };
             self.panic_if(frame.function, overflow, message);
         }
         let masked = builder.build_and(right, amount_ty.const_int(u64::from(bits - 1), false), "").expect("and");
@@ -1316,7 +1377,14 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     /// Panics on a zero divisor and on signed `MIN / -1`; `MIN % -1` is 0.
-    fn divide(&self, frame: &Frame<'ctx, '_>, op: BinOp, left: IntValue<'ctx>, right: IntValue<'ctx>, signed: bool) -> BasicValueEnum<'ctx> {
+    fn divide(
+        &self,
+        frame: &Frame<'ctx, '_>,
+        op: BinOp,
+        left: IntValue<'ctx>,
+        right: IntValue<'ctx>,
+        signed: bool,
+    ) -> BasicValueEnum<'ctx> {
         let builder = &self.builder;
         let ty = left.get_type();
         let zero = builder.build_int_compare(IntPredicate::EQ, right, ty.const_zero(), "").expect("icmp");
@@ -1337,7 +1405,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             self.panic_if(frame.function, overflow, "attempt to divide with overflow");
             return builder.build_int_signed_div(left, right, "").expect("sdiv").into();
         }
-        let safe_right = builder.build_select(minus_one, ty.const_int(1, false), right, "").expect("select").into_int_value();
+        let safe_right =
+            builder.build_select(minus_one, ty.const_int(1, false), right, "").expect("select").into_int_value();
         let remainder = builder.build_int_signed_rem(left, safe_right, "").expect("srem");
         builder.build_select(minus_one, ty.const_zero(), remainder, "").expect("select")
     }
@@ -1372,7 +1441,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         let f64_ty = self.context.f64_type();
         match width {
             FloatWidth::F64 => value,
-            FloatWidth::F32 => self.builder.build_float_ext(value.into_float_value(), f64_ty, "").expect("fpext").into(),
+            FloatWidth::F32 => {
+                self.builder.build_float_ext(value.into_float_value(), f64_ty, "").expect("fpext").into()
+            }
             small => {
                 let i32_ty = self.context.i32_type();
                 let bits = self.builder.build_int_z_extend(value.into_int_value(), i32_ty, "").expect("zext");
@@ -1385,9 +1456,11 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     fn f64_to_float(&self, value: BasicValueEnum<'ctx>, width: FloatWidth) -> BasicValueEnum<'ctx> {
         match width {
             FloatWidth::F64 => value,
-            FloatWidth::F32 => {
-                self.builder.build_float_trunc(value.into_float_value(), self.context.f32_type(), "").expect("fptrunc").into()
-            }
+            FloatWidth::F32 => self
+                .builder
+                .build_float_trunc(value.into_float_value(), self.context.f32_type(), "")
+                .expect("fptrunc")
+                .into(),
             small => {
                 let i32_ty = self.context.i32_type();
                 let code = i32_ty.const_int(small_float_code(small), false);
@@ -1472,7 +1545,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 let value = self.operand(frame, discriminant).into_int_value();
                 let cases: Vec<_> = targets
                     .iter()
-                    .map(|(case, target)| (value.get_type().const_int(*case as u64, true), frame.blocks[block_index(*target)]))
+                    .map(|(case, target)| {
+                        (value.get_type().const_int(*case as u64, true), frame.blocks[block_index(*target)])
+                    })
                     .collect();
                 builder.build_switch(value, frame.blocks[block_index(*otherwise)], &cases).expect("switch");
             }
@@ -1493,7 +1568,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     let data = self.load(self.ptr().into(), base, i64::from(SLICE_DATA_OFFSET));
                     self.write_place(frame, destination.as_ref().expect("returns a value"), data);
                 } else {
-                    let function = self.module.get_function(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
+                    let function =
+                        self.module.get_function(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
                     let mut values = Vec::with_capacity(args.len() + 1);
                     if let Some(place) = destination {
                         let result_ty = self.place_ty(frame, place);
@@ -1623,7 +1699,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 if op == BinOp::Eq {
                     return equal.into();
                 }
-                let bit = self.builder.build_int_compare(IntPredicate::EQ, equal, self.i8().const_zero(), "").expect("icmp");
+                let bit =
+                    self.builder.build_int_compare(IntPredicate::EQ, equal, self.i8().const_zero(), "").expect("icmp");
                 self.bool_value(bit)
             }
             BinOp::Add => {
@@ -1641,7 +1718,11 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             return true;
         }
         if let Some(entry) = network_entry(name) {
-            let first = if name == "tcp_listen" { self.operand(frame, &args[0]) } else { self.cell_pointer(frame, &args[0]).into() };
+            let first = if name == "tcp_listen" {
+                self.operand(frame, &args[0])
+            } else {
+                self.cell_pointer(frame, &args[0]).into()
+            };
             match name {
                 "tcp_listen" | "TcpListener::accept" => {
                     let handle = self.call_runtime(entry, &[first], Some(self.ptr().into())).expect("a handle");
@@ -1715,9 +1796,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 self.write_place(frame, destination(), written);
             }
             "rt_wait_fd" => {
-                let status = self
-                    .call_runtime(&runtime_name, &values, Some(self.context.i32_type().into()))
-                    .expect("i32");
+                let status =
+                    self.call_runtime(&runtime_name, &values, Some(self.context.i32_type().into())).expect("i32");
                 self.write_place(frame, destination(), status);
             }
             "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes" => {
@@ -1736,7 +1816,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         true
     }
 
-    fn option_builtin(&self, frame: &Frame<'ctx, '_>, runtime_name: &str, mut values: Vec<BasicValueEnum<'ctx>>, destination: &Place) {
+    fn option_builtin(
+        &self,
+        frame: &Frame<'ctx, '_>,
+        runtime_name: &str,
+        mut values: Vec<BasicValueEnum<'ctx>>,
+        destination: &Place,
+    ) {
         let (name, args) = enum_name_of(&self.place_ty(frame, destination));
         let layout = self.layouts.enum_layout(&name, &args);
         let address = self.entry_alloca(frame.entry, layout.size, layout.align);
@@ -1748,7 +1834,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             .into_int_value();
         let some = self.int(self.layouts.enum_variant_index(&name, &args, "Some") as i64);
         let none = self.int(self.layouts.enum_variant_index(&name, &args, "None") as i64);
-        let is_found = self.builder.build_int_compare(IntPredicate::NE, found, found.get_type().const_zero(), "").expect("icmp");
+        let is_found =
+            self.builder.build_int_compare(IntPredicate::NE, found, found.get_type().const_zero(), "").expect("icmp");
         let tag = self.builder.build_select(is_found, some, none, "").expect("select");
         self.store(address, 0, tag);
         self.write_place(frame, destination, address.into());
@@ -2026,14 +2113,17 @@ fn place_strings(place: &Place, out: &mut Vec<String>) {
 
 fn rvalue_strings(rvalue: &Rvalue, out: &mut Vec<String>) {
     match rvalue {
-        Rvalue::Use(operand) | Rvalue::UnaryOp(_, operand) | Rvalue::Cast { operand, .. } | Rvalue::Load { address: operand, .. } => {
-            operand_strings(operand, out)
-        }
+        Rvalue::Use(operand)
+        | Rvalue::UnaryOp(_, operand)
+        | Rvalue::Cast { operand, .. }
+        | Rvalue::Load { address: operand, .. } => operand_strings(operand, out),
         Rvalue::BinaryOp(_, left, right) => {
             operand_strings(left, out);
             operand_strings(right, out);
         }
-        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => fields.iter().for_each(|field| operand_strings(field, out)),
+        Rvalue::Aggregate { fields, .. } | Rvalue::Math(_, fields) => {
+            fields.iter().for_each(|field| operand_strings(field, out))
+        }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
         Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Quote { .. } => {}
     }
