@@ -19,7 +19,8 @@ fn cargo_build(runtime: &Path, target: &str, target_dir: &Path, features: &[&str
         command.env("MACOSX_DEPLOYMENT_TARGET", "11.0");
     }
     if !target.ends_with("-msvc") {
-        command.env(format!("CFLAGS_{}", target.replace('-', "_")), "-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0");
+        // gnu17: in C23 (GCC 15's default) glibc headers rename `strtol` to `__isoc23_strtol`, which musl lacks.
+        command.env(format!("CFLAGS_{}", target.replace('-', "_")), "-std=gnu17 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0");
         let cc_variable = format!("CC_{}", target.replace('-', "_"));
         if std::env::var_os(&cc_variable).is_none() {
             command.env(cc_variable, "cc");

@@ -95,11 +95,9 @@ jobs:
       - name: Install BLAS and qemu (Linux)
         if: runner.os == 'Linux'
         timeout-minutes: 8
-        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: libblas-dev qemu-user
-          version: 1
-          execute_install_scripts: true
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libblas-dev qemu-user
 
       - name: Check
         run: cargo check --workspace --no-default-features
@@ -177,11 +175,11 @@ jobs:
         with:
           name: linux-programs-from-macos
           path: cross
-      - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+      - name: Install qemu
         timeout-minutes: 8
-        with:
-          packages: qemu-user
-          version: 1
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-user
       - name: Run them
         run: |
           chmod +x cross/main-*
