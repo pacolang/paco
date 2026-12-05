@@ -3703,7 +3703,7 @@ fn check_function_body(
                 }
                 _ => param_ty.clone(),
             };
-            context.scopes.last_mut().unwrap().insert(
+            context.scopes.last_mut().expect("a function body is checked inside its own scope").insert(
                 id,
                 Binding {
                     ty,
@@ -3886,7 +3886,8 @@ fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionConte
     }
     if let (Pat::Ident(..), Some(value @ Expr::Closure { .. })) = (&statement.pattern, &statement.value)
         && let Some(id) = program.locals.pat(&statement.pattern)
-        && let Some(binding) = context.scopes.last_mut().unwrap().get_mut(&id)
+        && let Some(binding) =
+            context.scopes.last_mut().expect("every construct that binds names pushes a scope first").get_mut(&id)
     {
         binding.closure = Some(value as *const Expr);
     }
@@ -4542,7 +4543,7 @@ fn bind_enum_pattern_types(
         reporter.push(Diagnostic::error("PACO-E0302", span, format!("enum pattern does not match `{enum_name}`")));
         return;
     }
-    let variant_name = path.last().unwrap();
+    let variant_name = path.last().expect("the parser never builds an enum pattern with an empty path");
     let Some(variant) = program
         .enums
         .get(enum_name)
@@ -4646,7 +4647,11 @@ fn bind_or_pattern_types(
         ));
         return;
     }
-    context.scopes.last_mut().unwrap().extend(first.iter().map(|(id, binding)| (*id, binding.clone())));
+    context
+        .scopes
+        .last_mut()
+        .expect("every construct that binds names pushes a scope first")
+        .extend(first.iter().map(|(id, binding)| (*id, binding.clone())));
 }
 
 fn check_match_coverage(
@@ -4842,7 +4847,7 @@ fn infer_select(
                     context
                         .scopes
                         .last_mut()
-                        .unwrap()
+                        .expect("every construct that binds names pushes a scope first")
                         .insert(id, Binding { ty: item_ty, mutable: false, closure: None });
                 }
             }
@@ -7256,7 +7261,11 @@ fn bind_local(pattern: &Pat, ty: Type, mutable: bool, program: &Program, context
             Pat::Ident(name, span) if !mutable => named::open_binding(ty, name, id, *span, program, context),
             _ => ty,
         };
-        context.scopes.last_mut().unwrap().insert(id, Binding { ty, mutable, closure: None });
+        context
+            .scopes
+            .last_mut()
+            .expect("every construct that binds names pushes a scope first")
+            .insert(id, Binding { ty, mutable, closure: None });
     }
 }
 
@@ -7418,13 +7427,20 @@ mod unify_alloc_tests {
         static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
     }
 
+    // SAFETY: every allocation and free goes unchanged to `System`, which
+    // meets `GlobalAlloc`'s contract; counting touches only a const-initialised
+    // thread-local `Cell<usize>`, which neither allocates nor panics.
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            // SAFETY: the caller meets `alloc`'s contract for `layout`, which
+            // is `System.alloc`'s too.
             unsafe { System.alloc(layout) }
         }
 
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: the caller guarantees `ptr` came from this allocator with
+            // `layout`, and every block this allocator hands out is `System`'s.
             unsafe { System.dealloc(ptr, layout) }
         }
     }

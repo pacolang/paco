@@ -731,8 +731,8 @@ impl<'a> Lowerer<'a> {
     }
 
     fn bind(&mut self, id: LocalId, local: Local) {
-        self.scopes.last_mut().unwrap().insert(id, local);
-        self.scope_locals.last_mut().unwrap().push(local);
+        self.scopes.last_mut().expect("lowering a body always has a scope open").insert(id, local);
+        self.scope_locals.last_mut().expect("lowering a body always has a scope open").push(local);
         if !self.typed.atoms_of(id).is_empty() {
             self.bind_atoms(id, local);
         }
@@ -887,7 +887,8 @@ impl<'a> Lowerer<'a> {
         for statement in &block.stmts {
             let first_temp = self.locals.len();
             self.lower_statement(statement);
-            let bound: std::collections::HashSet<Local> = self.scope_locals.last().unwrap().iter().copied().collect();
+            let bound: std::collections::HashSet<Local> =
+                self.scope_locals.last().expect("lower_block just pushed this scope").iter().copied().collect();
             for index in (first_temp..self.locals.len()).rev() {
                 let local = Local(index as u32);
                 if !bound.contains(&local) {
@@ -2637,7 +2638,7 @@ impl<'a> Lowerer<'a> {
                 let condition = self.lower_operand(guard);
                 let rejected = self.reserve_block();
                 self.branch_unless(condition, rejected);
-                (rejected, self.scope_locals.last().unwrap().clone())
+                (rejected, self.scope_locals.last().expect("lowering a body always has a scope open").clone())
             });
             let value = self.lower_operand(&arm.body);
             if let Some(result) = result {

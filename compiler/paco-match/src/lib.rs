@@ -182,7 +182,11 @@ fn pattern_coverage(pattern: &Pat) -> PatternCoverage {
         Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => pattern_coverage(pattern),
         Pat::Literal(literal, _) => PatternCoverage::Covered(CoveredPatterns::key(literal_key(literal))),
         Pat::Enum { path, fields, .. } if path.len() >= 2 && fields.iter().all(is_irrefutable_pattern) => {
-            PatternCoverage::Covered(CoveredPatterns::key(format!("{}::{}", path[0], path.last().unwrap())))
+            PatternCoverage::Covered(CoveredPatterns::key(format!(
+                "{}::{}",
+                path[0],
+                path.last().expect("the guard checked the path has two segments")
+            )))
         }
         Pat::Range { start, end, inclusive, .. } => match int_range(start, end, *inclusive) {
             Some(range) => PatternCoverage::Covered(CoveredPatterns::int_range(range)),

@@ -1361,7 +1361,10 @@ fn check_block(block: &Block, program: &Program, state: &mut OwnershipState, rep
     }
     if state.reachable {
         check_scope_end_escapes(block.span, state, reporter);
-        let drops = droppable_locals_from_scope(state.scopes.last().unwrap(), state.scope_order.last().unwrap());
+        let drops = droppable_locals_from_scope(
+            state.scopes.last().expect("check_block pushed this scope"),
+            state.scope_order.last().expect("check_block pushed this scope"),
+        );
         if !drops.is_empty() {
             program.drops.borrow_mut().insert(ExitPoint::BlockEnd(block as *const Block), drops);
         }
@@ -2184,7 +2187,10 @@ fn consume_block(block: &Block, program: &Program, state: &mut OwnershipState, r
     }
     if state.reachable {
         check_scope_end_escapes(block.span, state, reporter);
-        let drops = droppable_locals_from_scope(state.scopes.last().unwrap(), state.scope_order.last().unwrap());
+        let drops = droppable_locals_from_scope(
+            state.scopes.last().expect("consume_block pushed this scope"),
+            state.scope_order.last().expect("consume_block pushed this scope"),
+        );
         if !drops.is_empty() {
             program.drops.borrow_mut().insert(ExitPoint::BlockEnd(block as *const Block), drops);
         }

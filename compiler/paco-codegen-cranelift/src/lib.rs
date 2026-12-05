@@ -539,6 +539,10 @@ pub fn compile_function<M: Module>(
     );
 }
 
+/// The trap ending a block control never reaches. A `const`, so a code
+/// `TrapCode::user` rejects fails the build instead of a compile.
+const PACO_TRAP: TrapCode = TrapCode::unwrap_user(1);
+
 const PANIC_MESSAGES: [&str; 9] = [
     "division by zero",
     "remainder by zero",
@@ -691,7 +695,7 @@ impl PanicSites {
         };
         let args: Vec<Value> = leading.iter().copied().chain([file, line, column, frame, function]).collect();
         builder.ins().call(entry, &args);
-        builder.ins().trap(TrapCode::user(1).unwrap());
+        builder.ins().trap(PACO_TRAP);
     }
 
     /// Panics with `message` when `condition` is non-zero.
@@ -1845,7 +1849,7 @@ fn compile_terminator<M: Module>(
             // Unreachable dead block after an early exit; MIR still stamps it with
             // a Unit-constant Return even when the real return type isn't Unit.
             (Some(_), Operand::Constant(paco_mir::Constant::Unit)) => {
-                builder.ins().trap(TrapCode::user(1).unwrap());
+                builder.ins().trap(PACO_TRAP);
             }
             (Some(_), operand) if is_real_aggregate(return_ty, cx.layouts) => {
                 let value = compile_owned_as(builder, operand, return_ty, cx);
@@ -1875,7 +1879,7 @@ fn compile_terminator<M: Module>(
             }
         },
         Terminator::Unreachable => {
-            builder.ins().trap(TrapCode::user(1).unwrap());
+            builder.ins().trap(PACO_TRAP);
         }
     }
 }

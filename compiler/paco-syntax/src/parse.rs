@@ -1623,7 +1623,7 @@ impl Parser<'_, '_> {
             Ok(patterns.remove(0))
         } else {
             let start = pat_span(&patterns[0]).start();
-            let end = pat_span(patterns.last().unwrap()).end();
+            let end = pat_span(patterns.last().expect("an or-pattern has at least two alternatives")).end();
             Ok(Pat::Or(patterns, Span::new(self.previous().span.file_id(), start, end)))
         }
     }
