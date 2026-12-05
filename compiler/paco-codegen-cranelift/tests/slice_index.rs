@@ -20,9 +20,11 @@ use paco_types::{IntWidth, Type};
 
 fn jit_module() -> JITModule {
     let mut flag_builder = cranelift_codegen::settings::builder();
-    flag_builder.set("is_pic", "false").unwrap();
+    flag_builder.set("is_pic", "false").expect("is_pic should be a valid Cranelift flag");
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
+    let isa = isa_builder
+        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
+        .expect("host ISA should accept the flags");
     let mut builder = crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names()));
     builder.symbols([
         ("paco_alloc", paco_runtime_ffi::paco_alloc as *const u8),
@@ -98,10 +100,14 @@ fn build_and_run(extra_statements: impl FnOnce(Local, Local, Local, Local, Local
     let mut module = jit_module();
     let layouts = empty_layouts();
     let func_ids =
-        paco_codegen_cranelift::declare_and_define(&mut module, &[("main".to_string(), body)], &[], &layouts).unwrap();
-    module.finalize_definitions().unwrap();
+        paco_codegen_cranelift::declare_and_define(&mut module, &[("main".to_string(), body)], &[], &layouts)
+            .expect("MIR bodies should compile");
+    module.finalize_definitions().expect("JIT definitions should finalize");
     let main_id = func_ids["main"];
     let code = module.get_finalized_function(main_id);
+    // SAFETY: `code` is the finalized address of the `main` body built above with `param_count: 0` and
+    // an `i64` `return_ty`, which is `extern "C" fn() -> i64` under the JIT's default calling convention
+    // (the host's C ABI). `module` owns the code and is still alive when `main_fn` is called.
     let main_fn = unsafe { mem::transmute::<*const u8, extern "C" fn() -> i64>(code) };
     main_fn()
 }

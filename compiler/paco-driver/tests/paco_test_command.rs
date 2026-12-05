@@ -5,9 +5,12 @@ use paco_driver::{Cli, run};
 
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos();
     dir.push(format!("paco_test_command_{name}_{}_{suffix}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("temp dir should be creatable");
     dir
 }
 

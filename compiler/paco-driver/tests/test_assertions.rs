@@ -6,10 +6,10 @@
 use paco_driver::run_program;
 
 fn run_status(source: &str) -> (String, String, Option<i32>) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
     let file = dir.path().join("main.paco");
-    std::fs::write(&file, source).unwrap();
-    let (output, status) = run_program(&file, &[]).unwrap();
+    std::fs::write(&file, source).expect("test source should be writable");
+    let (output, status) = run_program(&file, &[]).expect("program should build and run");
     (output.stdout, output.stderr, status)
 }
 

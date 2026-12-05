@@ -9,16 +9,22 @@ use paco_driver::{Cli, run};
 
 fn cases() -> Vec<PathBuf> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/numerics");
-    let mut cases: Vec<PathBuf> = fs::read_dir(root).unwrap().map(|entry| entry.unwrap().path()).collect();
+    let mut cases: Vec<PathBuf> = fs::read_dir(root)
+        .expect("conformance directory should be readable")
+        .map(|entry| entry.expect("directory entry should be readable").path())
+        .collect();
     cases.sort();
     cases
 }
 
 fn copy_to_temp(case: &std::path::Path) -> PathBuf {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-    let name = case.file_name().unwrap().to_string_lossy();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos();
+    let name = case.file_name().expect("case directory should have a name").to_string_lossy();
     let path = std::env::temp_dir().join(format!("paco_numerics_{name}_{}_{nanos}.paco", std::process::id()));
-    fs::copy(case.join("input.paco"), &path).unwrap();
+    fs::copy(case.join("input.paco"), &path).expect("conformance input should be copyable");
     path
 }
 

@@ -15,7 +15,7 @@ fn address_sanitizer_available(scratch: &Path) -> bool {
         return false;
     }
     let source = scratch.join("probe.c");
-    fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    fs::write(&source, "int main(void) { return 0; }\n").expect("probe source should be writable");
     Command::new("cc")
         .arg("-fsanitize=address")
         .arg(&source)
@@ -26,14 +26,14 @@ fn address_sanitizer_available(scratch: &Path) -> bool {
 }
 
 fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
+    fs::create_dir_all(to).expect("copy destination should be creatable");
+    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        if entry.file_type().expect("file type should be readable").is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), target).unwrap();
+            fs::copy(entry.path(), target).expect("file should be copyable");
         }
     }
 }

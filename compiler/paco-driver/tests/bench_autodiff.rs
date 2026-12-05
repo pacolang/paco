@@ -6,7 +6,7 @@ fn median_seconds(binary: &Path) -> f64 {
     let mut times: Vec<f64> = (0..5)
         .map(|_| {
             let start = Instant::now();
-            let output = Command::new(binary).output().unwrap();
+            let output = Command::new(binary).output().expect("compiled binary should run");
             assert!(output.status.success());
             start.elapsed().as_secs_f64()
         })
@@ -16,7 +16,12 @@ fn median_seconds(binary: &Path) -> f64 {
 }
 
 fn build(input: &Path, flags: &[&str]) {
-    let output = Command::new(env!("CARGO_BIN_EXE_paco")).arg("build").args(flags).arg(input).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_paco"))
+        .arg("build")
+        .args(flags)
+        .arg(input)
+        .output()
+        .expect("paco binary should run");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 

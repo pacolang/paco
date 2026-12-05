@@ -9,7 +9,7 @@ fn emitted_codes(compiler_dir: &Path) -> BTreeSet<String> {
         .filter_map(Result::ok)
         .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "rs"))
     {
-        let source = std::fs::read_to_string(entry.path()).unwrap();
+        let source = std::fs::read_to_string(entry.path()).expect("compiler source should be readable");
         let mut rest = source.as_str();
         while let Some(at) = rest.find("PACO-") {
             rest = &rest[at + 5..];

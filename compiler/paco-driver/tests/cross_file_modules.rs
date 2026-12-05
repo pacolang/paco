@@ -6,12 +6,15 @@ use paco_driver::{Cli, run};
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
     dir.push(format!("paco_cross_file_{}_{}_{}", name, std::process::id(), monotonic_suffix()));
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("temp dir should be creatable");
     dir
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }
 
 #[test]
@@ -163,14 +166,14 @@ fn a_prelude_injected_function_resolves_and_runs_with_no_use() {
 }
 
 fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
+    fs::create_dir_all(to).expect("copy destination should be creatable");
+    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        if entry.file_type().expect("file type should be readable").is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), target).unwrap();
+            fs::copy(entry.path(), target).expect("file should be copyable");
         }
     }
 }

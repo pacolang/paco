@@ -14,9 +14,12 @@ use paco_driver::{
 
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos();
     dir.push(format!("paco_fix_{}_{}_{}", name, std::process::id(), suffix));
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("temp dir should be creatable");
     dir
 }
 
@@ -86,8 +89,8 @@ fn throwaway_repo(name: &str, module_file_name: &str, module_source: &str) -> Pa
     git(&dir, &["init", "--quiet"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
-    fs::create_dir_all(dir.join("src")).unwrap();
-    fs::write(dir.join("src").join(module_file_name), module_source).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("src dir should be creatable");
+    fs::write(dir.join("src").join(module_file_name), module_source).expect("dependency source should be writable");
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "--quiet", "-m", "init"]);
     git(&dir, &["tag", LIBRARY_TAG]);
@@ -125,10 +128,10 @@ fn prefetch_library(
         module_path,
         LIBRARY_TAG,
         RefKind::TagOrBranch,
-        repo.to_str().unwrap(),
+        repo.to_str().expect("temp path should be UTF-8"),
         None,
     )
-    .unwrap();
+    .expect("library should fetch from the local repo");
     let mut lockfile =
         manifest::Lockfile::read(&program_dir.join("paco.lock")).unwrap_or(manifest::Lockfile { packages: Vec::new() });
     lockfile.packages.push(manifest::LockedPackage {
@@ -137,7 +140,7 @@ fn prefetch_library(
         commit: fetched.commit,
         ..Default::default()
     });
-    lockfile.write(&program_dir.join("paco.lock")).unwrap();
+    lockfile.write(&program_dir.join("paco.lock")).expect("lock file should be writable");
 }
 
 #[test]

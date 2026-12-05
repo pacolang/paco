@@ -5,20 +5,25 @@ use std::process::{Command, Output};
 fn scratch(name: &str, source: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("paco-backend-parity-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("temp dir should be creatable");
     let input = dir.join("input.paco");
-    fs::write(&input, source).unwrap();
+    fs::write(&input, source).expect("test source should be writable");
     input
 }
 
 fn paco_build(input: &Path, flags: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_paco")).arg("build").args(flags).arg(input).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_paco"))
+        .arg("build")
+        .args(flags)
+        .arg(input)
+        .output()
+        .expect("paco binary should run")
 }
 
 fn build_and_run(input: &Path, flags: &[&str]) -> Output {
     let build = paco_build(input, flags);
     assert!(build.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&build.stderr));
-    Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).output().unwrap()
+    Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).output().expect("compiled binary should run")
 }
 
 const OVERFLOW: &str = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\nfn mul(a: i64, b: i64) -> i64 {\n    a * b\n}\n\nfn main() {\n    let a: i32 = 2147483647;\n    let b: i32 = 1;\n    print(add(a, b));\n    let big: i64 = 4611686018427387904;\n    print(mul(big, 4));\n    let small: u8 = 250;\n    let step: u8 = 10;\n    print(small + step);\n}\n";
@@ -167,14 +172,14 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
 }
 
 fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
+    fs::create_dir_all(to).expect("copy destination should be creatable");
+    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        if entry.file_type().expect("file type should be readable").is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), target).unwrap();
+            fs::copy(entry.path(), target).expect("file should be copyable");
         }
     }
 }

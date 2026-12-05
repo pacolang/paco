@@ -6,11 +6,19 @@ use paco_driver::{Cli, run};
 fn assert_run_matches_release_llvm(name: &str, source: &str) -> String {
     let file = write_temp_paco(name, source);
 
-    let run_cli = Cli::try_parse_from(["paco", "run", file.to_str().unwrap()]).unwrap();
+    let run_cli = Cli::try_parse_from(["paco", "run", file.to_str().expect("temp path should be UTF-8")])
+        .expect("command line should parse");
     let run_output = run(run_cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
 
-    let build_cli =
-        Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", file.to_str().unwrap()]).unwrap();
+    let build_cli = Cli::try_parse_from([
+        "paco",
+        "build",
+        "--release",
+        "--backend",
+        "llvm",
+        file.to_str().expect("temp path should be UTF-8"),
+    ])
+    .expect("command line should parse");
     run(build_cli).unwrap_or_else(|error| panic!("`paco build` failed: {error}"));
 
     let binary_path = file.with_extension(std::env::consts::EXE_EXTENSION);
@@ -161,10 +169,13 @@ fn core_conformance_cases_match_in_both_backends() {
 fn write_temp_paco(name: &str, source: &str) -> PathBuf {
     let mut path = std::env::temp_dir();
     path.push(format!("paco_differential_corpus_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).unwrap();
+    fs::write(&path, source).expect("test source should be writable");
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }

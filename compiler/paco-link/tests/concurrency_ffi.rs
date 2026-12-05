@@ -8,7 +8,7 @@ use std::process::Command;
 
 use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, UserFuncName, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
-use cranelift_module::{Linkage, Module, default_libcall_names};
+use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 fn temp_path(name: &str, extension: &str) -> PathBuf {
@@ -18,7 +18,10 @@ fn temp_path(name: &str, extension: &str) -> PathBuf {
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }
 
 #[test]
@@ -49,33 +52,7 @@ fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
     };
     let join_func = module.declare_function("paco_rt_join", Linkage::Import, &join_sig).unwrap();
 
-    // The spawned thunk: fn(captures_ptr, result_out) — writes a known
-    // pattern (42) into `result_out` as an `i64`, ignoring captures.
-    let thunk_sig = {
-        let mut sig = module.make_signature();
-        sig.params.push(AbiParam::new(pointer_type));
-        sig.params.push(AbiParam::new(pointer_type));
-        sig
-    };
-    let thunk_func = module.declare_function("thunk", Linkage::Export, &thunk_sig).unwrap();
-    {
-        let mut ctx = module.make_context();
-        ctx.func.signature = thunk_sig;
-        ctx.func.name = UserFuncName::user(0, thunk_func.as_u32());
-        let mut fb_ctx = FunctionBuilderContext::new();
-        let mut builder = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
-        let block = builder.create_block();
-        builder.append_block_params_for_function_params(block);
-        builder.switch_to_block(block);
-        let result_out = builder.block_params(block)[1];
-        let value = builder.ins().iconst(types::I64, 42);
-        builder.ins().store(MemFlagsData::trusted(), value, result_out, 0);
-        builder.ins().return_(&[]);
-        builder.seal_all_blocks();
-        builder.finalize(module.target_config());
-        module.define_function(thunk_func, &mut ctx).unwrap();
-        module.clear_context(&mut ctx);
-    }
+    let thunk_func = define_thunk(&mut module, pointer_type);
 
     // __paco_entry: spawn(thunk), join it, return the joined value as the
     // process exit code — the runtime's `paco_rt_main` calls `paco_rt_init`
@@ -146,4 +123,33 @@ fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
 
     let status = Command::new(&exe_path).status().expect("compiled binary should run");
     assert_eq!(status.code().expect("process should exit normally"), 42);
+}
+
+/// The spawned thunk: fn(captures_ptr, result_out) — writes a known
+/// pattern (42) into `result_out` as an `i64`, ignoring captures.
+fn define_thunk(module: &mut ObjectModule, pointer_type: types::Type) -> FuncId {
+    let thunk_sig = {
+        let mut sig = module.make_signature();
+        sig.params.push(AbiParam::new(pointer_type));
+        sig.params.push(AbiParam::new(pointer_type));
+        sig
+    };
+    let thunk_func = module.declare_function("thunk", Linkage::Export, &thunk_sig).expect("thunk should declare");
+    let mut ctx = module.make_context();
+    ctx.func.signature = thunk_sig;
+    ctx.func.name = UserFuncName::user(0, thunk_func.as_u32());
+    let mut fb_ctx = FunctionBuilderContext::new();
+    let mut builder = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
+    let block = builder.create_block();
+    builder.append_block_params_for_function_params(block);
+    builder.switch_to_block(block);
+    let result_out = builder.block_params(block)[1];
+    let value = builder.ins().iconst(types::I64, 42);
+    builder.ins().store(MemFlagsData::trusted(), value, result_out, 0);
+    builder.ins().return_(&[]);
+    builder.seal_all_blocks();
+    builder.finalize(module.target_config());
+    module.define_function(thunk_func, &mut ctx).expect("thunk should compile");
+    module.clear_context(&mut ctx);
+    thunk_func
 }

@@ -68,7 +68,12 @@ fn json_string(text: &str, at: usize) -> (String, usize) {
 
 fn number_after(text: &str, key: &str) -> usize {
     let at = text.find(key).unwrap_or_else(|| panic!("no {key} in {text}")) + key.len();
-    text[at..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+    text[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .expect("number in the JSON should parse")
 }
 
 /// The edits of the first fix of the first diagnostic with `code`.
@@ -83,7 +88,7 @@ fn first_fix(json: &str, code: &str) -> Vec<(usize, usize, String)> {
     for edit in edits.split("{\"file\"").skip(1) {
         let start = number_after(edit, "\"start\":");
         let end = number_after(edit, "\"end\":");
-        let at = edit.find("\"replacement\":").unwrap() + "\"replacement\":".len();
+        let at = edit.find("\"replacement\":").expect("edit should have a replacement") + "\"replacement\":".len();
         out.push((start, end, json_string(edit, at).0));
     }
     out

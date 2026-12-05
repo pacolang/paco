@@ -24,30 +24,30 @@ fn copy_bins(bin_dir: &Path) -> PathBuf {
     let mut launcher = None;
     for (name, source) in [("paco", env!("CARGO_BIN_EXE_paco")), ("paco-compile", env!("CARGO_BIN_EXE_paco-compile"))] {
         let dest = bin_dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-        fs::copy(source, &dest).unwrap();
+        fs::copy(source, &dest).expect("binary should be copyable into the fake distribution");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mut perms = fs::metadata(&dest).unwrap().permissions();
+            let mut perms = fs::metadata(&dest).expect("copied binary metadata should be readable").permissions();
             perms.set_mode(0o755);
-            fs::set_permissions(&dest, perms).unwrap();
+            fs::set_permissions(&dest, perms).expect("copied binary should be made executable");
         }
         if name == "paco" {
             launcher = Some(dest);
         }
     }
-    launcher.unwrap()
+    launcher.expect("the `paco` launcher should be among the copied binaries")
 }
 
 fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
+    fs::create_dir_all(to).expect("copy destination should be creatable");
+    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        if entry.file_type().expect("file type should be readable").is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), &target).unwrap();
+            fs::copy(entry.path(), &target).expect("file should be copyable");
         }
     }
 }

@@ -13,11 +13,11 @@ fn eval(source: &str) -> Result<ComptimeValue, String> {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     let typed =
         infer_module(&module, &mut reporter).unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
-    let drops = paco_borrow::analyze_module(&module, &mut reporter).unwrap();
+    let drops = paco_borrow::analyze_module(&module, &mut reporter).expect("module should borrow-check");
     let registry = TypeRegistry::from_module(&module);
     let layouts = TypeLayouts::from_module(&module);
     let mut bodies: HashMap<String, Rc<Body>> = HashMap::new();

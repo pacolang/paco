@@ -13,8 +13,8 @@ fn parse() -> Module {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", SOURCE);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    parse_module(&tokens, &mut reporter).unwrap()
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    parse_module(&tokens, &mut reporter).expect("source should parse")
 }
 
 fn function<'m>(module: &'m Module, name: &str) -> &'m FnDecl {
@@ -25,7 +25,7 @@ fn function<'m>(module: &'m Module, name: &str) -> &'m FnDecl {
             Item::Fn(function) if function.name == name => Some(function),
             _ => None,
         })
-        .unwrap()
+        .expect("source should define the requested function")
 }
 
 fn quotes(body: &Body) -> usize {

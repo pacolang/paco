@@ -14,8 +14,8 @@ fn compiled_ir_text(source: &str, profile: Profile) -> String {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
@@ -34,16 +34,20 @@ fn compiled_ir_text(source: &str, profile: Profile) -> String {
     let (body, _outlined) = paco_mir::lower_function(function, &typed, &registry, &drops, &layouts, profile);
 
     let mut flag_builder = cranelift_codegen::settings::builder();
-    flag_builder.set("is_pic", "false").unwrap();
+    flag_builder.set("is_pic", "false").expect("is_pic should be a valid Cranelift flag");
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
+    let isa = isa_builder
+        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
+        .expect("host ISA should accept the flags");
     let mut jit_module = JITModule::new(crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names())));
     let sig = {
         let mut sig = jit_module.make_signature();
         sig.returns.push(cranelift_codegen::ir::AbiParam::new(cranelift_codegen::ir::types::I64));
         sig
     };
-    let func_id = jit_module.declare_function("main", cranelift_module::Linkage::Export, &sig).unwrap();
+    let func_id = jit_module
+        .declare_function("main", cranelift_module::Linkage::Export, &sig)
+        .expect("main should be declarable in the JIT module");
 
     let mut ctx = Context::new();
     ctx.func.signature = sig;

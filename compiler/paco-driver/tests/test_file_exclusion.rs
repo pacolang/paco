@@ -4,17 +4,20 @@ use paco_driver::run_program;
 /// `src/amount_test.paco` beside it; `main.paco` only `use`s `src::amount`,
 /// never `src::amount_test`.
 fn project(with_test_file: bool) -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join("src")).unwrap();
-    std::fs::write(dir.path().join("src/amount.paco"), "pub fn value() -> i64 { 42 }\n").unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
+    std::fs::create_dir_all(dir.path().join("src")).expect("src dir should be creatable");
+    std::fs::write(dir.path().join("src/amount.paco"), "pub fn value() -> i64 { 42 }\n")
+        .expect("test source should be writable");
     if with_test_file {
         // An unreferenced helper: if this file were ever discovered and
         // compiled, its distinct name would be visible to nothing, but a
         // compile error (e.g. a clashing definition) would still surface.
-        std::fs::write(dir.path().join("src/amount_test.paco"), "fn value() -> i64 { 0 - 1 }\n").unwrap();
+        std::fs::write(dir.path().join("src/amount_test.paco"), "fn value() -> i64 { 0 - 1 }\n")
+            .expect("test source should be writable");
     }
     let entry = dir.path().join("main.paco");
-    std::fs::write(&entry, "use src::amount;\n\nfn main() {\n    print(amount::value());\n}\n").unwrap();
+    std::fs::write(&entry, "use src::amount;\n\nfn main() {\n    print(amount::value());\n}\n")
+        .expect("test source should be writable");
     (dir, entry)
 }
 
