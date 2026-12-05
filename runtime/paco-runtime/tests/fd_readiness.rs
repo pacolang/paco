@@ -1,7 +1,7 @@
 #![cfg(unix)]
 
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,13 +14,12 @@ fn a_task_waiting_on_a_raw_fd_wakes_only_once_the_peer_writes() {
     let runtime = Arc::new(Runtime::new(1));
     let (reader, mut writer) = UnixStream::pair().unwrap();
     reader.set_nonblocking(true).unwrap();
-    let reader_fd = reader.as_raw_fd();
     let woke = Arc::new(AtomicBool::new(false));
 
     let runtime_for_task = runtime.clone();
     let woke_for_task = woke.clone();
     let handle = spawn(&runtime, move || {
-        runtime_for_task.wait_fd(reader_fd, Interest::Readable).unwrap();
+        runtime_for_task.wait_fd(reader.as_fd(), Interest::Readable).unwrap();
         woke_for_task.store(true, Ordering::Release);
         let mut reader = reader;
         let mut byte = [0u8; 1];
@@ -47,11 +46,10 @@ fn a_hundred_tasks_waiting_on_separate_pipes_all_wake() {
         .map(|_| {
             let (reader, mut writer) = UnixStream::pair().unwrap();
             reader.set_nonblocking(true).unwrap();
-            let reader_fd = reader.as_raw_fd();
             let runtime_for_task = runtime.clone();
             std::thread::spawn(move || writer.write_all(&[1]).unwrap());
             spawn(&runtime, move || {
-                runtime_for_task.wait_fd(reader_fd, Interest::Readable).unwrap();
+                runtime_for_task.wait_fd(reader.as_fd(), Interest::Readable).unwrap();
                 let mut reader = reader;
                 let mut byte = [0u8; 1];
                 reader.read_exact(&mut byte).unwrap();

@@ -158,6 +158,13 @@ pub(crate) fn write(out: &mut impl Write, frame: usize, function: usize, site: (
         if frame == 0 || !frame.is_multiple_of(std::mem::align_of::<usize>()) {
             return;
         }
+        // SAFETY: `frame` is a live, aligned frame record of Paco code: on the
+        // first pass it is the panicking function's frame pointer, which the
+        // callers of `paco_rt_panic*` guarantee; after that it is the saved
+        // frame pointer of a caller whose return address `symbols.line` just
+        // placed in Paco code, which keeps frame pointers in the debug builds
+        // that pass a non-zero `frame`. A frame record is two words: the
+        // caller's frame pointer, then the return address.
         let (caller_frame, return_address) = unsafe { (*(frame as *const usize), *((frame + 8) as *const usize)) };
         let call_site = (return_address as u64).wrapping_sub(1);
         let Some(row) = symbols.line(call_site) else { return };

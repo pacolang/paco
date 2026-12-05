@@ -33,8 +33,13 @@ pub fn sort_element_size(kind: i32) -> usize {
 /// total order: `-NaN < -inf < ... < -0.0 < 0.0 < ... < inf < NaN`.
 ///
 /// # Safety
-/// `data` must point to `len` initialized, suitably aligned elements of `kind`.
+/// `data` must point to `len` initialized, suitably aligned elements of
+/// `kind`, which nothing else reads or writes during the call.
 pub unsafe fn sort_raw(data: *mut u8, len: usize, kind: i32) {
+    // SAFETY: each arm views `data` as `len` elements of the type `kind`
+    // names, which is what the caller guarantees it holds, aligned and not
+    // accessed elsewhere while the slice lives. Every bit pattern is a valid
+    // integer or float, so the sort reads no invalid values.
     unsafe {
         match kind {
             SORT_I8 => parts(data.cast::<i8>(), len).sort(),
@@ -63,6 +68,10 @@ pub fn sort_bytes(bytes: &mut [u8], kind: i32) {
     let len = bytes.len() / size;
     let mut words = vec![0u64; bytes.len().div_ceil(8)];
     let aligned = words.as_mut_ptr().cast::<u8>();
+    // SAFETY: `words` is a separate allocation of at least `bytes.len()`
+    // bytes, all initialized, with 8-byte alignment, enough for every kind;
+    // `len * size <= bytes.len()`, so both copies stay in bounds and the
+    // ranges don't overlap. `words` is only reached through `aligned` here.
     unsafe {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), aligned, len * size);
         sort_raw(aligned, len, kind);

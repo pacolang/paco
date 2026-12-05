@@ -40,6 +40,13 @@ thread_local! {
 pub(crate) fn defer_free(ptr: *mut c_void) -> bool {
     RECORDING.with(|recording| match recording.borrow().last() {
         Some(&tape) if !ptr.is_null() => {
+            // SAFETY: every pointer in `RECORDING` is a live `Box<Tape>`:
+            // `paco_ad_tape_new` pushes it, and `stop_recording` removes it
+            // before the tape is freed or retired, provided that happens on
+            // the thread that created it. A task that suspends mid-gradient
+            // breaks that, and can defer this free into another task's tape
+            // (#141). No `&mut Tape` is alive here: this module's own code
+            // never frees through `paco_free`.
             unsafe { (*tape).deferred.push(ptr) };
             true
         }
@@ -47,7 +54,13 @@ pub(crate) fn defer_free(ptr: *mut c_void) -> bool {
     })
 }
 
-fn tape<'a>(handle: i64) -> &'a mut Tape {
+/// # Safety
+/// `handle` must come from [`paco_ad_tape_new`] and not be freed yet (a
+/// retired tape lives until its outer tape is freed), and no other
+/// reference into the tape may be alive while the returned one is.
+unsafe fn tape<'a>(handle: i64) -> &'a mut Tape {
+    // SAFETY: the caller guarantees `handle` is the address of a live
+    // `Box<Tape>` that nothing else is borrowing.
     unsafe { &mut *(handle as *mut Tape) }
 }
 
@@ -89,6 +102,9 @@ fn release(tape: Tape) {
         release(*inner);
     }
     for ptr in deferred {
+        // SAFETY: `ptr` reached the tape through `paco_free`, whose caller
+        // guaranteed it is a live `paco_*` block; deferring it is the only
+        // thing that happened to it since.
         unsafe { crate::helpers::raw_free_now(ptr) };
     }
 }
@@ -110,11 +126,15 @@ fn print_stats() -> bool {
     flag("PACO_AD_STATS", &STATS)
 }
 
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires, that was never retired;
+/// it is freed here.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_tape_free(handle: i64) {
+pub unsafe extern "C" fn paco_ad_tape_free(handle: i64) {
     stop_recording(handle);
     if print_stats() {
-        let tape = tape(handle);
+        // SAFETY: the caller guarantees `handle` is a live tape.
+        let tape = unsafe { tape(handle) };
         let shadows: usize = tape.shadows.values().map(|shadow| shadow.len() * 8).sum();
         eprintln!(
             "autodiff tape: {} bytes peak, {shadows} bytes of shadows, {} deferred frees",
@@ -123,64 +143,100 @@ pub extern "C" fn paco_ad_tape_free(handle: i64) {
         );
     }
     if !leak_tapes() {
+        // SAFETY: a live tape that was never retired is a `Box<Tape>` owned by
+        // its handle alone, and `stop_recording` just took it out of
+        // `RECORDING`; the borrow above has ended.
         release(*unsafe { Box::from_raw(handle as *mut Tape) });
     }
 }
 
 /// A tape freed inside a pullback being differentiated: kept until `outer`
 /// ends, because the outer pullback reads its adjoints and shadows.
+///
+/// # Safety
+/// `outer` and `inner` must be distinct live tapes, as `tape` requires, and
+/// `inner` must never have been retired.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_tape_retire(outer: i64, inner: i64) {
+pub unsafe extern "C" fn paco_ad_tape_retire(outer: i64, inner: i64) {
     stop_recording(inner);
-    tape(outer).retired.push(unsafe { Box::from_raw(inner as *mut Tape) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_push_f64(handle: i64, value: f64) {
-    push(&mut tape(handle).values, &value.to_le_bytes());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_pop_f64(handle: i64) -> f64 {
-    f64::from_le_bytes(pop_value(tape(handle)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_push_f32(handle: i64, value: f32) {
-    push(&mut tape(handle).values, &value.to_le_bytes());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_pop_f32(handle: i64) -> f32 {
-    f32::from_le_bytes(pop_value(tape(handle)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_push_i64(handle: i64, value: i64) {
-    push(&mut tape(handle).values, &value.to_le_bytes());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_pop_i64(handle: i64) -> i64 {
-    i64::from_le_bytes(pop_value(tape(handle)))
+    // SAFETY: the caller guarantees both tapes are live and distinct, and
+    // `inner`'s handle still owns its box, which moves into `outer` here.
+    unsafe { tape(outer).retired.push(Box::from_raw(inner as *mut Tape)) };
 }
 
 /// # Safety
-/// `source` points to `size` readable bytes.
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_push_f64(handle: i64, value: f64) {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    push(unsafe { &mut tape(handle).values }, &value.to_le_bytes());
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_pop_f64(handle: i64) -> f64 {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    f64::from_le_bytes(pop_value(unsafe { tape(handle) }))
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_push_f32(handle: i64, value: f32) {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    push(unsafe { &mut tape(handle).values }, &value.to_le_bytes());
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_pop_f32(handle: i64) -> f32 {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    f32::from_le_bytes(pop_value(unsafe { tape(handle) }))
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_push_i64(handle: i64, value: i64) {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    push(unsafe { &mut tape(handle).values }, &value.to_le_bytes());
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_ad_pop_i64(handle: i64) -> i64 {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    i64::from_le_bytes(pop_value(unsafe { tape(handle) }))
+}
+
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires, and `source` point to
+/// `size` readable bytes outside it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_ad_push_bytes(handle: i64, source: *const u8, size: i64) {
+    // SAFETY: the caller guarantees `source` points to `size` readable bytes.
     let bytes = unsafe { std::slice::from_raw_parts(source, size as usize) };
-    push(&mut tape(handle).values, bytes);
+    // SAFETY: the caller guarantees `handle` is a live tape, and `bytes` lies
+    // outside it.
+    push(unsafe { &mut tape(handle).values }, bytes);
 }
 
 /// # Safety
-/// `target` points to `size` writable bytes.
+/// `handle` must be a live tape, as `tape` requires, and `target` point to
+/// `size` writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_ad_pop_bytes(handle: i64, target: *mut u8, size: i64) {
-    let tape = tape(handle);
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    let tape = unsafe { tape(handle) };
     tape.peak = tape.peak.max(tape.values.len());
     let values = &mut tape.values;
     let start = values.len().checked_sub(size as usize).expect("autodiff tape underflow");
+    // SAFETY: `values[start..]` is exactly `size` bytes, and the caller
+    // guarantees `target` has room for them; the tape's own buffer is not the
+    // caller's memory, so the two don't overlap.
     unsafe { std::ptr::copy_nonoverlapping(values[start..].as_ptr(), target, size as usize) };
     values.truncate(start);
 }
@@ -192,6 +248,8 @@ pub unsafe extern "C" fn paco_ad_pop_bytes(handle: i64, target: *mut u8, size: i
 /// Both pointers reach `size` bytes; the ranges do not overlap.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_ad_copy(target: *mut u8, source: *const u8, size: i64) {
+    // SAFETY: the caller guarantees both pointers reach `size` bytes and that
+    // the ranges don't overlap.
     unsafe { std::ptr::copy_nonoverlapping(source, target, size as usize) };
 }
 
@@ -204,45 +262,63 @@ pub extern "C" fn paco_ad_hold(size: i64) -> *mut c_void {
 }
 
 /// # Safety
-/// `ptr` comes from `paco_ad_hold`.
+/// `ptr` comes from `paco_ad_hold` and has not been released yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_ad_unhold(ptr: *mut c_void) {
+    // SAFETY: `paco_ad_hold` allocates with `paco_calloc`, and the caller
+    // guarantees this block hasn't been released yet.
     unsafe { crate::helpers::paco_free(ptr) }
 }
 
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_adj_push_f64(handle: i64, value: f64) {
-    push(&mut tape(handle).adjoints, &value.to_le_bytes());
+pub unsafe extern "C" fn paco_ad_adj_push_f64(handle: i64, value: f64) {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    push(unsafe { &mut tape(handle).adjoints }, &value.to_le_bytes());
 }
 
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_adj_pop_f64(handle: i64) -> f64 {
-    f64::from_le_bytes(pop(&mut tape(handle).adjoints))
+pub unsafe extern "C" fn paco_ad_adj_pop_f64(handle: i64) -> f64 {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    f64::from_le_bytes(pop(unsafe { &mut tape(handle).adjoints }))
 }
 
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_adj_push_f32(handle: i64, value: f32) {
-    push(&mut tape(handle).adjoints, &value.to_le_bytes());
+pub unsafe extern "C" fn paco_ad_adj_push_f32(handle: i64, value: f32) {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    push(unsafe { &mut tape(handle).adjoints }, &value.to_le_bytes());
 }
 
+/// # Safety
+/// `handle` must be a live tape, as `tape` requires.
 #[unsafe(no_mangle)]
-pub extern "C" fn paco_ad_adj_pop_f32(handle: i64) -> f32 {
-    f32::from_le_bytes(pop(&mut tape(handle).adjoints))
+pub unsafe extern "C" fn paco_ad_adj_pop_f32(handle: i64) -> f32 {
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    f32::from_le_bytes(pop(unsafe { &mut tape(handle).adjoints }))
 }
 
 /// Writes to `out` a slice over the zero-initialised adjoints of the
 /// elements of `primal`, created on first use.
 ///
 /// # Safety
-/// `primal` and `out` point to slice descriptors.
+/// `handle` must be a live tape, as `tape` requires; `primal` and `out`
+/// point to slice descriptors, `out` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_ad_shadow(handle: i64, primal: *const Slice, elem_size: i64, out: *mut Slice) {
+    // SAFETY: the caller guarantees `primal` points to a slice descriptor.
     let primal = unsafe { *primal };
     let words = ((primal.len.max(0) * elem_size) as usize).div_ceil(8);
-    let shadow = tape(handle).shadows.entry(primal.ptr as usize).or_insert_with(|| vec![0; words]);
+    // SAFETY: the caller guarantees `handle` is a live tape.
+    let shadow = unsafe { tape(handle) }.shadows.entry(primal.ptr as usize).or_insert_with(|| vec![0; words]);
     if shadow.len() < words {
         shadow.resize(words, 0);
     }
+    // SAFETY: the caller guarantees `out` is a writable slice descriptor.
     unsafe { *out = Slice { ptr: shadow.as_mut_ptr().cast(), len: primal.len } };
 }
 
@@ -253,19 +329,23 @@ mod tests {
     #[test]
     fn values_come_back_last_in_first_out() {
         let handle = paco_ad_tape_new();
-        paco_ad_push_f64(handle, 1.5);
-        paco_ad_push_i64(handle, 7);
         let bytes = [1u8, 2, 3];
-        unsafe { paco_ad_push_bytes(handle, bytes.as_ptr(), 3) };
-        paco_ad_push_f32(handle, 2.5);
-        assert_eq!(paco_ad_pop_f32(handle), 2.5);
         let mut back = [0u8; 3];
-        unsafe { paco_ad_pop_bytes(handle, back.as_mut_ptr(), 3) };
-        assert_eq!(back, bytes);
-        assert_eq!(paco_ad_pop_i64(handle), 7);
-        assert_eq!(paco_ad_pop_f64(handle), 1.5);
-        assert_eq!(tape(handle).peak, 8 + 8 + 3 + 4);
-        paco_ad_tape_free(handle);
+        // SAFETY: `handle` is the tape created above, live until it is freed
+        // last; `bytes` and `back` are 3-byte locals.
+        unsafe {
+            paco_ad_push_f64(handle, 1.5);
+            paco_ad_push_i64(handle, 7);
+            paco_ad_push_bytes(handle, bytes.as_ptr(), 3);
+            paco_ad_push_f32(handle, 2.5);
+            assert_eq!(paco_ad_pop_f32(handle), 2.5);
+            paco_ad_pop_bytes(handle, back.as_mut_ptr(), 3);
+            assert_eq!(back, bytes);
+            assert_eq!(paco_ad_pop_i64(handle), 7);
+            assert_eq!(paco_ad_pop_f64(handle), 1.5);
+            assert_eq!(tape(handle).peak, 8 + 8 + 3 + 4);
+            paco_ad_tape_free(handle);
+        }
     }
 
     #[test]
@@ -274,16 +354,23 @@ mod tests {
         let mut data = [1.0f64, 2.0, 3.0];
         let primal = Slice { ptr: data.as_mut_ptr().cast(), len: 3 };
         let mut first = Slice { ptr: std::ptr::null_mut(), len: 0 };
+        // SAFETY: `handle` is the tape created above, and the descriptors are
+        // locals.
         unsafe { paco_ad_shadow(handle, &primal, 8, &mut first) };
         assert_eq!(first.len, 3);
+        // SAFETY: `first` points at the tape's 3-element `f64` shadow, which
+        // nothing else touches until the next `paco_ad_shadow`.
         let values = unsafe { std::slice::from_raw_parts_mut(first.ptr.cast::<f64>(), 3) };
         assert_eq!(values, [0.0; 3]);
         values[1] = 4.0;
         let mut again = Slice { ptr: std::ptr::null_mut(), len: 0 };
+        // SAFETY: as for the first call.
         unsafe { paco_ad_shadow(handle, &primal, 8, &mut again) };
         assert_eq!(again.ptr, first.ptr);
+        // SAFETY: `again` points at the same 3-element shadow, still alive.
         assert_eq!(unsafe { *again.ptr.cast::<f64>().add(1) }, 4.0);
-        paco_ad_tape_free(handle);
+        // SAFETY: `handle` is live and was never retired.
+        unsafe { paco_ad_tape_free(handle) };
     }
 
     #[test]
@@ -291,24 +378,32 @@ mod tests {
         let outer = paco_ad_tape_new();
         let inner = paco_ad_tape_new();
         let buffer = crate::helpers::paco_alloc(16);
-        unsafe { crate::helpers::paco_free(buffer) };
-        assert_eq!(tape(inner).deferred, [buffer]);
-        paco_ad_tape_retire(outer, inner);
         let other = crate::helpers::paco_alloc(16);
-        unsafe { crate::helpers::paco_free(other) };
-        assert_eq!(tape(outer).deferred, [other]);
-        assert_eq!(tape(outer).retired.len(), 1);
-        paco_ad_tape_free(outer);
+        // SAFETY: both tapes were created above and are distinct; `inner` is
+        // retired once and `outer` freed last; each buffer is freed once.
+        unsafe {
+            crate::helpers::paco_free(buffer);
+            assert_eq!(tape(inner).deferred, [buffer]);
+            paco_ad_tape_retire(outer, inner);
+            crate::helpers::paco_free(other);
+            assert_eq!(tape(outer).deferred, [other]);
+            assert_eq!(tape(outer).retired.len(), 1);
+            paco_ad_tape_free(outer);
+        }
         assert!(!defer_free(other), "no tape records after the outermost one is freed");
     }
 
     #[test]
     fn adjoints_have_a_stack_of_their_own() {
         let handle = paco_ad_tape_new();
-        paco_ad_push_f64(handle, 1.0);
-        paco_ad_adj_push_f64(handle, 2.0);
-        assert_eq!(paco_ad_adj_pop_f64(handle), 2.0);
-        assert_eq!(paco_ad_pop_f64(handle), 1.0);
-        paco_ad_tape_free(handle);
+        // SAFETY: `handle` is the tape created above, live until it is freed
+        // last.
+        unsafe {
+            paco_ad_push_f64(handle, 1.0);
+            paco_ad_adj_push_f64(handle, 2.0);
+            assert_eq!(paco_ad_adj_pop_f64(handle), 2.0);
+            assert_eq!(paco_ad_pop_f64(handle), 1.0);
+            paco_ad_tape_free(handle);
+        }
     }
 }

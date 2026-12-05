@@ -33,7 +33,7 @@ pub(crate) fn new_slot<T>() -> Arc<Mutex<Slot<T>>> {
 
 pub(crate) fn complete<T>(slot: &Mutex<Slot<T>>, result: Result<T, TaskPanic>) {
     let waiters = {
-        let mut guard = slot.lock().unwrap();
+        let mut guard = slot.lock().expect("join slot lock is never held across a panic");
         guard.value = Some(result);
         std::mem::take(&mut guard.waiters)
     };
@@ -58,7 +58,7 @@ impl<T: Send + 'static> JoinHandle<T> {
         loop {
             let notify = Notify::current(&self.scheduler);
             {
-                let mut slot = self.slot.lock().unwrap();
+                let mut slot = self.slot.lock().expect("join slot lock is never held across a panic");
                 if let Some(result) = slot.value.take() {
                     return result;
                 }

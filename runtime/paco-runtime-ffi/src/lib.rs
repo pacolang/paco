@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 
 mod autodiff;
+#[cfg(unix)]
 mod fd;
 mod helpers;
 mod math;
@@ -24,6 +25,7 @@ mod net;
 mod panic;
 mod time;
 mod trace;
+#[cfg(unix)]
 pub use fd::*;
 pub use helpers::*;
 pub use net::*;
@@ -102,11 +104,17 @@ pub unsafe extern "C" fn paco_rt_spawn(
 ) -> *mut JoinHandleOpaque {
     let mut captures_buf = Bytes::zeroed(captures_len);
     if captures_len > 0 {
+        // SAFETY: the caller guarantees `captures` points to `captures_len`
+        // readable bytes; `captures_buf` is a fresh buffer at least that long.
         unsafe { std::ptr::copy_nonoverlapping(captures, captures_buf.as_mut_ptr(), captures_len) };
     }
     let handle = paco_runtime::spawn(runtime(), move || {
         let mut result_buf = Bytes::zeroed(result_len);
         let captures_ptr = if captures_len == 0 { std::ptr::null() } else { captures_buf.as_ptr() };
+        // SAFETY: the caller guarantees `thunk` reads at most `captures_len`
+        // bytes of its first argument and writes exactly `result_len` bytes to
+        // its second: `captures_buf` and `result_buf` hold that many and live
+        // until it returns.
         unsafe { thunk(captures_ptr, result_buf.as_mut_ptr()) };
         result_buf
     });
@@ -126,11 +134,17 @@ pub unsafe extern "C" fn paco_rt_spawn_blocking(
 ) -> *mut JoinHandleOpaque {
     let mut captures_buf = Bytes::zeroed(captures_len);
     if captures_len > 0 {
+        // SAFETY: the caller guarantees `captures` points to `captures_len`
+        // readable bytes; `captures_buf` is a fresh buffer at least that long.
         unsafe { std::ptr::copy_nonoverlapping(captures, captures_buf.as_mut_ptr(), captures_len) };
     }
     let handle = runtime().spawn_blocking(move || {
         let mut result_buf = Bytes::zeroed(result_len);
         let captures_ptr = if captures_len == 0 { std::ptr::null() } else { captures_buf.as_ptr() };
+        // SAFETY: the caller guarantees `thunk` reads at most `captures_len`
+        // bytes of its first argument and writes exactly `result_len` bytes to
+        // its second: `captures_buf` and `result_buf` hold that many and live
+        // until it returns.
         unsafe { thunk(captures_ptr, result_buf.as_mut_ptr()) };
         result_buf
     });
@@ -145,8 +159,9 @@ pub unsafe extern "C" fn paco_rt_spawn_blocking(
 ///
 /// # Safety
 /// `handle` must be a live pointer previously returned by
-/// [`paco_rt_spawn`], `result_out` must point to at least `result_len`
-/// valid, writable bytes, and `message_out` must be null or writable.
+/// [`paco_rt_spawn`], `result_len` must not exceed the `result_len` it was
+/// spawned with, `result_out` must point to at least `result_len` valid,
+/// writable bytes, and `message_out` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_join(
     handle: *mut JoinHandleOpaque,
@@ -154,16 +169,24 @@ pub unsafe extern "C" fn paco_rt_join(
     result_len: usize,
     message_out: *mut PacoStr,
 ) -> i32 {
+    // SAFETY: the caller guarantees `handle` is a live handle, so its `Arc`
+    // keeps the `JoinHandleOpaque` alive for this call.
     let handle = unsafe { &*handle };
     match handle.0.join() {
         Ok(bytes) => {
             if result_len > 0 {
+                // SAFETY: `bytes` holds at least the `result_len` the task was
+                // spawned with, which the caller guarantees is no less than
+                // this one, and that `result_out` has room for it; the task's
+                // buffer and the caller's memory are distinct.
                 unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), result_out, result_len) };
             }
             0
         }
         Err(panic) => {
             if !message_out.is_null() {
+                // SAFETY: `message_out` is non-null, and the caller guarantees
+                // it is then writable; nothing else refers to it here.
                 write_str(unsafe { &mut *message_out }, panic.message.as_bytes());
             }
             1
@@ -196,6 +219,8 @@ pub unsafe extern "C" fn paco_rt_channel(
     receiver_out: *mut *mut ReceiverOpaque,
 ) {
     let (sender, receiver) = paco_runtime::channel(runtime(), capacity);
+    // SAFETY: the caller guarantees both out-pointers are writable
+    // pointer-sized storage.
     unsafe {
         *sender_out = Arc::into_raw(Arc::new(SenderOpaque(sender))).cast_mut();
         *receiver_out = Arc::into_raw(Arc::new(ReceiverOpaque(receiver))).cast_mut();
@@ -210,9 +235,16 @@ pub unsafe extern "C" fn paco_rt_channel(
 /// must point to `value_len` valid, readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_send(sender: *mut SenderOpaque, value: *const u8, value_len: usize) -> i32 {
+    // SAFETY: the caller guarantees `sender` is a live handle, whose `Arc`
+    // keeps it alive for this call.
     let sender = unsafe { &*sender };
-    let bytes =
-        if value_len == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(value, value_len) }.to_vec() };
+    let bytes = if value_len == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: the caller guarantees `value` points to `value_len` readable
+        // bytes; they are copied before this call returns.
+        unsafe { std::slice::from_raw_parts(value, value_len) }.to_vec()
+    };
     match sender.0.send(bytes) {
         Ok(()) => 0,
         Err(_) => 1,
@@ -227,11 +259,16 @@ pub unsafe extern "C" fn paco_rt_send(sender: *mut SenderOpaque, value: *const u
 /// `value_out` must point to at least `value_len` valid, writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_recv(receiver: *mut ReceiverOpaque, value_out: *mut u8, value_len: usize) -> i32 {
+    // SAFETY: the caller guarantees `receiver` is a live handle, whose `Arc`
+    // keeps it alive for this call.
     let receiver = unsafe { &*receiver };
     match receiver.0.recv() {
         Ok(bytes) => {
             if value_len > 0 {
                 let len = value_len.min(bytes.len());
+                // SAFETY: `len` is within both the received value and the
+                // `value_len` writable bytes the caller guarantees at
+                // `value_out`; the value is our own copy, so they don't overlap.
                 unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), value_out, len) };
             }
             0
@@ -244,6 +281,7 @@ pub unsafe extern "C" fn paco_rt_recv(receiver: *mut ReceiverOpaque, value_out: 
 /// `sender` must be a live pointer from [`paco_rt_channel`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_sender_close(sender: *mut SenderOpaque) {
+    // SAFETY: the caller guarantees `sender` is a live handle.
     unsafe { &*sender }.0.close();
 }
 
@@ -251,6 +289,7 @@ pub unsafe extern "C" fn paco_rt_sender_close(sender: *mut SenderOpaque) {
 /// `receiver` must be a live pointer from [`paco_rt_channel`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_receiver_close(receiver: *mut ReceiverOpaque) {
+    // SAFETY: the caller guarantees `receiver` is a live handle.
     unsafe { &*receiver }.0.close();
 }
 
@@ -258,6 +297,7 @@ pub unsafe extern "C" fn paco_rt_receiver_close(receiver: *mut ReceiverOpaque) {
 /// `sender` must be a live pointer from [`paco_rt_channel`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_sender_is_ready(sender: *mut SenderOpaque) -> i32 {
+    // SAFETY: the caller guarantees `sender` is a live handle.
     i32::from(unsafe { &*sender }.0.is_ready())
 }
 
@@ -265,6 +305,7 @@ pub unsafe extern "C" fn paco_rt_sender_is_ready(sender: *mut SenderOpaque) -> i
 /// `receiver` must be a live pointer from [`paco_rt_channel`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_receiver_is_ready(receiver: *mut ReceiverOpaque) -> i32 {
+    // SAFETY: the caller guarantees `receiver` is a live handle.
     i32::from(unsafe { &*receiver }.0.is_ready())
 }
 
@@ -282,8 +323,16 @@ pub struct GeneratorOpaque {
     _captures: Bytes,
 }
 
+/// # Safety
+/// `slot` points at the live `AtomicUsize` holding the `Yielder<bool, ()>`
+/// address of the generator coroutine running on this thread, and the
+/// caller runs on that coroutine.
 unsafe fn suspend_generator(slot: *const ()) {
+    // SAFETY: the caller guarantees `slot` points at a live `AtomicUsize`.
     let yielder = unsafe { &*slot.cast::<AtomicUsize>() }.load(Ordering::Acquire) as *const Yielder<bool, ()>;
+    // SAFETY: the coroutine stores its `Yielder`'s address in the slot before
+    // running any code that can get here, and the `Yielder` lives in its
+    // initial frame until it returns; the caller runs on that coroutine.
     unsafe { &*yielder }.suspend(());
 }
 
@@ -291,11 +340,22 @@ impl GeneratorOpaque {
     /// A panic in the generator's body is raised again in its caller.
     fn resume(&self, coroutine: &mut GenCoroutine, cancel: bool) -> std::thread::Result<CoroutineResult<(), ()>> {
         let outer = CURRENT_YIELDER.with(|cell| cell.replace(self.yielder.load(Ordering::Acquire) as *const ()));
-        let isolated = paco_runtime::isolate(std::ptr::from_ref(self.yielder.as_ref()).cast(), suspend_generator);
+        // SAFETY: `self.yielder` is boxed and outlives the guard, and
+        // `coroutine`, resumed next, stores its `Yielder`'s address there
+        // before running anything else.
+        let isolated =
+            unsafe { paco_runtime::isolate(std::ptr::from_ref(self.yielder.as_ref()).cast(), suspend_generator) };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| coroutine.resume(cancel)));
         drop(isolated);
         CURRENT_YIELDER.with(|cell| cell.set(outer));
         if let Some(message) = paco_runtime::take_abandoned() {
+            // SAFETY: `abandon` suspended the generator for good from inside a
+            // Paco panic. Its stack holds Paco frames and the closure from
+            // `paco_rt_generator_new`, which owns nothing with a destructor;
+            // the Paco values are leaked, not dropped, and none is pinned or
+            // referenced by address from outside, so discarding the stack is a
+            // `mem::forget` of each (#144; corosensei's contract is stricter: no
+            // `Drop` values at all).
             unsafe { coroutine.force_reset() };
             panic::raise(message);
         }
@@ -315,14 +375,26 @@ impl Drop for GeneratorOpaque {
         // A cancelled thunk returns from its suspension point, dropping its
         // live locals; one that yields anyway has its stack discarded.
         if let Ok(CoroutineResult::Yield(())) = self.resume(&mut coroutine, true) {
+            // SAFETY: the generator is suspended inside
+            // `paco_rt_generator_yield`, whose frame owns nothing with a
+            // destructor (the yielded bytes went to `CURRENT_YIELD_BUF`), under
+            // Paco frames and the closure from `paco_rt_generator_new`, as in
+            // `resume`: discarding the stack leaks the Paco values and nothing
+            // on it is pinned or referenced by address from outside.
             unsafe { coroutine.force_reset() };
         }
     }
 }
 
-// Safety: as for `paco-runtime::task::TaskEntry`, only one thread ever
-// resumes a given coroutine at a time, serialized by `coroutine`'s mutex.
+// SAFETY: the coroutine is the only field that isn't `Send`. Its stack holds
+// the generator body's Paco locals, which may cross threads as a task's may
+// (see `TaskEntry` in paco-runtime, and #142 for the borrows that get
+// through). Every resume sets the resuming thread's `CURRENT_YIELDER` first,
+// so the generator may be resumed from another thread than the last one; a
+// resume during which its task suspends leaves the slot wrong (#140).
 unsafe impl Send for GeneratorOpaque {}
+// SAFETY: a shared `GeneratorOpaque` reaches its coroutine only through the
+// `coroutine` mutex, so at most one thread resumes it at a time.
 unsafe impl Sync for GeneratorOpaque {}
 
 thread_local! {
@@ -346,6 +418,8 @@ pub unsafe extern "C" fn paco_rt_generator_new(
 ) -> *mut GeneratorOpaque {
     let mut captures_buf = Bytes::zeroed(captures_len);
     if captures_len > 0 {
+        // SAFETY: the caller guarantees `captures` points to `captures_len`
+        // readable bytes; `captures_buf` is a fresh buffer at least that long.
         unsafe { std::ptr::copy_nonoverlapping(captures, captures_buf.as_mut_ptr(), captures_len) };
     }
     let captures_addr = if captures_len == 0 { 0 } else { captures_buf.as_ptr() as usize };
@@ -353,8 +427,16 @@ pub unsafe extern "C" fn paco_rt_generator_new(
     let slot = std::ptr::from_ref(yielder.as_ref()) as usize;
     let coroutine = GenCoroutine::new(move |yielder: &Yielder<bool, ()>, cancel: bool| {
         let ptr: *const () = std::ptr::from_ref(yielder).cast();
+        // SAFETY: `slot` is the address of the boxed `AtomicUsize` the
+        // `GeneratorOpaque` below owns next to this coroutine, so it is alive
+        // whenever the coroutine runs.
         unsafe { &*(slot as *const AtomicUsize) }.store(ptr as usize, Ordering::Release);
         CURRENT_YIELDER.with(|cell| cell.set(ptr));
+        // SAFETY: the caller guarantees `thunk` reads at most `captures_len`
+        // bytes from its argument: `captures_addr` is null when that is 0,
+        // else the heap buffer of `captures_buf`, which the `GeneratorOpaque`
+        // owns (it doesn't move when the `Bytes` does) for as long as the
+        // coroutine can run.
         unsafe { thunk(captures_addr as *const u8, i64::from(cancel)) };
     });
     Arc::into_raw(Arc::new(GeneratorOpaque {
@@ -376,9 +458,24 @@ pub unsafe extern "C" fn paco_rt_generator_new(
 /// valid, readable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_generator_yield(elem: *const u8, elem_len: usize) -> i32 {
-    let bytes = if elem_len == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(elem, elem_len) }.to_vec() };
+    let bytes = if elem_len == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: the caller guarantees `elem` points to `elem_len` readable
+        // bytes; they are copied before this call returns.
+        unsafe { std::slice::from_raw_parts(elem, elem_len) }.to_vec()
+    };
     let ptr = CURRENT_YIELDER.with(std::cell::Cell::get);
     assert!(!ptr.is_null(), "paco_rt_generator_yield called outside a running generator");
+    // SAFETY: the caller runs on a generator's coroutine. A non-null
+    // `CURRENT_YIELDER` is that generator's `Yielder` only if no task
+    // suspends, on any worker, between that generator's resume and this
+    // yield: `GeneratorOpaque::resume` sets the slot (and the body, on its
+    // first run) and restores the outer one only when the resume returns, so
+    // a task that suspends inside a generator body leaves its `Yielder` here
+    // for the next task on this worker, and resumes to whatever that task left
+    // here. Paco doesn't prevent that suspension yet (#140). The `Yielder`
+    // lives in the coroutine's initial frame until it returns.
     let yielder = unsafe { &*ptr.cast::<Yielder<bool, ()>>() };
     CURRENT_YIELD_BUF.with(|cell| *cell.borrow_mut() = Some(bytes));
     i32::from(yielder.suspend(()))
@@ -399,8 +496,12 @@ pub unsafe extern "C" fn paco_rt_generator_next(
     elem_out: *mut u8,
     elem_len: usize,
 ) -> i32 {
+    // SAFETY: the caller guarantees `handle` is a live handle, whose `Arc`
+    // keeps the generator alive for this call.
     let handle = unsafe { &*handle };
-    let mut guard = handle.coroutine.lock().unwrap();
+    // A Rust panic in the body is caught inside `resume`, and a Paco panic
+    // leaves by abandoning the stack rather than unwinding through this frame.
+    let mut guard = handle.coroutine.lock().expect("generator lock is never held across an unwinding panic");
     let Some(coroutine) = guard.as_mut() else {
         return 1;
     };
@@ -411,6 +512,9 @@ pub unsafe extern "C" fn paco_rt_generator_next(
                 .expect("generator yielded without paco_rt_generator_yield setting a value");
             if elem_len > 0 {
                 let len = elem_len.min(bytes.len());
+                // SAFETY: `len` is within both the yielded value and the
+                // `elem_len` writable bytes the caller guarantees at `elem_out`;
+                // the value is our own copy, so they don't overlap.
                 unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), elem_out, len) };
             }
             0
@@ -437,6 +541,8 @@ macro_rules! refcounted {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $retain(handle: *mut $opaque) {
             if !handle.is_null() {
+                // SAFETY: a non-null handle is, by the caller's guarantee, a
+                // live pointer from `Arc::into_raw` of this type.
                 unsafe { Arc::increment_strong_count(handle.cast_const()) };
             }
         }
@@ -447,6 +553,9 @@ macro_rules! refcounted {
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $release(handle: *mut $opaque) {
             if !handle.is_null() {
+                // SAFETY: a non-null handle is, by the caller's guarantee, a
+                // live pointer from `Arc::into_raw` of this type, and the
+                // caller gives up the one strong count this drops.
                 unsafe { drop(Arc::from_raw(handle.cast_const())) };
             }
         }

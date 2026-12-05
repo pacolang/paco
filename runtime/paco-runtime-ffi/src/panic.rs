@@ -15,8 +15,13 @@ struct PanicSite {
 
 fn report(message: &str, site: &PanicSite) {
     flush_stdout();
-    let file =
-        if site.file.is_null() { "<unknown>".into() } else { unsafe { CStr::from_ptr(site.file) }.to_string_lossy() };
+    let file = if site.file.is_null() {
+        "<unknown>".into()
+    } else {
+        // SAFETY: a non-null `file` comes from `paco_rt_panic*`, whose callers
+        // guarantee it is a NUL-terminated string.
+        unsafe { CStr::from_ptr(site.file) }.to_string_lossy()
+    };
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "panic at {file}:{}:{}: {message}", site.line, site.column);
     if site.frame != 0 {
@@ -50,6 +55,7 @@ pub unsafe extern "C" fn paco_rt_panic(
     frame: usize,
     function: usize,
 ) -> ! {
+    // SAFETY: the caller guarantees `message` points to a valid `PacoStr`.
     let message = String::from_utf8_lossy(unsafe { (*message).bytes() }).into_owned();
     panic_with(message, PanicSite { file, line, column, frame, function })
 }
@@ -65,6 +71,7 @@ pub unsafe extern "C" fn paco_rt_panic_str(
     frame: usize,
     function: usize,
 ) -> ! {
+    // SAFETY: the caller guarantees `message` is a NUL-terminated string.
     let message = unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned();
     panic_with(message, PanicSite { file, line, column, frame, function })
 }

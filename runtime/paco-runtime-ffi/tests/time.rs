@@ -22,9 +22,15 @@ unsafe extern "C-unwind" fn sleep_ten_millis(_captures: *const u8, _result_out: 
 fn sleep_ns_suspends_the_task_for_at_least_the_requested_duration() {
     ensure_init();
     let start = Instant::now();
-    let handle = unsafe { paco_rt_spawn(sleep_ten_millis, std::ptr::null(), 0, 0) };
-    let status = unsafe { paco_rt_join(handle, std::ptr::null_mut(), 0, std::ptr::null_mut()) };
-    unsafe { paco_rt_join_handle_release(handle) };
+    // SAFETY: `sleep_ten_millis` reads no captures and has no result, so a
+    // null pointer and zero lengths are right; `handle` is joined, then
+    // released once.
+    let status = unsafe {
+        let handle = paco_rt_spawn(sleep_ten_millis, std::ptr::null(), 0, 0);
+        let status = paco_rt_join(handle, std::ptr::null_mut(), 0, std::ptr::null_mut());
+        paco_rt_join_handle_release(handle);
+        status
+    };
     assert_eq!(status, 0);
     assert!(start.elapsed().as_millis() >= 10, "{:?}", start.elapsed());
 }

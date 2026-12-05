@@ -2,10 +2,19 @@
 
 use paco_runtime_ffi::*;
 
-fn show(out: &mut String, s: PacoStr) {
+/// Appends `s` and a newline to `out`, then frees `s`.
+///
+/// # Safety
+/// `s` must be a string a `paco_*` function allocated, not freed yet; it is
+/// freed here.
+unsafe fn show(out: &mut String, s: PacoStr) {
+    // SAFETY: the caller guarantees `s` is a live runtime string: `len`
+    // readable bytes at `ptr`.
     let bytes = unsafe { std::slice::from_raw_parts(s.ptr, s.len as usize) };
-    out.push_str(std::str::from_utf8(bytes).unwrap());
+    out.push_str(std::str::from_utf8(bytes).expect("runtime strings are UTF-8"));
     out.push('\n');
+    // SAFETY: the caller guarantees `s.ptr` came from a `paco_*` allocation
+    // that nothing frees again.
     unsafe { paco_free(s.ptr.cast_mut().cast()) };
 }
 
@@ -81,13 +90,20 @@ fn formatting_matches_the_c_runtime_goldens() {
     let mut out = String::new();
     for value in floats {
         let mut s = empty();
-        unsafe { paco_float_to_string(value, FLOAT_CODE_F64, &mut s) };
-        show(&mut out, s);
+        // SAFETY: `s` is a writable local, and `show` frees the string the
+        // call allocates into it, once.
+        unsafe {
+            paco_float_to_string(value, FLOAT_CODE_F64, &mut s);
+            show(&mut out, s);
+        }
     }
     for value in [0, -1, 1, i64::MAX, i64::MIN, 42] {
         let mut s = empty();
-        unsafe { paco_int_to_string(value, &mut s) };
-        show(&mut out, s);
+        // SAFETY: as for the floats above.
+        unsafe {
+            paco_int_to_string(value, &mut s);
+            show(&mut out, s);
+        }
     }
     for code in 0..4 {
         let (limit, step) = if code < 2 { (65536u32, 97) } else { (256, 1) };
@@ -135,39 +151,45 @@ fn formatting_matches_the_c_runtime_goldens() {
 fn string_helpers_follow_utf8_boundaries() {
     let text = "aé€😀".as_bytes();
     let s = str_of(text);
-    let mut pos = 0;
-    let mut boundaries = vec![];
-    while pos < s.len {
-        pos = unsafe { paco_string_next_char_boundary(&s, pos) };
-        boundaries.push(pos);
+    // SAFETY: every `PacoStr` argument is `str_of` over a live byte string or
+    // one the runtime just wrote, every out-pointer is a writable local, and
+    // `show` frees each string the runtime allocates once (the failed slice
+    // allocates none).
+    unsafe {
+        let mut pos = 0;
+        let mut boundaries = vec![];
+        while pos < s.len {
+            pos = paco_string_next_char_boundary(&s, pos);
+            boundaries.push(pos);
+        }
+        assert_eq!(boundaries, [1, 3, 6, 10]);
+        let mut c = 0;
+        assert_eq!(paco_string_char_at(&s, 6, &mut c), 1);
+        assert_eq!(c, '😀' as u32);
+        assert_eq!(paco_string_char_at(&s, 2, &mut c), 0);
+        let mut byte = 0;
+        assert_eq!(paco_string_byte_at(&s, 1, &mut byte), 1);
+        assert_eq!(byte, 0xC3);
+        let mut out = String::new();
+        let mut slice = empty();
+        assert_eq!(paco_string_slice_utf8(&s, 1, 6, &mut slice), 1);
+        show(&mut out, slice);
+        assert_eq!(paco_string_slice_utf8(&s, 2, 6, &mut slice), 0);
+        let mut joined = empty();
+        paco_string_concat(&str_of(b"ab"), &str_of(b"cd"), &mut joined);
+        show(&mut out, joined);
+        for c in ['x', 'é', '😀'] {
+            let mut s = empty();
+            paco_char_to_string(c as u32, &mut s);
+            show(&mut out, s);
+        }
+        let mut b = empty();
+        paco_bool_to_string(1, &mut b);
+        show(&mut out, b);
+        assert_eq!(out, "é€\nabcd\nx\né\n😀\ntrue\n");
+        assert_eq!(paco_string_eq(&str_of(b"ab"), &str_of(b"ab")), 1);
+        assert_eq!(paco_string_eq(&str_of(b"ab"), &str_of(b"ac")), 0);
     }
-    assert_eq!(boundaries, [1, 3, 6, 10]);
-    let mut c = 0;
-    assert_eq!(unsafe { paco_string_char_at(&s, 6, &mut c) }, 1);
-    assert_eq!(c, '😀' as u32);
-    assert_eq!(unsafe { paco_string_char_at(&s, 2, &mut c) }, 0);
-    let mut byte = 0;
-    assert_eq!(unsafe { paco_string_byte_at(&s, 1, &mut byte) }, 1);
-    assert_eq!(byte, 0xC3);
-    let mut out = String::new();
-    let mut slice = empty();
-    assert_eq!(unsafe { paco_string_slice_utf8(&s, 1, 6, &mut slice) }, 1);
-    show(&mut out, slice);
-    assert_eq!(unsafe { paco_string_slice_utf8(&s, 2, 6, &mut slice) }, 0);
-    let mut joined = empty();
-    unsafe { paco_string_concat(&str_of(b"ab"), &str_of(b"cd"), &mut joined) };
-    show(&mut out, joined);
-    for c in ['x', 'é', '😀'] {
-        let mut s = empty();
-        unsafe { paco_char_to_string(c as u32, &mut s) };
-        show(&mut out, s);
-    }
-    let mut b = empty();
-    unsafe { paco_bool_to_string(1, &mut b) };
-    show(&mut out, b);
-    assert_eq!(out, "é€\nabcd\nx\né\n😀\ntrue\n");
-    assert_eq!(unsafe { paco_string_eq(&str_of(b"ab"), &str_of(b"ab")) }, 1);
-    assert_eq!(unsafe { paco_string_eq(&str_of(b"ab"), &str_of(b"ac")) }, 0);
 }
 
 #[test]
@@ -180,13 +202,18 @@ fn read_to_string_rejects_invalid_utf8_and_missing_files() {
     std::fs::write(&bad, [0xFF, 0xFE]).unwrap();
     let mut out = empty();
     let path = good.to_str().unwrap().as_bytes();
-    assert_eq!(unsafe { paco_fs_read_to_string(&str_of(path), &mut out) }, 1);
-    let mut text = String::new();
-    show(&mut text, out);
-    assert_eq!(text, "olá\n");
-    assert_eq!(unsafe { paco_fs_read_to_string(&str_of(bad.to_str().unwrap().as_bytes()), &mut out) }, 0);
-    assert_eq!(unsafe { paco_fs_read_to_string(&str_of(dir.join("none").to_str().unwrap().as_bytes()), &mut out) }, 0);
-    assert_eq!(unsafe { paco_fs_read_to_string(&str_of(b"a\0b"), &mut out) }, 0);
+    // SAFETY: every path is `str_of` over a live byte string, `out` is a
+    // writable local, and `show` frees the one string a successful read
+    // allocates; failed reads allocate none.
+    unsafe {
+        assert_eq!(paco_fs_read_to_string(&str_of(path), &mut out), 1);
+        let mut text = String::new();
+        show(&mut text, out);
+        assert_eq!(text, "olá\n");
+        assert_eq!(paco_fs_read_to_string(&str_of(bad.to_str().unwrap().as_bytes()), &mut out), 0);
+        assert_eq!(paco_fs_read_to_string(&str_of(dir.join("none").to_str().unwrap().as_bytes()), &mut out), 0);
+        assert_eq!(paco_fs_read_to_string(&str_of(b"a\0b"), &mut out), 0);
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -194,12 +221,15 @@ fn read_to_string_rejects_invalid_utf8_and_missing_files() {
 fn allocation_functions_allocate_grow_and_free() {
     let p = paco_alloc(16).cast::<u8>();
     assert!(!p.is_null());
-    unsafe { p.write_bytes(7, 16) };
-    let grown = unsafe { paco_realloc(p.cast(), 4096) }.cast::<u8>();
-    assert_eq!(unsafe { std::slice::from_raw_parts(grown, 16) }, [7; 16]);
     let zeroed = paco_calloc(8, 8).cast::<u64>();
-    assert_eq!(unsafe { std::slice::from_raw_parts(zeroed, 8) }, [0; 8]);
+    // SAFETY: `p` is a non-null 16-byte block, which `paco_realloc` takes over
+    // and grows, keeping its contents; `zeroed` is 64 zeroed bytes, aligned
+    // for `u64` like every `paco_*` block; each block is freed once.
     unsafe {
+        p.write_bytes(7, 16);
+        let grown = paco_realloc(p.cast(), 4096).cast::<u8>();
+        assert_eq!(std::slice::from_raw_parts(grown, 16), [7; 16]);
+        assert_eq!(std::slice::from_raw_parts(zeroed, 8), [0; 8]);
         paco_free(grown.cast());
         paco_free(zeroed.cast());
     }
@@ -210,11 +240,16 @@ fn concat_copies_every_length_exactly() {
     let source: Vec<u8> = (0..80u8).map(|byte| b'a' + byte % 26).collect();
     for len in 0..source.len() {
         let mut joined = empty();
-        unsafe { paco_string_concat(&str_of(&source[..len]), &str_of(b"|"), &mut joined) };
-        let bytes = unsafe { std::slice::from_raw_parts(joined.ptr, joined.len as usize) };
-        assert_eq!(&bytes[..len], &source[..len], "length {len}");
-        assert_eq!(bytes[len], b'|');
-        unsafe { paco_free(joined.ptr.cast_mut().cast()) };
+        // SAFETY: both inputs are `str_of` over live byte strings, `joined` is
+        // a writable local, and the string written into it, `len` bytes at
+        // `ptr`, is read and then freed once.
+        unsafe {
+            paco_string_concat(&str_of(&source[..len]), &str_of(b"|"), &mut joined);
+            let bytes = std::slice::from_raw_parts(joined.ptr, joined.len as usize);
+            assert_eq!(&bytes[..len], &source[..len], "length {len}");
+            assert_eq!(bytes[len], b'|');
+            paco_free(joined.ptr.cast_mut().cast());
+        }
     }
 }
 
@@ -222,20 +257,27 @@ fn concat_copies_every_length_exactly() {
 fn byte_helpers_copy_write_and_validate() {
     let text = "héllo";
     let mut bytes = empty();
-    unsafe { paco_string_to_bytes(&str_of(text.as_bytes()), &mut bytes) };
-    assert_eq!(unsafe { std::slice::from_raw_parts(bytes.ptr, bytes.len as usize) }, text.as_bytes());
+    // SAFETY: every string argument is `str_of` over a live byte string or
+    // `bytes`, the 6-byte buffer the runtime allocates here and nothing else
+    // refers to; out-pointers are writable locals; `show` frees the one
+    // string `paco_string_from_bytes` allocates (the failed call allocates
+    // none), and `bytes` is freed once, last.
+    unsafe {
+        paco_string_to_bytes(&str_of(text.as_bytes()), &mut bytes);
+        assert_eq!(std::slice::from_raw_parts(bytes.ptr, bytes.len as usize), text.as_bytes());
 
-    let mut out = empty();
-    assert_eq!(unsafe { paco_string_from_bytes(&bytes, 0, 6, &mut out) }, 1);
-    let mut shown = String::new();
-    show(&mut shown, out);
-    assert_eq!(shown, "héllo\n");
-    assert_eq!(unsafe { paco_string_from_bytes(&bytes, 0, 2, &mut out) }, 0);
+        let mut out = empty();
+        assert_eq!(paco_string_from_bytes(&bytes, 0, 6, &mut out), 1);
+        let mut shown = String::new();
+        show(&mut shown, out);
+        assert_eq!(shown, "héllo\n");
+        assert_eq!(paco_string_from_bytes(&bytes, 0, 2, &mut out), 0);
 
-    assert_eq!(unsafe { paco_bytes_write_string(&bytes, 3, &str_of(b"LL")) }, 1);
-    assert_eq!(unsafe { std::slice::from_raw_parts(bytes.ptr, 6) }, "héLLo".as_bytes());
-    assert_eq!(unsafe { paco_bytes_write_string(&bytes, 5, &str_of(b"xy")) }, 0);
-    assert_eq!(unsafe { paco_bytes_write_string(&bytes, -1, &str_of(b"x")) }, 0);
-    assert_eq!(unsafe { paco_string_hash(&str_of(b"a")) }, 0xaf63_dc4c_8601_ec8c);
-    unsafe { paco_free(bytes.ptr.cast_mut().cast()) };
+        assert_eq!(paco_bytes_write_string(&bytes, 3, &str_of(b"LL")), 1);
+        assert_eq!(std::slice::from_raw_parts(bytes.ptr, 6), "héLLo".as_bytes());
+        assert_eq!(paco_bytes_write_string(&bytes, 5, &str_of(b"xy")), 0);
+        assert_eq!(paco_bytes_write_string(&bytes, -1, &str_of(b"x")), 0);
+        assert_eq!(paco_string_hash(&str_of(b"a")), 0xaf63_dc4c_8601_ec8c);
+        paco_free(bytes.ptr.cast_mut().cast());
+    }
 }

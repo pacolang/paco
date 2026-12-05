@@ -88,32 +88,6 @@ impl IoDriver {
         self.wait_for(source, Event::writable, scheduler)
     }
 
-    /// Suspends the caller until the bare, FFI-provided descriptor `fd` is
-    /// ready for `interest`, without blocking its worker. Unlike
-    /// `wait_readable`/`wait_writable`, `fd` need not implement `Source`:
-    /// the caller (a `std::net` socket wrapper over libc FFI) owns it and
-    /// guarantees it stays open and valid for the duration of this call.
-    #[cfg(unix)]
-    pub(crate) fn wait_fd(
-        &self,
-        fd: std::os::fd::RawFd,
-        interest: Interest,
-        scheduler: &Arc<SchedulerShared>,
-    ) -> io::Result<()> {
-        let event_for = match interest {
-            Interest::Readable => Event::readable,
-            Interest::Writable => Event::writable,
-        };
-        let key = self.next_key.fetch_add(1, Ordering::AcqRel);
-        let notify = Notify::current(scheduler);
-        self.waiters.lock().unwrap().insert(key, notify.clone());
-        unsafe { self.poller.add(fd, event_for(key))? };
-        notify.park();
-        let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
-        let _ = self.poller.delete(borrowed);
-        Ok(())
-    }
-
     fn wait_for(
         &self,
         source: &impl Source,
@@ -122,7 +96,11 @@ impl IoDriver {
     ) -> io::Result<()> {
         let key = self.next_key.fetch_add(1, Ordering::AcqRel);
         let notify = Notify::current(scheduler);
-        self.waiters.lock().unwrap().insert(key, notify.clone());
+        self.waiters.lock().expect("I/O waiter lock is never held across a panic").insert(key, notify.clone());
+        // SAFETY: `add` requires `source` to be deleted from the poller before
+        // it is dropped. It is borrowed for this whole call, and the `delete`
+        // below runs before the call returns; if `add` fails, nothing was
+        // registered.
         unsafe { self.poller.add(source, event_for(key))? };
         notify.park();
         let _ = self.poller.delete(source);
@@ -132,7 +110,10 @@ impl IoDriver {
     /// Suspends the caller until `deadline`, without blocking its worker.
     pub(crate) fn sleep_until(&self, deadline: Instant, scheduler: &Arc<SchedulerShared>) {
         let notify = Notify::current(scheduler);
-        self.timers.lock().unwrap().push(Reverse(Timer { deadline, notify: notify.clone() }));
+        self.timers
+            .lock()
+            .expect("timer lock is never held across a panic")
+            .push(Reverse(Timer { deadline, notify: notify.clone() }));
         // The poll loop may already be waiting on a later deadline (or
         // none); wake it so it recomputes its timeout against this one.
         let _ = self.poller.notify();
@@ -142,16 +123,16 @@ impl IoDriver {
     /// Wakes and removes every timer whose deadline has passed.
     fn fire_expired_timers(&self) {
         let now = Instant::now();
-        let mut timers = self.timers.lock().unwrap();
+        let mut timers = self.timers.lock().expect("timer lock is never held across a panic");
         while timers.peek().is_some_and(|Reverse(timer)| timer.deadline <= now) {
-            let Reverse(timer) = timers.pop().unwrap();
+            let Reverse(timer) = timers.pop().expect("the loop condition just peeked this timer");
             timer.notify.notify();
         }
     }
 
     /// The next timer's deadline, if any, for the poll loop's timeout.
     fn next_deadline(&self) -> Option<Instant> {
-        self.timers.lock().unwrap().peek().map(|Reverse(timer)| timer.deadline)
+        self.timers.lock().expect("timer lock is never held across a panic").peek().map(|Reverse(timer)| timer.deadline)
     }
 }
 
@@ -170,7 +151,9 @@ fn poll_loop(driver: Arc<IoDriver>) {
             continue;
         }
         for event in events.iter() {
-            if let Some(notify) = driver.waiters.lock().unwrap().remove(&event.key) {
+            if let Some(notify) =
+                driver.waiters.lock().expect("I/O waiter lock is never held across a panic").remove(&event.key)
+            {
                 notify.notify();
             }
         }
