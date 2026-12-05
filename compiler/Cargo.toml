@@ -49,6 +49,13 @@ paco-link = { path = "paco-link" }
 paco-test-harness = { path = "paco-test-harness" }
 paco-runtime = { path = "../runtime/paco-runtime" }
 
+# Warnings fail CI (`-D warnings`). No baseline: existing violations are debt to fix.
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+unwrap_used = "warn"
+dbg_macro = "warn"
+too_many_lines = "warn"
+
 [profile.dev]
 debug = "line-tables-only"
 

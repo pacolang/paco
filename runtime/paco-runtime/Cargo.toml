@@ -12,3 +12,6 @@ path = "src/lib.rs"
 corosensei.workspace = true
 crossbeam-deque = "0.8.8"
 polling = "3.11.0"
+
+[lints]
+workspace = true
