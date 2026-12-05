@@ -66,6 +66,10 @@ fn compile_and_run_main(source: &str) -> i64 {
 
     let main_id = func_ids["main"];
     let code = module.get_finalized_function(main_id);
+    // SAFETY: `code` is the finalized address of `main`, compiled above from Paco source in which every
+    // caller in this file declares `fn main() -> i64`: no parameters and an `i64` result, which is
+    // `extern "C" fn() -> i64` under the JIT's default calling convention (the host's C ABI). `module`
+    // owns the code and is still alive when `main_fn` is called.
     let main_fn = unsafe { mem::transmute::<*const u8, extern "C" fn() -> i64>(code) };
     main_fn()
 }

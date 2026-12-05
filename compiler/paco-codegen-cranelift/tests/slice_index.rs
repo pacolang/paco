@@ -105,6 +105,9 @@ fn build_and_run(extra_statements: impl FnOnce(Local, Local, Local, Local, Local
     module.finalize_definitions().expect("JIT definitions should finalize");
     let main_id = func_ids["main"];
     let code = module.get_finalized_function(main_id);
+    // SAFETY: `code` is the finalized address of the `main` body built above with `param_count: 0` and
+    // an `i64` `return_ty`, which is `extern "C" fn() -> i64` under the JIT's default calling convention
+    // (the host's C ABI). `module` owns the code and is still alive when `main_fn` is called.
     let main_fn = unsafe { mem::transmute::<*const u8, extern "C" fn() -> i64>(code) };
     main_fn()
 }
