@@ -16,3 +16,6 @@ path = "src/lib.rs"
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[lints]
+workspace = true

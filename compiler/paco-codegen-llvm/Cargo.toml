@@ -26,3 +26,6 @@ paco-syntax.workspace = true
 [[test]]
 name = "lowering"
 required-features = ["llvm"]
+
+[lints]
+workspace = true
