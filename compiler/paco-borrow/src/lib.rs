@@ -10,8 +10,8 @@ use paco_resolve::{LocalId, Locals};
 use paco_diag::{Diagnostic, Reporter};
 use paco_span::Span;
 use paco_syntax::ast::{
-    self, Block, ClosureParam, Expr, FnDecl, Item, LetStmt, Literal, MatchArm, Module, Pat, QuoteBody, Stmt, Ty,
-    VariantFields, Visit, walk_expr,
+    self, Block, ClosureParam, Expr, FnDecl, Item, LetStmt, Literal, MatchArm, Module, Pat, QuoteBody, SelectArm, Stmt,
+    Ty, VariantFields, Visit, walk_expr,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -413,27 +413,7 @@ impl Program {
             ty: Box::new(Ty::Path(vec!["Self".to_string()], root)),
             span: root,
         };
-        let i64_ty = || Ty::Path(vec!["i64".to_string()], root);
-        self.intrinsics.insert(
-            "dim".to_string(),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone(), i64_ty()],
-                return_ty: Some(i64_ty()),
-            },
-        );
-        self.intrinsics.insert(
-            "as_dims".to_string(),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone()],
-                return_ty: Some(Ty::Generic {
-                    path: vec!["Result".to_string()],
-                    args: vec![self_ref.clone(), Ty::Path(vec!["DimError".to_string()], root)],
-                    span: root,
-                }),
-            },
-        );
+        self.register_dims_intrinsics(root, &self_ref);
         let t = || Ty::Path(vec!["T".to_string()], root);
         self.functions.insert(
             "channel".to_string(),
@@ -449,38 +429,7 @@ impl Program {
                 )),
             },
         );
-        self.functions.insert(
-            "tcp_listen".to_string(),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![Ty::Path(vec!["i64".to_string()], root)],
-                return_ty: Some(Ty::Path(vec!["TcpListener".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpListener".to_string(), "accept".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone()],
-                return_ty: Some(Ty::Path(vec!["TcpStream".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "read".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone(), Ty::Path(vec!["i64".to_string()], root)],
-                return_ty: Some(Ty::Path(vec!["string".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "write".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone(), Ty::Path(vec!["string".to_string()], root)],
-                return_ty: None,
-            },
-        );
+        self.register_tcp_builtins(root, &self_ref);
         let result_of = |ok: Ty, err_name: &str| Ty::Generic {
             path: vec!["Result".to_string()],
             args: vec![ok, Ty::Path(vec![err_name.to_string()], root)],
@@ -522,6 +471,90 @@ impl Program {
                 return_ty: Some(Ty::Generic { path: vec!["Option".to_string()], args: vec![t()], span: root }),
             },
         );
+        self.register_comptime_builtins(root);
+        for (name, mutable) in [("slice_as_ptr", false), ("slice_as_mut_ptr", true)] {
+            self.functions.insert(
+                name.to_string(),
+                FunctionSignature {
+                    generics: vec!["T".to_string()],
+                    params: vec![Ty::Borrow {
+                        mutable,
+                        lifetime: None,
+                        ty: Box::new(Ty::Slice(Box::new(t()), root)),
+                        span: root,
+                    }],
+                    return_ty: Some(Ty::RawPointer { mutable, ty: Box::new(t()), span: root }),
+                },
+            );
+        }
+        self.register_shared_cell("Rc", "get", None, true, root, &self_ref);
+        self.register_shared_cell("Arc", "get", None, true, root, &self_ref);
+        self.register_shared_cell("Cell", "get", Some("set"), false, root, &self_ref);
+        self.register_shared_cell("RefCell", "get", Some("set"), false, root, &self_ref);
+        self.register_shared_cell("Mutex", "lock", Some("set"), false, root, &self_ref);
+        self.register_shared_cell("RwLock", "read", Some("write"), false, root, &self_ref);
+    }
+
+    fn register_dims_intrinsics(&mut self, root: Span, self_ref: &Ty) {
+        let i64_ty = || Ty::Path(vec!["i64".to_string()], root);
+        self.intrinsics.insert(
+            "dim".to_string(),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone(), i64_ty()],
+                return_ty: Some(i64_ty()),
+            },
+        );
+        self.intrinsics.insert(
+            "as_dims".to_string(),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone()],
+                return_ty: Some(Ty::Generic {
+                    path: vec!["Result".to_string()],
+                    args: vec![self_ref.clone(), Ty::Path(vec!["DimError".to_string()], root)],
+                    span: root,
+                }),
+            },
+        );
+    }
+
+    fn register_tcp_builtins(&mut self, root: Span, self_ref: &Ty) {
+        self.functions.insert(
+            "tcp_listen".to_string(),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![Ty::Path(vec!["i64".to_string()], root)],
+                return_ty: Some(Ty::Path(vec!["TcpListener".to_string()], root)),
+            },
+        );
+        self.methods.insert(
+            ("TcpListener".to_string(), "accept".to_string()),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone()],
+                return_ty: Some(Ty::Path(vec!["TcpStream".to_string()], root)),
+            },
+        );
+        self.methods.insert(
+            ("TcpStream".to_string(), "read".to_string()),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone(), Ty::Path(vec!["i64".to_string()], root)],
+                return_ty: Some(Ty::Path(vec!["string".to_string()], root)),
+            },
+        );
+        self.methods.insert(
+            ("TcpStream".to_string(), "write".to_string()),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone(), Ty::Path(vec!["string".to_string()], root)],
+                return_ty: None,
+            },
+        );
+    }
+
+    fn register_comptime_builtins(&mut self, root: Span) {
         // `phase-9-comptime` Decisions 6-7: without these, `expr_ty`
         // can't determine a call to any of them's return type (they are
         // builtins, never a declared `Item::Fn`) — silently defaulting
@@ -556,27 +589,6 @@ impl Program {
                 return_ty: Some(Ty::Path(vec!["string".to_string()], root)),
             },
         );
-        for (name, mutable) in [("slice_as_ptr", false), ("slice_as_mut_ptr", true)] {
-            self.functions.insert(
-                name.to_string(),
-                FunctionSignature {
-                    generics: vec!["T".to_string()],
-                    params: vec![Ty::Borrow {
-                        mutable,
-                        lifetime: None,
-                        ty: Box::new(Ty::Slice(Box::new(t()), root)),
-                        span: root,
-                    }],
-                    return_ty: Some(Ty::RawPointer { mutable, ty: Box::new(t()), span: root }),
-                },
-            );
-        }
-        self.register_shared_cell("Rc", "get", None, true, root, &self_ref);
-        self.register_shared_cell("Arc", "get", None, true, root, &self_ref);
-        self.register_shared_cell("Cell", "get", Some("set"), false, root, &self_ref);
-        self.register_shared_cell("RefCell", "get", Some("set"), false, root, &self_ref);
-        self.register_shared_cell("Mutex", "lock", Some("set"), false, root, &self_ref);
-        self.register_shared_cell("RwLock", "read", Some("write"), false, root, &self_ref);
     }
 
     fn register_shared_cell(
@@ -1365,15 +1377,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         Expr::Block(block) => check_block(block, program, state, reporter),
         Expr::Unsafe(block, _) => check_block(block, program, state, reporter),
         Expr::If { condition, then_branch, else_branch, span } => {
-            check_expr(condition, program, state, reporter);
-            let before = state.clone();
-            let mut then_state = before.clone();
-            check_block(then_branch, program, &mut then_state, reporter);
-            let mut else_state = before.clone();
-            if let Some(else_branch) = else_branch {
-                check_expr(else_branch, program, &mut else_state, reporter);
-            }
-            merge_branch_states(*span, &before, &then_state, &else_state, state, reporter);
+            check_if(condition, then_branch, else_branch.as_deref(), *span, program, state, reporter)
         }
         Expr::Loop { body, span } => check_loop_body(*span, body, program, state, reporter),
         Expr::While { condition, body, span } => {
@@ -1392,21 +1396,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
             check_method_call(receiver, method, args, program, state, reporter)
         }
         Expr::AssociatedCall { ty, function, args, .. } => {
-            let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
-            if type_name(ty).is_some_and(|name| program.test_asserts.contains(&format!("{name}::{function}"))) {
-                for arg in args {
-                    check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
-                }
-                return;
-            }
-            let params = associated_function_params(ty, function, program);
-            for (index, arg) in args.iter().enumerate() {
-                if params.and_then(|params| params.get(index)).is_some_and(|ty| ty_is_copy(ty, &state.copy_names)) {
-                    check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
-                } else {
-                    consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
-                }
-            }
+            check_associated_call(ty, function, args, program, state, reporter)
         }
         Expr::Binary { op, left, right, .. }
             if let Some(method) = operator_method(*op).or_else(|| ordering_method(*op))
@@ -1420,43 +1410,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         }
         Expr::Unary { expr, .. } => check_expr(expr, program, state, reporter),
         Expr::Cast { expr, .. } => check_expr(expr, program, state, reporter),
-        Expr::Assign { target, value, span } => {
-            let assigned_borrows = target_identifier(target)
-                .map(|target| borrow_bindings_for_name(value, current_last_use(target, state), program, state));
-            if !matches!(target.as_ref(), Expr::Ident(..)) {
-                let origins = borrow_origins_from_expr(value, program, state);
-                let attach_to_root = !matches!(target.as_ref(), Expr::Field { .. });
-                store_borrows(target, &origins, attach_to_root, *span, state, reporter);
-            }
-            consume_expr(value, program, state, reporter);
-            match target.as_ref() {
-                Expr::Ident(_, span) => {
-                    check_assignment_while_borrowed(target, *span, state, reporter);
-                    if let Some(binding) = state.get_mut(target) {
-                        binding.moved_at = None;
-                        binding.borrows = assigned_borrows.unwrap_or_default();
-                    }
-                }
-                Expr::Field { .. } => {
-                    if let Some(root) = root_place_name(target) {
-                        check_assignment_while_borrowed(root, *span, state, reporter);
-                        if let Some(field_path) = place_field_path(target) {
-                            let last_use = current_last_use(root, state);
-                            let field_borrows = borrow_bindings_for_name(value, last_use, program, state)
-                                .into_iter()
-                                .map(|borrow| prefix_borrow_field_path(borrow, &field_path))
-                                .collect::<Vec<_>>();
-                            if let Some(binding) = state.get_mut(root) {
-                                binding.borrows.retain(|borrow| !borrow_field_path_starts_with(borrow, &field_path));
-                                binding.borrows.extend(field_borrows);
-                            }
-                        }
-                    }
-                    check_expr(target, program, state, reporter);
-                }
-                _ => check_expr(target, program, state, reporter),
-            }
-        }
+        Expr::Assign { target, value, span } => check_assign(target, value, *span, program, state, reporter),
         Expr::Field { base, .. } => check_expr(base, program, state, reporter),
         Expr::Index { base, index, .. } => {
             check_expr(base, program, state, reporter);
@@ -1485,57 +1439,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
             record_drops_at_control_transfer(expr, program, state, boundary);
             state.reachable = false;
         }
-        Expr::Spawn { expr, span } => {
-            if let Expr::Call { callee, args, .. } = expr.as_ref() {
-                // `spawn f(a1, ..., an)` evaluates like an ordinary call: an
-                // argument moves only if calling `f` ordinarily would move
-                // it, so a local an argument merely reads (`m` borrowed by
-                // `.clone()`'s `&self`) is not also force-moved. The callee
-                // is the one exception -- when it names a local value (a
-                // stored closure) rather than a function or type item, the
-                // value must move into the task, since unlike an ordinary
-                // call (which only borrows it for that one invocation) the
-                // task outlives this call and needs to own it.
-                for arg in args {
-                    check_shared_without_sync_capture(arg, *span, state, reporter);
-                }
-                if matches!(callee.as_ref(), Expr::Ident(..)) && state.get(callee).is_some() {
-                    consume_expr(callee, program, state, reporter);
-                } else {
-                    check_expr(callee, program, state, reporter);
-                }
-                let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
-                let signature = match callee.as_ref() {
-                    Expr::Ident(name, _) => program.functions.get(name),
-                    _ => None,
-                };
-                for (index, arg) in args.iter().enumerate() {
-                    if signature
-                        .and_then(|signature| signature.params.get(index))
-                        .is_some_and(|ty| ty_is_copy(ty, &state.copy_names))
-                    {
-                        check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
-                    } else {
-                        consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
-                    }
-                }
-                return;
-            }
-            check_shared_without_sync_capture(expr, *span, state, reporter);
-            consume_expr(expr, program, state, reporter);
-            let mut uses = HashMap::new();
-            collect_expr_uses(expr, &program.locals, &mut uses);
-            let mut captures: Vec<LocalId> = uses
-                .into_keys()
-                .filter(|id| {
-                    state.binding_by_id(Some(*id)).is_some_and(|binding| !binding.copy && binding.moved_at.is_none())
-                })
-                .collect();
-            captures.sort_by_key(|id| state.binding_by_id(Some(*id)).map(|binding| binding.name.clone()));
-            for id in captures {
-                consume_local(id, *span, state, reporter);
-            }
-        }
+        Expr::Spawn { expr, span } => check_spawn(expr, *span, program, state, reporter),
         Expr::Closure { params, body, span } => check_closure(params, body, *span, program, state, reporter),
         Expr::Comptime { expr, .. } => {
             check_expr(expr, program, state, reporter);
@@ -1554,15 +1458,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
             }
             check_expr(expr, program, state, reporter);
         }
-        Expr::Select { arms, default, .. } => {
-            for arm in arms {
-                check_expr(&arm.operation, program, state, reporter);
-                check_block(&arm.body, program, state, reporter);
-            }
-            if let Some(default) = default {
-                check_block(default, program, state, reporter);
-            }
-        }
+        Expr::Select { arms, default, .. } => check_select(arms, default.as_ref(), program, state, reporter),
         Expr::Yield(expr, _) => consume_expr(expr, program, state, reporter),
         Expr::Try { expr: inner_expr, .. } => {
             consume_expr(inner_expr, program, state, reporter);
@@ -1578,6 +1474,162 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
                 consume_expr(item, program, state, reporter);
             }
         }
+    }
+}
+
+fn check_if(
+    condition: &Expr,
+    then_branch: &Block,
+    else_branch: Option<&Expr>,
+    span: Span,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    check_expr(condition, program, state, reporter);
+    let before = state.clone();
+    let mut then_state = before.clone();
+    check_block(then_branch, program, &mut then_state, reporter);
+    let mut else_state = before.clone();
+    if let Some(else_branch) = else_branch {
+        check_expr(else_branch, program, &mut else_state, reporter);
+    }
+    merge_branch_states(span, &before, &then_state, &else_state, state, reporter);
+}
+
+fn check_associated_call(
+    ty: &Ty,
+    function: &str,
+    args: &[Expr],
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
+    if type_name(ty).is_some_and(|name| program.test_asserts.contains(&format!("{name}::{function}"))) {
+        for arg in args {
+            check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+        }
+        return;
+    }
+    let params = associated_function_params(ty, function, program);
+    for (index, arg) in args.iter().enumerate() {
+        if params.and_then(|params| params.get(index)).is_some_and(|ty| ty_is_copy(ty, &state.copy_names)) {
+            check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+        } else {
+            consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+        }
+    }
+}
+
+fn check_assign(
+    target: &Expr,
+    value: &Expr,
+    span: Span,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let assigned_borrows = target_identifier(target)
+        .map(|target| borrow_bindings_for_name(value, current_last_use(target, state), program, state));
+    if !matches!(target, Expr::Ident(..)) {
+        let origins = borrow_origins_from_expr(value, program, state);
+        let attach_to_root = !matches!(target, Expr::Field { .. });
+        store_borrows(target, &origins, attach_to_root, span, state, reporter);
+    }
+    consume_expr(value, program, state, reporter);
+    match target {
+        Expr::Ident(_, span) => {
+            check_assignment_while_borrowed(target, *span, state, reporter);
+            if let Some(binding) = state.get_mut(target) {
+                binding.moved_at = None;
+                binding.borrows = assigned_borrows.unwrap_or_default();
+            }
+        }
+        Expr::Field { .. } => {
+            if let Some(root) = root_place_name(target) {
+                check_assignment_while_borrowed(root, span, state, reporter);
+                if let Some(field_path) = place_field_path(target) {
+                    let last_use = current_last_use(root, state);
+                    let field_borrows = borrow_bindings_for_name(value, last_use, program, state)
+                        .into_iter()
+                        .map(|borrow| prefix_borrow_field_path(borrow, &field_path))
+                        .collect::<Vec<_>>();
+                    if let Some(binding) = state.get_mut(root) {
+                        binding.borrows.retain(|borrow| !borrow_field_path_starts_with(borrow, &field_path));
+                        binding.borrows.extend(field_borrows);
+                    }
+                }
+            }
+            check_expr(target, program, state, reporter);
+        }
+        _ => check_expr(target, program, state, reporter),
+    }
+}
+
+fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
+    if let Expr::Call { callee, args, .. } = expr {
+        // `spawn f(a1, ..., an)` evaluates like an ordinary call: an
+        // argument moves only if calling `f` ordinarily would move
+        // it, so a local an argument merely reads (`m` borrowed by
+        // `.clone()`'s `&self`) is not also force-moved. The callee
+        // is the one exception -- when it names a local value (a
+        // stored closure) rather than a function or type item, the
+        // value must move into the task, since unlike an ordinary
+        // call (which only borrows it for that one invocation) the
+        // task outlives this call and needs to own it.
+        for arg in args {
+            check_shared_without_sync_capture(arg, span, state, reporter);
+        }
+        if matches!(callee.as_ref(), Expr::Ident(..)) && state.get(callee).is_some() {
+            consume_expr(callee, program, state, reporter);
+        } else {
+            check_expr(callee, program, state, reporter);
+        }
+        let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
+        let signature = match callee.as_ref() {
+            Expr::Ident(name, _) => program.functions.get(name),
+            _ => None,
+        };
+        for (index, arg) in args.iter().enumerate() {
+            if signature
+                .and_then(|signature| signature.params.get(index))
+                .is_some_and(|ty| ty_is_copy(ty, &state.copy_names))
+            {
+                check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+            } else {
+                consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+            }
+        }
+        return;
+    }
+    check_shared_without_sync_capture(expr, span, state, reporter);
+    consume_expr(expr, program, state, reporter);
+    let mut uses = HashMap::new();
+    collect_expr_uses(expr, &program.locals, &mut uses);
+    let mut captures: Vec<LocalId> = uses
+        .into_keys()
+        .filter(|id| state.binding_by_id(Some(*id)).is_some_and(|binding| !binding.copy && binding.moved_at.is_none()))
+        .collect();
+    captures.sort_by_key(|id| state.binding_by_id(Some(*id)).map(|binding| binding.name.clone()));
+    for id in captures {
+        consume_local(id, span, state, reporter);
+    }
+}
+
+fn check_select(
+    arms: &[SelectArm],
+    default: Option<&Block>,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    for arm in arms {
+        check_expr(&arm.operation, program, state, reporter);
+        check_block(&arm.body, program, state, reporter);
+    }
+    if let Some(default) = default {
+        check_block(default, program, state, reporter);
     }
 }
 
@@ -2469,45 +2521,9 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
                     .collect()
             })
             .unwrap_or_default(),
-        Expr::Call { callee, args, .. } => {
-            let Expr::Ident(function_name, _) = callee.as_ref() else {
-                return Vec::new();
-            };
-            if is_variant_constructor(function_name, program) {
-                return args.iter().flat_map(|arg| borrow_origins_from_expr(arg, program, state)).collect();
-            }
-            let Some(signature) = program.functions.get(function_name) else {
-                return Vec::new();
-            };
-            let Some(Ty::Borrow { mutable, lifetime: return_lifetime, .. }) = &signature.return_ty else {
-                return held_borrow_origins(expr, None, &signature.params, args, program, state);
-            };
-            borrow_origins_from_params(
-                &signature.params,
-                args,
-                None,
-                *mutable,
-                return_lifetime.as_ref(),
-                program,
-                state,
-            )
-        }
+        Expr::Call { callee, args, .. } => call_borrow_origins(expr, callee, args, program, state),
         Expr::MethodCall { receiver, method, args, .. } => {
-            let Some(signature) = method_signature(receiver, method, program, state) else {
-                return Vec::new();
-            };
-            let Some(Ty::Borrow { mutable, lifetime: return_lifetime, .. }) = &signature.return_ty else {
-                return held_borrow_origins(expr, Some(receiver), &signature.params, args, program, state);
-            };
-            borrow_origins_from_params(
-                &signature.params,
-                args,
-                Some(receiver),
-                *mutable,
-                return_lifetime.as_ref(),
-                program,
-                state,
-            )
+            method_call_borrow_origins(expr, receiver, method, args, program, state)
         }
         Expr::Block(block) => borrow_origins_from_block(block, program, state),
         Expr::Field { .. } => {
@@ -2573,6 +2589,53 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
         }
         _ => Vec::new(),
     }
+}
+
+fn call_borrow_origins(
+    expr: &Expr,
+    callee: &Expr,
+    args: &[Expr],
+    program: &Program,
+    state: &OwnershipState,
+) -> Vec<BorrowOrigin> {
+    let Expr::Ident(function_name, _) = callee else {
+        return Vec::new();
+    };
+    if is_variant_constructor(function_name, program) {
+        return args.iter().flat_map(|arg| borrow_origins_from_expr(arg, program, state)).collect();
+    }
+    let Some(signature) = program.functions.get(function_name) else {
+        return Vec::new();
+    };
+    let Some(Ty::Borrow { mutable, lifetime: return_lifetime, .. }) = &signature.return_ty else {
+        return held_borrow_origins(expr, None, &signature.params, args, program, state);
+    };
+    borrow_origins_from_params(&signature.params, args, None, *mutable, return_lifetime.as_ref(), program, state)
+}
+
+fn method_call_borrow_origins(
+    expr: &Expr,
+    receiver: &Expr,
+    method: &str,
+    args: &[Expr],
+    program: &Program,
+    state: &OwnershipState,
+) -> Vec<BorrowOrigin> {
+    let Some(signature) = method_signature(receiver, method, program, state) else {
+        return Vec::new();
+    };
+    let Some(Ty::Borrow { mutable, lifetime: return_lifetime, .. }) = &signature.return_ty else {
+        return held_borrow_origins(expr, Some(receiver), &signature.params, args, program, state);
+    };
+    borrow_origins_from_params(
+        &signature.params,
+        args,
+        Some(receiver),
+        *mutable,
+        return_lifetime.as_ref(),
+        program,
+        state,
+    )
 }
 
 fn held_borrow_origins(
@@ -2929,22 +2992,8 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
                 uses.insert(id, span.start());
             }
         }
-        Expr::Block(block) | Expr::Unsafe(block, _) => {
-            for statement in &block.stmts {
-                collect_statement_uses(statement, locals, uses);
-            }
-            if let Some(tail) = &block.tail {
-                collect_expr_uses(tail, locals, uses);
-            }
-        }
-        Expr::Loop { body, .. } => {
-            for statement in &body.stmts {
-                collect_statement_uses(statement, locals, uses);
-            }
-            if let Some(tail) = &body.tail {
-                collect_expr_uses(tail, locals, uses);
-            }
-        }
+        Expr::Block(block) | Expr::Unsafe(block, _) => collect_block_uses(block, locals, uses),
+        Expr::Loop { body, .. } => collect_block_uses(body, locals, uses),
         Expr::If {
             condition,
             then_branch,
@@ -2952,12 +3001,7 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
             ..
         } => {
             collect_expr_uses(condition, locals, uses);
-            for statement in &then_branch.stmts {
-                collect_statement_uses(statement, locals, uses);
-            }
-            if let Some(tail) = &then_branch.tail {
-                collect_expr_uses(tail, locals, uses);
-            }
+            collect_block_uses(then_branch, locals, uses);
             if let Some(else_branch) = else_branch {
                 collect_expr_uses(else_branch, locals, uses);
             }
@@ -2966,12 +3010,7 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
             condition, body, ..
         } => {
             collect_expr_uses(condition, locals, uses);
-            for statement in &body.stmts {
-                collect_statement_uses(statement, locals, uses);
-            }
-            if let Some(tail) = &body.tail {
-                collect_expr_uses(tail, locals, uses);
-            }
+            collect_block_uses(body, locals, uses);
         }
         Expr::Match {
             scrutinee, arms, ..
@@ -3036,19 +3075,7 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
                 collect_expr_uses(index_expr, locals, uses);
             }
         }
-        Expr::Select { arms, default, .. } => {
-            for arm in arms {
-                collect_expr_uses(&arm.operation, locals, uses);
-                for statement in &arm.body.stmts {
-                    collect_statement_uses(statement, locals, uses);
-                }
-            }
-            if let Some(default) = default {
-                for statement in &default.stmts {
-                    collect_statement_uses(statement, locals, uses);
-                }
-            }
-        }
+        Expr::Select { arms, default, .. } => collect_select_uses(arms, default.as_ref(), locals, uses),
         Expr::Literal(_, _)
         | Expr::Return(None, _)
         | Expr::Break(None, _)
@@ -3057,6 +3084,34 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
         // relevant to this function's own spawn-capture-shape analysis.
         | Expr::Quote(..)
         | Expr::Splice(..) => {}
+    }
+}
+
+fn collect_block_uses(block: &Block, locals: &Locals, uses: &mut HashMap<LocalId, usize>) {
+    for statement in &block.stmts {
+        collect_statement_uses(statement, locals, uses);
+    }
+    if let Some(tail) = &block.tail {
+        collect_expr_uses(tail, locals, uses);
+    }
+}
+
+fn collect_select_uses(
+    arms: &[SelectArm],
+    default: Option<&Block>,
+    locals: &Locals,
+    uses: &mut HashMap<LocalId, usize>,
+) {
+    for arm in arms {
+        collect_expr_uses(&arm.operation, locals, uses);
+        for statement in &arm.body.stmts {
+            collect_statement_uses(statement, locals, uses);
+        }
+    }
+    if let Some(default) = default {
+        for statement in &default.stmts {
+            collect_statement_uses(statement, locals, uses);
+        }
     }
 }
 
@@ -3172,29 +3227,7 @@ fn expr_ty(expr: &Expr, program: &Program, state: &OwnershipState) -> Option<Ty>
             Some(Ty::Tuple(items.iter().map(|item| expr_ty(item, program, state)).collect::<Option<Vec<_>>>()?, *span))
         }
         Expr::AssociatedCall { ty, function, args, span } => {
-            if let Ty::Path(path, _) = ty
-                && path.len() == 1
-                && let Some(signature) = program.functions.get(&format!("{}::{function}", path[0]))
-            {
-                if program.grads.contains(&format!("{}::{function}", path[0])) {
-                    return program.grad_result_ty(args, *span);
-                }
-                return signature.return_ty.clone();
-            }
-            type_name(ty)
-                .and_then(|name| {
-                    program.methods.get(&(name, function.clone())).and_then(|signature| {
-                        signature.return_ty.clone().map(|return_ty| match return_ty {
-                            Ty::Path(path, _) if path == ["Self"] => ty.clone(),
-                            return_ty => {
-                                let mut substitutions = call_substitutions(signature, args, program, state);
-                                substitutions.insert("Self".to_string(), ty.clone());
-                                substitute_ty(return_ty, &substitutions)
-                            }
-                        })
-                    })
-                })
-                .or_else(|| Some(ty.clone()))
+            associated_call_ty(ty, function, args, *span, program, state)
         }
         Expr::MethodCall { receiver, method, args, .. } => {
             method_signature(receiver, method, program, state).and_then(|signature| {
@@ -3243,6 +3276,39 @@ fn expr_ty(expr: &Expr, program: &Program, state: &OwnershipState) -> Option<Ty>
         }
         _ => None,
     }
+}
+
+fn associated_call_ty(
+    ty: &Ty,
+    function: &str,
+    args: &[Expr],
+    span: Span,
+    program: &Program,
+    state: &OwnershipState,
+) -> Option<Ty> {
+    if let Ty::Path(path, _) = ty
+        && path.len() == 1
+        && let Some(signature) = program.functions.get(&format!("{}::{function}", path[0]))
+    {
+        if program.grads.contains(&format!("{}::{function}", path[0])) {
+            return program.grad_result_ty(args, span);
+        }
+        return signature.return_ty.clone();
+    }
+    type_name(ty)
+        .and_then(|name| {
+            program.methods.get(&(name, function.to_string())).and_then(|signature| {
+                signature.return_ty.clone().map(|return_ty| match return_ty {
+                    Ty::Path(path, _) if path == ["Self"] => ty.clone(),
+                    return_ty => {
+                        let mut substitutions = call_substitutions(signature, args, program, state);
+                        substitutions.insert("Self".to_string(), ty.clone());
+                        substitute_ty(return_ty, &substitutions)
+                    }
+                })
+            })
+        })
+        .or_else(|| Some(ty.clone()))
 }
 
 fn block_ty(block: &Block, program: &Program, state: &OwnershipState) -> Option<Ty> {
