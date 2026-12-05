@@ -34,8 +34,8 @@ fn lower(name: &str) -> Body {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", PROGRAM);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     let layouts = paco_mir::TypeLayouts::from_module(&module);
     let typed =
         infer_module(&module, &mut reporter).unwrap_or_else(|_| panic!("{}", reporter.emit_to_string(&sources)));
@@ -49,7 +49,7 @@ fn lower(name: &str) -> Body {
             Item::Fn(function) if function.name == name => Some(function),
             _ => None,
         })
-        .unwrap();
+        .expect("source should define the requested function");
     paco_mir::lower_function(function, &typed, &registry, &drops, &layouts, Profile::Release).0
 }
 

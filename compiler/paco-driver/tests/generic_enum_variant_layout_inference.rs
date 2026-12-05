@@ -11,12 +11,15 @@ fn temp_paco(name: &str, source: &str) -> PathBuf {
         std::process::id(),
         monotonic_suffix()
     ));
-    fs::write(&path, source).unwrap();
+    fs::write(&path, source).expect("test source should be writable");
     path
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }
 
 const SOURCE: &str = r#"

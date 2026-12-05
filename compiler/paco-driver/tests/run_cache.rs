@@ -39,9 +39,9 @@ struct Project {
 
 impl Project {
     fn new(files: &[(&str, &str)]) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("temp dir should be creatable");
         for (name, source) in files {
-            fs::write(dir.path().join(name), source).unwrap();
+            fs::write(dir.path().join(name), source).expect("test source should be writable");
         }
         Self { dir }
     }
@@ -58,11 +58,12 @@ fn helper(value: i64) -> String {
 }
 
 fn run(binary: &Path) -> String {
-    String::from_utf8(Command::new(binary).output().unwrap().stdout).unwrap()
+    String::from_utf8(Command::new(binary).output().expect("compiled binary should run").stdout)
+        .expect("program output should be UTF-8")
 }
 
 fn fresh_cache(policy: Policy) -> (tempfile::TempDir, Cache) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
     let cache = Cache::open(Some(dir.path().join("cache")), policy);
     (dir, cache)
 }
@@ -136,8 +137,9 @@ fn a_program_that_fails_checking_leaves_nothing_in_the_cache() {
 }
 
 fn set_age(path: &Path, hours: u64) {
-    let file = fs::File::options().append(true).open(path).unwrap();
-    file.set_modified(SystemTime::now() - Duration::from_secs(hours * 60 * 60)).unwrap();
+    let file = fs::File::options().append(true).open(path).expect("cache file should open");
+    file.set_modified(SystemTime::now() - Duration::from_secs(hours * 60 * 60))
+        .expect("cache file's mtime should be settable");
 }
 
 #[test]

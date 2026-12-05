@@ -8,7 +8,7 @@ fn check_source(source: &str) -> Option<String> {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
 
     if check_module(&module, &mut reporter).is_err() { Some(reporter.emit_to_string(&sources)) } else { None }
@@ -18,7 +18,7 @@ fn parse_source(source: &str) -> paco_syntax::ast::Module {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     assert!(!reporter.has_errors());
     module

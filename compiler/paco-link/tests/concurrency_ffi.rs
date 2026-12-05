@@ -18,7 +18,10 @@ fn temp_path(name: &str, extension: &str) -> PathBuf {
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }
 
 #[test]

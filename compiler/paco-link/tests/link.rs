@@ -17,7 +17,10 @@ fn temp_path(name: &str, extension: &str) -> PathBuf {
 }
 
 fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos()
 }
 
 fn run_and_get_exit_code(binary: &PathBuf) -> i32 {
@@ -29,8 +32,8 @@ fn compile_program_object(source: &str) -> PathBuf {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
@@ -56,14 +59,16 @@ fn compile_program_object(source: &str) -> PathBuf {
         .collect();
 
     let isa = paco_codegen_cranelift::host_isa().expect("host isa");
-    let object_builder = ObjectBuilder::new(isa, "program", default_libcall_names()).unwrap();
+    let object_builder =
+        ObjectBuilder::new(isa, "program", default_libcall_names()).expect("object builder should accept the host ISA");
     let mut module_out = ObjectModule::new(object_builder);
-    paco_codegen_cranelift::declare_and_define(&mut module_out, &bodies, &[], &layouts).unwrap();
+    paco_codegen_cranelift::declare_and_define(&mut module_out, &bodies, &[], &layouts)
+        .expect("MIR bodies should compile");
 
     let product = module_out.finish();
-    let bytes = product.emit().unwrap();
+    let bytes = product.emit().expect("object file should emit");
     let object_path = temp_path("program", "o");
-    std::fs::write(&object_path, bytes).unwrap();
+    std::fs::write(&object_path, bytes).expect("object file should be writable");
     object_path
 }
 
@@ -91,7 +96,7 @@ fn assert_native_link(exe_path: &std::path::Path) {
 
 #[cfg(windows)]
 fn assert_native_link(exe_path: &std::path::Path) {
-    let binary = std::fs::read(exe_path).unwrap();
+    let binary = std::fs::read(exe_path).expect("linked executable should be readable");
     assert!(binary.starts_with(b"MZ"), "expected a PE executable");
 }
 

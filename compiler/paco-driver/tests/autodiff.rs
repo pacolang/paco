@@ -14,11 +14,11 @@ fn conformance(case: &str) -> PathBuf {
 }
 
 fn scratch(case: &Path) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    for entry in fs::read_dir(case).unwrap() {
-        let entry = entry.unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
+    for entry in fs::read_dir(case).expect("conformance case should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         if entry.path().extension().is_some_and(|ext| ext == "paco") {
-            fs::copy(entry.path(), dir.path().join(entry.file_name())).unwrap();
+            fs::copy(entry.path(), dir.path().join(entry.file_name())).expect("file should be copyable");
         }
     }
     dir
@@ -54,11 +54,19 @@ const REJECTED: [(&str, &str, &str); 7] = [
 ];
 
 fn primary_text(error: &str, source: &str) -> String {
-    let location = error.split_whitespace().nth(1).unwrap();
+    let location = error.split_whitespace().nth(1).expect("diagnostic should start with its code and location");
     let mut parts = location.trim_end_matches(':').rsplit(':');
-    let column: usize = parts.next().unwrap().parse().unwrap();
-    let line: usize = parts.next().unwrap().parse().unwrap();
-    source.lines().nth(line - 1).unwrap()[column - 1..].to_string()
+    let column: usize = parts
+        .next()
+        .expect("diagnostic location should have a column")
+        .parse()
+        .expect("diagnostic column should be a number");
+    let line: usize = parts
+        .next()
+        .expect("diagnostic location should have a line")
+        .parse()
+        .expect("diagnostic line should be a number");
+    source.lines().nth(line - 1).expect("diagnostic line should exist in the source")[column - 1..].to_string()
 }
 
 #[test]

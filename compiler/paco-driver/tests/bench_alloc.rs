@@ -6,7 +6,7 @@ fn median_seconds(binary: &Path) -> f64 {
     let mut times: Vec<f64> = (0..5)
         .map(|_| {
             let start = Instant::now();
-            let output = Command::new(binary).output().unwrap();
+            let output = Command::new(binary).output().expect("compiled binary should run");
             assert!(output.status.success());
             start.elapsed().as_secs_f64()
         })

@@ -11,7 +11,7 @@ fn parse(source: &str) -> (Option<paco_syntax::ast::Module>, Reporter) {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
     let module = parse_module(&tokens, &mut reporter).ok();
     (module, reporter)
 }
@@ -19,13 +19,13 @@ fn parse(source: &str) -> (Option<paco_syntax::ast::Module>, Reporter) {
 fn parse_ok(source: &str) -> paco_syntax::ast::Module {
     let (module, reporter) = parse(source);
     assert!(!reporter.has_errors(), "{:?}", reporter.diagnostics());
-    module.unwrap()
+    module.expect("source should parse")
 }
 
 fn let_ty(module: &paco_syntax::ast::Module, fn_index: usize) -> Ty {
     let Item::Fn(function) = &module.items[fn_index] else { panic!("expected fn") };
     let Stmt::Let(statement) = &function.body.stmts[0] else { panic!("expected let") };
-    statement.ty.clone().unwrap()
+    statement.ty.clone().expect("let should have a type annotation")
 }
 
 #[test]

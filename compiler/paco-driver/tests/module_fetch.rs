@@ -9,9 +9,12 @@ use paco_driver::{
 
 fn temp_dir(name: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let suffix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos();
     dir.push(format!("paco_module_fetch_{}_{}_{}", name, std::process::id(), suffix));
-    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir).expect("temp dir should be creatable");
     dir
 }
 
@@ -29,9 +32,9 @@ fn throwaway_dependency_repo(name: &str, tag: &str, files: &[(&str, &str)]) -> P
     git(&dir, &["init", "--quiet"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
-    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::create_dir_all(dir.join("src")).expect("src dir should be creatable");
     for (file_name, content) in files {
-        fs::write(dir.join("src").join(file_name), content).unwrap();
+        fs::write(dir.join("src").join(file_name), content).expect("dependency source should be writable");
     }
     git(&dir, &["add", "."]);
     git(&dir, &["commit", "--quiet", "-m", "init"]);
@@ -683,13 +686,14 @@ fn write_fake_library_path_dependency(
     module_source: &str,
     module_file_name: &str,
 ) {
-    fs::create_dir_all(program_dir.join("library_lib/src")).unwrap();
-    fs::write(program_dir.join("library_lib/src").join(module_file_name), module_source).unwrap();
+    fs::create_dir_all(program_dir.join("library_lib/src")).expect("library src dir should be creatable");
+    fs::write(program_dir.join("library_lib/src").join(module_file_name), module_source)
+        .expect("dependency source should be writable");
     fs::write(
         program_dir.join("paco.mod"),
         format!("module = \"example.com/myprogram\"\n\n[dependencies]\n\"{dependency_key}\" = {{ path = \"library_lib\" }}\n"),
     )
-    .unwrap();
+    .expect("paco.mod should be writable");
 }
 
 #[test]

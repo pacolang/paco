@@ -5,16 +5,18 @@ use paco_driver::{Cli, run as drive};
 /// compiler printed while evaluating `comptime` code followed by what the
 /// program printed, or the compiler's diagnostics.
 fn run(source: &str) -> Result<String, String> {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
     let file = dir.path().join("main.paco");
-    std::fs::write(&file, source).unwrap();
-    let path = file.to_str().unwrap();
-    let checked = drive(Cli::try_parse_from(["paco", "check", path]).unwrap())?;
+    std::fs::write(&file, source).expect("test source should be writable");
+    let path = file.to_str().expect("temp path should be UTF-8");
+    let checked = drive(Cli::try_parse_from(["paco", "check", path]).expect("command line should parse"))?;
     if checked.stderr.contains("error") {
         return Err(checked.stderr);
     }
-    let built = drive(Cli::try_parse_from(["paco", "build", path]).unwrap())?;
-    let binary = std::process::Command::new(file.with_extension(std::env::consts::EXE_EXTENSION)).output().unwrap();
+    let built = drive(Cli::try_parse_from(["paco", "build", path]).expect("command line should parse"))?;
+    let binary = std::process::Command::new(file.with_extension(std::env::consts::EXE_EXTENSION))
+        .output()
+        .expect("compiled binary should run");
     assert!(binary.status.success(), "{}", String::from_utf8_lossy(&binary.stderr));
     Ok(built.stdout + &String::from_utf8_lossy(&binary.stdout))
 }

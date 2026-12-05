@@ -19,9 +19,11 @@ use crate::ensure_runtime_init;
 
 fn jit_module() -> JITModule {
     let mut flag_builder = cranelift_codegen::settings::builder();
-    flag_builder.set("is_pic", "false").unwrap();
+    flag_builder.set("is_pic", "false").expect("is_pic should be a valid Cranelift flag");
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
+    let isa = isa_builder
+        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
+        .expect("host ISA should accept the flags");
     let mut builder = crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names()));
     builder.symbols([
         ("paco_alloc", paco_runtime_ffi::paco_alloc as *const u8),
@@ -52,8 +54,8 @@ fn lower_all_functions(source: &str) -> (Vec<(String, Body)>, Module) {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
     let typed = infer_module(&module, &mut reporter).expect("module should type-check");
@@ -82,8 +84,9 @@ fn compile_and_run_main(source: &str) -> i64 {
     let (bodies, parsed_module) = lower_all_functions(source);
     let layouts = TypeLayouts::from_module(&parsed_module);
     let mut module = jit_module();
-    let func_ids = paco_codegen_cranelift::declare_and_define(&mut module, &bodies, &[], &layouts).unwrap();
-    module.finalize_definitions().unwrap();
+    let func_ids = paco_codegen_cranelift::declare_and_define(&mut module, &bodies, &[], &layouts)
+        .expect("MIR bodies should compile");
+    module.finalize_definitions().expect("JIT definitions should finalize");
 
     let main_id = func_ids["main"];
     let code = module.get_finalized_function(main_id);

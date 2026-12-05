@@ -22,9 +22,11 @@ use paco_types::{IntWidth, Type};
 
 fn jit_module() -> JITModule {
     let mut flag_builder = cranelift_codegen::settings::builder();
-    flag_builder.set("is_pic", "false").unwrap();
+    flag_builder.set("is_pic", "false").expect("is_pic should be a valid Cranelift flag");
     let isa_builder = cranelift_native::builder().expect("host isa");
-    let isa = isa_builder.finish(cranelift_codegen::settings::Flags::new(flag_builder)).unwrap();
+    let isa = isa_builder
+        .finish(cranelift_codegen::settings::Flags::new(flag_builder))
+        .expect("host ISA should accept the flags");
     let mut builder = crate::with_panic_symbols(JITBuilder::with_isa(isa, default_libcall_names()));
     builder.symbols([
         ("paco_alloc", paco_runtime_ffi::paco_alloc as *const u8),

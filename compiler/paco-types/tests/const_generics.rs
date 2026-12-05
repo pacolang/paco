@@ -15,7 +15,7 @@ fn check_source(source: &str) -> Option<String> {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
     let module = match parse_module(&tokens, &mut reporter) {
         Ok(module) if !reporter.has_errors() => module,
         _ => return Some(reporter.emit_to_string(&sources)),
@@ -28,7 +28,7 @@ fn check_source(source: &str) -> Option<String> {
 
 fn accepts(source: &str) {
     let error = check_source(source);
-    assert!(error.is_none(), "{}", error.unwrap());
+    assert!(error.is_none(), "{}", error.expect("error should be present when the assertion fails"));
 }
 
 fn rejects(source: &str) -> String {

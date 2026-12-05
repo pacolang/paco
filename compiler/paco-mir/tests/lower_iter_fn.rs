@@ -9,8 +9,8 @@ fn lower_module(source: &str) -> (paco_mir::Body, Vec<(String, Body)>, paco_mir:
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     let layouts = paco_mir::TypeLayouts::from_module(&module);
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
 
@@ -25,7 +25,7 @@ fn lower_module(source: &str) -> (paco_mir::Body, Vec<(String, Body)>, paco_mir:
             Item::Fn(function) if function.is_iter => Some(function),
             _ => None,
         })
-        .unwrap();
+        .expect("source should define an `iter fn`");
     let main = module
         .items
         .iter()
@@ -33,7 +33,7 @@ fn lower_module(source: &str) -> (paco_mir::Body, Vec<(String, Body)>, paco_mir:
             Item::Fn(function) if function.name == "main" => Some(function),
             _ => None,
         })
-        .unwrap();
+        .expect("source should define `main`");
 
     let (thunk_body, thunk_outlined) =
         paco_mir::lower_iter_fn(iter_fn, &typed, &registry, &drops, &layouts, Profile::Debug);

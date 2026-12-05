@@ -7,10 +7,14 @@ use clap::Parser;
 use paco_driver::{Cli, run};
 
 fn check(name: &str, source: &str) -> Result<paco_driver::DriverOutput, String> {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock should be after the Unix epoch")
+        .as_nanos();
     let file: PathBuf = std::env::temp_dir().join(format!("paco_deref_{name}_{}_{nanos}.paco", std::process::id()));
-    fs::write(&file, source).unwrap();
-    let result = run(Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap());
+    fs::write(&file, source).expect("test source should be writable");
+    let result = run(Cli::try_parse_from(["paco", "check", file.to_str().expect("temp path should be UTF-8")])
+        .expect("command line should parse"));
     let _ = fs::remove_file(&file);
     result
 }

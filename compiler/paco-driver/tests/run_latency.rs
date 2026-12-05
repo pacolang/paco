@@ -37,9 +37,9 @@ pub struct Latency {
 }
 
 pub fn measure() -> Latency {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
     let file = dir.path().join("main.paco");
-    std::fs::write(&file, "fn main() {\n    print(\"Hello, world!\");\n}\n").unwrap();
+    std::fs::write(&file, "fn main() {\n    print(\"Hello, world!\");\n}\n").expect("test source should be writable");
     let cache = dir.path().join("cache");
 
     let miss = median(

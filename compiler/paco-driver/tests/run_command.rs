@@ -11,8 +11,9 @@ fn paco(cache: &Path, args: &[&str]) -> Command {
 /// The entries in `dir`, not counting the `.dwarf` line tables macOS keeps
 /// beside each cached binary (checked to match the binaries one to one).
 fn entries(cache: &Path, dir: &str) -> usize {
-    let paths: Vec<_> = fs::read_dir(cache.join(dir))
-        .map_or(Vec::new(), |entries| entries.map(|entry| entry.unwrap().path()).collect());
+    let paths: Vec<_> = fs::read_dir(cache.join(dir)).map_or(Vec::new(), |entries| {
+        entries.map(|entry| entry.expect("directory entry should be readable").path()).collect()
+    });
     let (dwarf, rest): (Vec<_>, Vec<_>) =
         paths.into_iter().partition(|path| path.extension().is_some_and(|ext| ext == "dwarf"));
     if dir == "bin" {
@@ -24,9 +25,9 @@ fn entries(cache: &Path, dir: &str) -> usize {
 const ARGS_PROGRAM: &str = "use stdlib::env;\nuse stdlib::io;\n\nfn main() -> i64 {\n    let args = env::args();\n    let mut i = 1;\n    while i < args.len() {\n        match args.get(i) {\n            Some(arg) => print(arg),\n            None => {}\n        }\n        i = i + 1;\n    }\n    io::print_err(\"done\");\n    3\n}\n";
 
 fn project(source: &str) -> (tempfile::TempDir, std::path::PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().expect("temp dir should be creatable");
     let file = dir.path().join("main.paco");
-    fs::write(&file, source).unwrap();
+    fs::write(&file, source).expect("test source should be writable");
     (dir, file)
 }
 

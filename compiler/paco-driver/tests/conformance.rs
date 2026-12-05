@@ -203,13 +203,13 @@ fn build_and_run(
     let work = std::env::temp_dir().join(format!(
         "paco-conformance-{}-{}-{leg}",
         std::process::id(),
-        test_dir.file_name().unwrap().to_string_lossy()
+        test_dir.file_name().expect("case directory should have a name").to_string_lossy()
     ));
     let _ = fs::remove_dir_all(&work);
     copy_dir(test_dir, &work);
     let input = work.join("input.paco");
     if let Some(source) = source {
-        fs::write(&input, source).unwrap();
+        fs::write(&input, source).expect("test source should be writable");
     }
     let build = Cli {
         command: Commands::Build {
@@ -244,14 +244,14 @@ fn build_and_run(
 }
 
 fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
+    fs::create_dir_all(to).expect("copy destination should be creatable");
+    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
+        let entry = entry.expect("directory entry should be readable");
         let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
+        if entry.file_type().expect("file type should be readable").is_dir() {
             copy_dir(&entry.path(), &target);
         } else {
-            fs::copy(entry.path(), target).unwrap();
+            fs::copy(entry.path(), target).expect("file should be copyable");
         }
     }
 }
@@ -267,7 +267,11 @@ fn comptime_variant(source: &str) -> String {
     let mut sources = paco_span::SourceMap::new();
     let file = sources.add_file("input.paco", source);
     let mut reporter = paco_diag::Reporter::new();
-    let tokens = paco_syntax::lex::lex(sources.source(file).unwrap(), file, &mut reporter);
+    let tokens = paco_syntax::lex::lex(
+        sources.source(file).expect("source map should hold the file just added"),
+        file,
+        &mut reporter,
+    );
     let module = paco_syntax::parse::parse_module(&tokens, &mut reporter).expect("conformance input parses");
     let mut arguments = Vec::new();
     for item in &module.items {

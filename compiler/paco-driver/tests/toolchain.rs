@@ -14,14 +14,22 @@ const PURE: &str = "fn main() {\n    print(1.5);\n    print(42);\n}\n";
 const COS: &str = "extern \"C\" {\n    fn cos(x: float) -> float;\n}\n\nfn main() {\n    unsafe {\n        print(cos(0.0));\n        print(cos(3.0) < 0.0)\n    }\n}\n";
 
 fn scratch(name: &str, source: &str) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::Builder::new().prefix(&format!("paco-toolchain-{name}")).tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix(&format!("paco-toolchain-{name}"))
+        .tempdir()
+        .expect("temp dir should be creatable");
     let input = dir.path().join("input.paco");
-    fs::write(&input, source).unwrap();
+    fs::write(&input, source).expect("test source should be writable");
     (dir, input)
 }
 
 fn paco(args: &[&str], input: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_paco")).arg("build").args(args).arg(input).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_paco"))
+        .arg("build")
+        .args(args)
+        .arg(input)
+        .output()
+        .expect("paco binary should run")
 }
 
 fn build(args: &[&str], input: &Path) -> PathBuf {
@@ -31,30 +39,38 @@ fn build(args: &[&str], input: &Path) -> PathBuf {
 }
 
 fn paco_run(input: &Path) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_paco")).arg("run").arg(input).output().unwrap();
+    let output =
+        Command::new(env!("CARGO_BIN_EXE_paco")).arg("run").arg(input).output().expect("paco binary should run");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout).unwrap()
+    String::from_utf8(output.stdout).expect("program output should be UTF-8")
 }
 
 /// Whether the ELF asks for a dynamic loader, and its `DT_NEEDED` entries.
 #[cfg(target_os = "linux")]
 fn dynamic_info(binary: &Path) -> (bool, Vec<String>, u16) {
-    let data = fs::read(binary).unwrap();
-    let elf = ElfFile64::<Endianness>::parse(&*data).unwrap();
+    let data = fs::read(binary).expect("built binary should be readable");
+    let elf = ElfFile64::<Endianness>::parse(&*data).expect("built binary should be a 64-bit ELF");
     let endian = elf.endian();
     let header = elf.elf_header();
     let interp = header
         .program_headers(endian, &*data)
-        .unwrap()
+        .expect("ELF program headers should parse")
         .iter()
         .any(|segment| segment.p_type(endian) == object::elf::PT_INTERP);
     let mut needed = Vec::new();
-    let sections = header.sections(endian, &*data).unwrap();
-    if let Some((entries, index)) = sections.dynamic(endian, &*data).unwrap() {
-        let strings = sections.strings(endian, &*data, index).unwrap();
+    let sections = header.sections(endian, &*data).expect("ELF section headers should parse");
+    if let Some((entries, index)) = sections.dynamic(endian, &*data).expect("ELF dynamic section should parse") {
+        let strings = sections.strings(endian, &*data, index).expect("ELF dynamic string table should parse");
         for entry in entries {
             if entry.d_tag.get(endian) == object::elf::DT_NEEDED {
-                needed.push(String::from_utf8_lossy(strings.get(entry.d_val.get(endian) as u32).unwrap()).into_owned());
+                needed.push(
+                    String::from_utf8_lossy(
+                        strings
+                            .get(entry.d_val.get(endian) as u32)
+                            .expect("DT_NEEDED should point into the dynamic string table"),
+                    )
+                    .into_owned(),
+                );
             }
         }
     }
@@ -65,7 +81,7 @@ fn run_output(binary: &Path, target: &str, sysroot: Option<&Path>) -> Option<Str
     match run_for_target(binary, target, sysroot) {
         TargetRun::Ran(output) => {
             assert!(output.status.success(), "{} exited with {:?}", binary.display(), output.status);
-            Some(String::from_utf8(output.stdout).unwrap())
+            Some(String::from_utf8(output.stdout).expect("program output should be UTF-8"))
         }
         TargetRun::Skipped(message) => {
             eprintln!("{message}");
@@ -283,13 +299,13 @@ fn stdout_is_flushed_before_each_stderr_write() {
 /// The shared libraries a Mach-O binary loads, from `otool -L`.
 #[cfg(target_os = "macos")]
 fn loaded_libraries(binary: &Path) -> Vec<String> {
-    let output = Command::new("otool").arg("-L").arg(binary).output().unwrap();
+    let output = Command::new("otool").arg("-L").arg(binary).output().expect("otool should run");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8(output.stdout)
-        .unwrap()
+        .expect("otool output should be UTF-8")
         .lines()
         .skip(1)
-        .map(|line| line.trim().split(' ').next().unwrap().to_string())
+        .map(|line| line.trim().split(' ').next().expect("split should yield at least one piece").to_string())
         .collect()
 }
 
