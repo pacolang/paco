@@ -4,6 +4,9 @@ use paco_runtime::text;
 use std::io::{BufWriter, Stdout, Write};
 use std::sync::{LazyLock, Mutex};
 
+/// A Paco `string` or `[]byte` descriptor. A *valid* one has `len <= 0`, or
+/// `ptr` pointing to `len` initialized bytes that nothing writes during the
+/// call it is passed to.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PacoStr {
@@ -12,9 +15,24 @@ pub struct PacoStr {
 }
 
 impl PacoStr {
+    /// # Safety
+    /// `self` must be valid (see [`PacoStr`]) for as long as the slice lives.
     pub(crate) unsafe fn bytes(&self) -> &[u8] {
+        // SAFETY: `len > 0` in this branch, so the caller guarantees `ptr`
+        // points to `len` initialized bytes left unwritten while the slice lives.
         if self.len <= 0 { &[] } else { unsafe { std::slice::from_raw_parts(self.ptr, self.len as usize) } }
     }
+}
+
+/// `ptr`, a `paco_*` allocation of `size` bytes, after aborting the way a
+/// failed Rust allocation does if the allocator returned null.
+fn or_abort(ptr: *mut c_void, size: usize) -> *mut u8 {
+    if ptr.is_null() {
+        std::alloc::handle_alloc_error(
+            std::alloc::Layout::from_size_align(size, 1).unwrap_or(std::alloc::Layout::new::<u8>()),
+        );
+    }
+    ptr.cast()
 }
 
 #[cfg(not(feature = "system-alloc"))]
@@ -47,33 +65,44 @@ unsafe extern "C" {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_alloc(size: usize) -> *mut c_void {
+    // SAFETY: `malloc` takes any size and returns null or a fresh block.
     unsafe { raw_malloc(size) }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_calloc(count: usize, size: usize) -> *mut c_void {
+    // SAFETY: `calloc` takes any sizes and returns null or a fresh, zeroed
+    // block (null when `count * size` overflows).
     unsafe { raw_calloc(count, size) }
 }
 
 /// # Safety
-/// `ptr` must be null or come from a `paco_*` allocation function.
+/// `ptr` must be null or come from a `paco_*` allocation function and not
+/// have been freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
+    // SAFETY: the caller guarantees `ptr` is null or a live block from a
+    // `paco_*` function, and those all use the allocator `raw_realloc` is from.
     unsafe { raw_realloc(ptr, size) }
 }
 
 /// # Safety
-/// `ptr` must be null or come from a `paco_*` allocation function.
+/// `ptr` must be null or come from a `paco_*` allocation function and not
+/// have been freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_free(ptr: *mut c_void) {
     if !crate::autodiff::defer_free(ptr) {
+        // SAFETY: the caller guarantees `ptr` is null or a live block from a
+        // `paco_*` function, and those all use the allocator `raw_free` is from.
         unsafe { raw_free(ptr) }
     }
 }
 
 /// # Safety
-/// `ptr` must be null or come from a `paco_*` allocation function.
+/// `ptr` must be null or come from a `paco_*` allocation function and not
+/// have been freed yet.
 pub(crate) unsafe fn raw_free_now(ptr: *mut c_void) {
+    // SAFETY: as in `paco_free`, by the same guarantee from the caller.
     unsafe { raw_free(ptr) }
 }
 
@@ -95,8 +124,16 @@ pub fn flush_stdout() {
 
 /// Copies `src` to `dst`, inlining copies of up to 32 bytes: musl's
 /// `memcpy` pays a `rep movs` start-up cost that dominates short strings.
+///
+/// # Safety
+/// `dst` must be valid for `src.len()` bytes of writes and must not overlap
+/// `src`.
 unsafe fn copy_bytes(src: &[u8], dst: *mut u8) {
     let (len, from) = (src.len(), src.as_ptr());
+    // SAFETY: every arm touches only offsets below `len`: the unaligned
+    // `n`-byte accesses at `0` and `len - n` fit because `len >= n` in their
+    // arm. Those offsets are inside `src` and, by the caller's guarantee,
+    // inside `dst`, and the two don't overlap.
     unsafe {
         match len {
             0 => {}
@@ -123,7 +160,10 @@ unsafe fn copy_bytes(src: &[u8], dst: *mut u8) {
 }
 
 pub(crate) fn write_str(out: &mut PacoStr, bytes: &[u8]) {
-    let copy = paco_alloc(bytes.len().max(1)).cast::<u8>();
+    let size = bytes.len().max(1);
+    let copy = or_abort(paco_alloc(size), size);
+    // SAFETY: `copy` is a fresh allocation of at least `bytes.len()` bytes,
+    // so it is writable and doesn't overlap `bytes`.
     unsafe { copy_bytes(bytes, copy) };
     out.ptr = copy;
     out.len = bytes.len() as i64;
@@ -159,6 +199,7 @@ pub extern "C" fn paco_print_char(c: u32) {
 /// `s` must point to a valid `PacoStr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_print_str(s: *const PacoStr) {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     print_line(unsafe { (*s).bytes() });
 }
 
@@ -168,6 +209,7 @@ pub unsafe extern "C" fn paco_print_str(s: *const PacoStr) {
 pub unsafe extern "C" fn paco_stderr_write(s: *const PacoStr) {
     flush_stdout();
     let mut err = std::io::stderr().lock();
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let _ = err.write_all(unsafe { (*s).bytes() });
     let _ = err.write_all(b"\n");
 }
@@ -176,6 +218,7 @@ pub unsafe extern "C" fn paco_stderr_write(s: *const PacoStr) {
 /// Both arguments must point to valid `PacoStr`s.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_eq(a: *const PacoStr, b: *const PacoStr) -> i8 {
+    // SAFETY: the caller guarantees both point to valid `PacoStr`s.
     unsafe { ((*a).bytes() == (*b).bytes()) as i8 }
 }
 
@@ -183,8 +226,13 @@ pub unsafe extern "C" fn paco_string_eq(a: *const PacoStr, b: *const PacoStr) ->
 /// `a` and `b` must point to valid `PacoStr`s and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_concat(a: *const PacoStr, b: *const PacoStr, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `a` and `b` point to valid `PacoStr`s.
     let (a, b) = unsafe { ((*a).bytes(), (*b).bytes()) };
-    let copy = paco_alloc(a.len() + b.len() + 1).cast::<u8>();
+    let size = a.len() + b.len() + 1;
+    let copy = or_abort(paco_alloc(size), size);
+    // SAFETY: `copy` is a fresh allocation of `a.len() + b.len() + 1` bytes,
+    // so both copies land inside it and can't overlap their sources; the
+    // caller guarantees `out` is writable.
     unsafe {
         copy_bytes(a, copy);
         copy_bytes(b, copy.add(a.len()));
@@ -196,6 +244,7 @@ pub unsafe extern "C" fn paco_string_concat(a: *const PacoStr, b: *const PacoStr
 /// `s` must point to a valid `PacoStr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_next_char_boundary(s: *const PacoStr, pos: i64) -> i64 {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     text::next_char_boundary(unsafe { (*s).bytes() }, pos)
 }
 
@@ -203,7 +252,9 @@ pub unsafe extern "C" fn paco_string_next_char_boundary(s: *const PacoStr, pos: 
 /// `s` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_char_at(s: *const PacoStr, pos: i64, out: *mut u32) -> i32 {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let Some(c) = text::char_at(unsafe { (*s).bytes() }, pos) else { return 0 };
+    // SAFETY: the caller guarantees `out` is writable.
     unsafe { *out = c };
     1
 }
@@ -212,7 +263,9 @@ pub unsafe extern "C" fn paco_string_char_at(s: *const PacoStr, pos: i64, out: *
 /// `s` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_byte_at(s: *const PacoStr, pos: i64, out: *mut i64) -> i32 {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let Some(byte) = text::byte_at(unsafe { (*s).bytes() }, pos) else { return 0 };
+    // SAFETY: the caller guarantees `out` is writable.
     unsafe { *out = byte };
     1
 }
@@ -221,7 +274,10 @@ pub unsafe extern "C" fn paco_string_byte_at(s: *const PacoStr, pos: i64, out: *
 /// `s` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_slice_utf8(s: *const PacoStr, start: i64, end: i64, out: *mut PacoStr) -> i32 {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let Some(slice) = text::slice_utf8(unsafe { (*s).bytes() }, start, end) else { return 0 };
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, slice);
     1
 }
@@ -232,8 +288,13 @@ pub unsafe extern "C" fn paco_string_slice_utf8(s: *const PacoStr, start: i64, e
 /// `s` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_to_bytes(s: *const PacoStr, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let bytes = unsafe { (*s).bytes() };
-    let copy = paco_calloc(bytes.len().max(1), 1).cast::<u8>();
+    let size = bytes.len().max(1);
+    let copy = or_abort(paco_calloc(size, 1), size);
+    // SAFETY: `copy` is a fresh allocation of at least `bytes.len()` bytes,
+    // so it is writable and doesn't overlap `bytes`; the caller guarantees
+    // `out` is writable.
     unsafe {
         copy_bytes(bytes, copy);
         *out = PacoStr { ptr: copy, len: bytes.len() as i64 };
@@ -244,7 +305,10 @@ pub unsafe extern "C" fn paco_string_to_bytes(s: *const PacoStr, out: *mut PacoS
 /// `bytes` must point to a valid `[]byte` descriptor and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_from_bytes(bytes: *const PacoStr, start: i64, end: i64, out: *mut PacoStr) -> i32 {
+    // SAFETY: the caller guarantees `bytes` points to a valid descriptor.
     let Some(range) = text::from_utf8_range(unsafe { (*bytes).bytes() }, start, end) else { return 0 };
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, range);
     1
 }
@@ -256,10 +320,16 @@ pub unsafe extern "C" fn paco_string_from_bytes(bytes: *const PacoStr, start: i6
 /// `dst` must point to a valid, writable `[]byte` descriptor and `s` to a valid `PacoStr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_bytes_write_string(dst: *const PacoStr, at: i64, s: *const PacoStr) -> u8 {
+    // SAFETY: the caller guarantees `dst` points to a valid `[]byte`
+    // descriptor and `s` to a valid `PacoStr`.
     let (dst, bytes) = unsafe { (&*dst, (*s).bytes()) };
     if at < 0 || at.checked_add(bytes.len() as i64).is_none_or(|end| end > dst.len) {
         return 0;
     }
+    // SAFETY: `at + bytes.len() <= dst.len` was just checked, so the write
+    // stays inside the buffer the caller guarantees is writable. A string
+    // never shares storage with a `[]byte` (each conversion between them
+    // copies), so `bytes` doesn't overlap it.
     unsafe { copy_bytes(bytes, dst.ptr.cast_mut().add(at as usize)) };
     1
 }
@@ -268,11 +338,16 @@ pub unsafe extern "C" fn paco_bytes_write_string(dst: *const PacoStr, at: i64, s
 /// `paco_runtime::sort::sort_raw` for `kind`).
 ///
 /// # Safety
-/// `slice` must point to a valid, writable slice descriptor of `kind` elements.
+/// `slice` must point to a valid, writable slice descriptor of `kind`
+/// elements, which nothing else accesses during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_slice_sort(slice: *const PacoStr, len: i64, kind: i32) {
+    // SAFETY: the caller guarantees `slice` points to a valid descriptor.
     let slice = unsafe { &*slice };
     let len = len.clamp(0, slice.len.max(0)) as usize;
+    // SAFETY: `len` is at most the descriptor's own length, and the caller
+    // guarantees it describes aligned, writable `kind` elements that nothing
+    // else accesses during the call.
     unsafe { paco_runtime::sort::sort_raw(slice.ptr.cast_mut(), len, kind) };
 }
 
@@ -280,6 +355,7 @@ pub unsafe extern "C" fn paco_slice_sort(slice: *const PacoStr, len: i64, kind: 
 /// `s` must point to a valid `PacoStr`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_string_hash(s: *const PacoStr) -> u64 {
+    // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     text::hash_bytes(unsafe { (*s).bytes() })
 }
 
@@ -287,12 +363,15 @@ pub unsafe extern "C" fn paco_string_hash(s: *const PacoStr) -> u64 {
 /// `path` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_fs_read_to_string(path: *const PacoStr, out: *mut PacoStr) -> i32 {
+    // SAFETY: the caller guarantees `path` points to a valid `PacoStr`.
     let Ok(path) = std::str::from_utf8(unsafe { (*path).bytes() }) else { return 0 };
     if path.contains('\0') {
         return 0;
     }
     match std::fs::read(path) {
         Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => {
+            // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+            // storage, which nothing else refers to during this call.
             write_str(unsafe { &mut *out }, &bytes);
             1
         }
@@ -304,6 +383,8 @@ pub unsafe extern "C" fn paco_fs_read_to_string(path: *const PacoStr, out: *mut 
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_int_to_string(value: i64, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, text::int_to_string(value).as_bytes());
 }
 
@@ -311,6 +392,8 @@ pub unsafe extern "C" fn paco_int_to_string(value: i64, out: *mut PacoStr) {
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_uint_to_string(value: u64, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, text::uint_to_string(value).as_bytes());
 }
 
@@ -318,6 +401,8 @@ pub unsafe extern "C" fn paco_uint_to_string(value: u64, out: *mut PacoStr) {
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_bool_to_string(value: i8, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, text::bool_to_string(value != 0).as_bytes());
 }
 
@@ -325,6 +410,8 @@ pub unsafe extern "C" fn paco_bool_to_string(value: i8, out: *mut PacoStr) {
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_float_to_string(value: f64, code: i32, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, paco_runtime::format_float_code(value, code).as_bytes());
 }
 
@@ -333,6 +420,8 @@ pub unsafe extern "C" fn paco_float_to_string(value: f64, code: i32, out: *mut P
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_char_to_string(value: u32, out: *mut PacoStr) {
     let (buf, len) = text::encode_char(value);
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, &buf[..len]);
 }
 
@@ -381,6 +470,8 @@ pub extern "C" fn paco_arg_count() -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_arg_at(index: i64, out: *mut PacoStr) {
     let arg = usize::try_from(index).ok().and_then(|index| ARGS.get()?.get(index));
+    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
+    // storage, which nothing else refers to during this call.
     write_str(unsafe { &mut *out }, arg.map_or(&[][..], Vec::as_slice));
 }
 
@@ -392,12 +483,20 @@ pub unsafe extern "C" fn paco_arg_at(index: i64, out: *mut PacoStr) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_main(argc: i32, argv: *const *const u8, _envp: *const *const u8) -> i32 {
     let args = (0..argc.max(0) as usize)
+        // SAFETY: `index < argc`, and the caller guarantees `argv` holds `argc`
+        // pointers to NUL-terminated strings.
         .map(|index| unsafe { std::ffi::CStr::from_ptr((*argv.add(index)).cast()) }.to_bytes().to_vec())
         .collect();
     let _ = ARGS.set(args);
     crate::paco_rt_init();
+    // SAFETY: the program linked with this runtime defines `__paco_entry` as
+    // its compiled entry point, taking nothing and returning `i64` (a test
+    // build on Windows routes it to `paco_rt_no_program`, the same shape).
     let result = unsafe { __paco_entry() };
     flush_stdout();
+    // SAFETY: the same program defines `__paco_entry_returns_value` as an
+    // initialized, never-written `i8` (or the test build routes it to
+    // `paco_rt_no_program_value`), so the read is in bounds and races nothing.
     if unsafe { std::ptr::read_volatile(&raw const __paco_entry_returns_value) } != 0 { result as i32 } else { 0 }
 }
 

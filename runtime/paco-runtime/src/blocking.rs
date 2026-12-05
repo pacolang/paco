@@ -60,12 +60,12 @@ impl BlockingPool {
     }
 
     fn submit(&self, job: Job) {
-        self.pool.jobs.lock().unwrap().push_back(job);
+        self.pool.jobs.lock().expect("blocking job queue lock is never held across a panic").push_back(job);
         if self.pool.idle.load(Ordering::Acquire) == 0 {
             self.spawn_worker();
         }
         let (lock, cv) = &self.pool.signal;
-        let _guard = lock.lock().unwrap();
+        let _guard = lock.lock().expect("blocking signal lock is never held across a panic");
         cv.notify_one();
     }
 
@@ -78,20 +78,23 @@ impl BlockingPool {
 
 fn worker_loop(pool: Arc<Pool>) {
     loop {
-        let job = pool.jobs.lock().unwrap().pop_front();
+        let job = pool.jobs.lock().expect("blocking job queue lock is never held across a panic").pop_front();
         match job {
             Some(job) => job(),
             None => {
                 pool.idle.fetch_add(1, Ordering::AcqRel);
                 let (lock, cv) = &pool.signal;
-                let guard = lock.lock().unwrap();
-                if !pool.jobs.lock().unwrap().is_empty() {
+                let guard = lock.lock().expect("blocking signal lock is never held across a panic");
+                if !pool.jobs.lock().expect("blocking job queue lock is never held across a panic").is_empty() {
                     pool.idle.fetch_sub(1, Ordering::AcqRel);
                     continue;
                 }
-                let (_guard, timeout) = cv.wait_timeout(guard, IDLE_TIMEOUT).unwrap();
+                let (_guard, timeout) =
+                    cv.wait_timeout(guard, IDLE_TIMEOUT).expect("blocking signal lock is never held across a panic");
                 pool.idle.fetch_sub(1, Ordering::AcqRel);
-                if timeout.timed_out() && pool.jobs.lock().unwrap().is_empty() {
+                if timeout.timed_out()
+                    && pool.jobs.lock().expect("blocking job queue lock is never held across a panic").is_empty()
+                {
                     pool.threads.fetch_sub(1, Ordering::AcqRel);
                     return;
                 }

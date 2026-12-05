@@ -21,7 +21,7 @@ impl SchedulerShared {
     pub(crate) fn enqueue(&self, task: TaskRef) {
         self.injector.push(task);
         let (lock, cv) = &self.parked;
-        let parked = lock.lock().unwrap();
+        let parked = lock.lock().expect("park lock is never held across a panic");
         if *parked > 0 {
             cv.notify_one();
         }
@@ -30,7 +30,7 @@ impl SchedulerShared {
     fn task_finished(&self) {
         if self.active.fetch_sub(1, Ordering::AcqRel) == 1 {
             let (lock, cv) = &self.done;
-            *lock.lock().unwrap() = true;
+            *lock.lock().expect("idle lock is never held across a panic") = true;
             cv.notify_all();
         }
     }
@@ -85,11 +85,14 @@ impl Runtime {
     }
 
     /// Suspends the calling task (or, outside the scheduler, the calling
-    /// thread) until the raw, FFI-provided descriptor `fd` is ready for
-    /// `interest`, without blocking a worker.
+    /// thread) until the descriptor `fd` is ready for `interest`, without
+    /// blocking a worker.
     #[cfg(unix)]
-    pub fn wait_fd(&self, fd: std::os::fd::RawFd, interest: crate::io::Interest) -> std::io::Result<()> {
-        self.io.wait_fd(fd, interest, &self.shared)
+    pub fn wait_fd(&self, fd: std::os::fd::BorrowedFd<'_>, interest: crate::io::Interest) -> std::io::Result<()> {
+        match interest {
+            crate::io::Interest::Readable => self.wait_readable(&fd),
+            crate::io::Interest::Writable => self.wait_writable(&fd),
+        }
     }
 
     /// Suspends the calling task (or, outside the scheduler, the calling
@@ -116,9 +119,9 @@ impl Runtime {
     /// finished.
     pub fn run_until_idle(&self) {
         let (lock, cv) = &self.shared.done;
-        let mut done = lock.lock().unwrap();
+        let mut done = lock.lock().expect("idle lock is never held across a panic");
         while self.shared.active.load(Ordering::Acquire) > 0 {
-            done = cv.wait(done).unwrap();
+            done = cv.wait(done).expect("idle lock is never held across a panic");
         }
         drop(done);
     }
@@ -129,7 +132,7 @@ impl Drop for Runtime {
         self.io.shutdown();
         self.shared.shutdown.store(true, Ordering::Release);
         let (lock, cv) = &self.shared.parked;
-        let _guard = lock.lock().unwrap();
+        let _guard = lock.lock().expect("park lock is never held across a panic");
         cv.notify_all();
         drop(_guard);
         for handle in self.workers.drain(..) {
@@ -180,9 +183,10 @@ fn find_task(local: &Worker<TaskRef>, shared: &SchedulerShared) -> Option<TaskRe
 
 fn park(shared: &Arc<SchedulerShared>) {
     let (lock, cv) = &shared.parked;
-    let mut parked = lock.lock().unwrap();
+    let mut parked = lock.lock().expect("park lock is never held across a panic");
     *parked += 1;
-    let (guard, _timeout) = cv.wait_timeout(parked, std::time::Duration::from_millis(10)).unwrap();
+    let (guard, _timeout) =
+        cv.wait_timeout(parked, std::time::Duration::from_millis(10)).expect("park lock is never held across a panic");
     parked = guard;
     *parked -= 1;
 }

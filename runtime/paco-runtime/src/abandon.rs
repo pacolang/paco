@@ -17,8 +17,10 @@ impl Drop for Isolated {
     }
 }
 
-/// `suspend(context)` must suspend the coroutine that is resumed next.
-pub fn isolate(context: *const (), suspend: Suspend) -> Isolated {
+/// # Safety
+/// Until the guard drops, `suspend(context)` must be sound to call from the
+/// coroutine resumed next on this thread, and must suspend it.
+pub unsafe fn isolate(context: *const (), suspend: Suspend) -> Isolated {
     CONTEXTS.with(|contexts| contexts.borrow_mut().push((context, suspend)));
     Isolated(())
 }
@@ -32,6 +34,13 @@ pub fn abandon(message: String) -> String {
         return message;
     };
     ABANDONED.with(|abandoned| *abandoned.borrow_mut() = Some(message));
+    // SAFETY: `isolate`'s caller promised that, while its guard lives,
+    // `suspend(context)` is sound to call from the coroutine it resumes next
+    // and suspends it. The top entry is the coroutine running this code only
+    // if no task suspends, on any worker, inside an isolated resume that is
+    // still open: `Isolated::drop` pops the top entry, not its own, so a task
+    // that suspends inside a generator leaves the stack out of step. Paco
+    // doesn't prevent that suspension yet (#140).
     unsafe { suspend(context) };
     unreachable!("an abandoned coroutine was resumed")
 }

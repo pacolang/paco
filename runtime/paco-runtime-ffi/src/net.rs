@@ -28,6 +28,8 @@ pub extern "C" fn paco_rt_tcp_listen(port: i64) -> *mut ListenerOpaque {
 /// `listener` must be a live pointer from [`paco_rt_tcp_listen`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_tcp_accept(listener: *mut ListenerOpaque) -> *mut StreamOpaque {
+    // SAFETY: the caller guarantees `listener` is a live handle, whose `Arc`
+    // keeps it alive for this call.
     let listener = &unsafe { &*listener }.0;
     loop {
         match listener.accept() {
@@ -50,12 +52,16 @@ pub unsafe extern "C" fn paco_rt_tcp_accept(listener: *mut ListenerOpaque) -> *m
 /// writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_tcp_read(stream: *mut StreamOpaque, max_len: i64, out: *mut PacoStr) {
+    // SAFETY: the caller guarantees `stream` is a live handle, whose `Arc`
+    // keeps it alive for this call.
     let stream = &unsafe { &*stream }.0;
     let mut buf = vec![0u8; max_len.max(0) as usize];
     loop {
         match (&*stream).read(&mut buf) {
             Ok(n) => {
                 let text = String::from_utf8_lossy(&buf[..n]);
+                // SAFETY: the caller guarantees `out` points to writable
+                // `PacoStr` storage, which nothing else refers to here.
                 write_str(unsafe { &mut *out }, text.as_bytes());
                 return;
             }
@@ -74,7 +80,10 @@ pub unsafe extern "C" fn paco_rt_tcp_read(stream: *mut StreamOpaque, max_len: i6
 /// a valid string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_tcp_write(stream: *mut StreamOpaque, data: *const PacoStr) {
+    // SAFETY: the caller guarantees `stream` is a live handle, whose `Arc`
+    // keeps it alive for this call.
     let stream = &unsafe { &*stream }.0;
+    // SAFETY: the caller guarantees `data` points to a valid `PacoStr`.
     let bytes = unsafe { (*data).bytes() };
     let mut offset = 0;
     while offset < bytes.len() {
