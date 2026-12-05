@@ -1,5 +1,5 @@
 use paco_driver::{BackendChoice, Cli, Commands, LinkChoice, run};
-use paco_test_harness::{GoldenStatus, TestKind, discover_golden_tests};
+use paco_test_harness::{GoldenStatus, GoldenTest, TestKind, discover_golden_tests};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -70,117 +70,117 @@ fn conformance_tests() {
         let expected_normalized = expected_content.replace("\r\n", "\n");
 
         match test.kind {
-            TestKind::Run => {
-                let (output, status) = match paco_driver::run_program(&test.input, &[]) {
-                    Err(err) if !crate::llvm_backend() && err.contains(LLVM_MISSING) => {
-                        println!("Skipping test: {} (needs the LLVM backend)", test.path.display());
-                        continue;
-                    }
-                    Err(err) if err.contains(LIBRARY_MISSING) => {
-                        println!(
-                            "Skipping test: {} (a linked library is missing on this host: {err})",
-                            test.path.display()
-                        );
-                        continue;
-                    }
-                    result => {
-                        result.unwrap_or_else(|err| panic!("`paco run` failed to build {}: {err}", test.path.display()))
-                    }
-                };
-                let expected = test.expected_run(false);
-                let place = test.path.display();
-                let strip = |text: &str| paco_test_harness::strip_dir(&text.replace("\r\n", "\n"), &test.path);
-                assert_eq!(strip(&output.stdout), expected.stdout, "`paco run` stdout mismatch for test at {place}");
-                if let Some(stderr) = &expected.stderr {
-                    assert_eq!(&strip(&output.stderr), stderr, "`paco run` stderr mismatch for test at {place}");
-                }
-                assert_eq!(status, Some(expected.exit), "`paco run` exit status for test at {place}");
-                if test.build {
-                    std::thread::scope(|scope| {
-                        let handles: Vec<_> = build_legs()
-                            .iter()
-                            .map(|&(leg, release, backend, link)| {
-                                let path = &test.path;
-                                scope.spawn(move || {
-                                    (leg, release, build_and_run(path, leg, release, backend, link, None))
-                                })
-                            })
-                            .collect();
-                        for handle in handles {
-                            let (leg, release, output) = handle.join().expect("build leg panicked");
-                            let Some(output) = output else { continue };
-                            let expected = test.expected_run(release);
-                            let place = test.path.display();
-                            assert_eq!(output.stdout, expected.stdout, "`{leg}` stdout mismatch for test at {place}");
-                            if let Some(stderr) = expected.stderr {
-                                assert_eq!(output.stderr, stderr, "`{leg}` stderr mismatch for test at {place}");
-                            }
-                            assert_eq!(output.status, Some(expected.exit), "`{leg}` exit status for test at {place}");
-                        }
-                    });
-                }
-                if test.comptime_differential {
-                    let variant = comptime_variant(&fs::read_to_string(&test.input).unwrap());
-                    for (leg, release, backend) in [
-                        ("comptime-cranelift-debug", false, BackendChoice::Cranelift),
-                        ("comptime-llvm-release", true, BackendChoice::Llvm),
-                    ]
-                    .into_iter()
-                    .filter(|&(_, _, backend)| crate::llvm_backend() || backend != BackendChoice::Llvm)
-                    {
-                        let output =
-                            build_and_run(&test.path, leg, release, backend, LinkChoice::Static, Some(&variant))
-                                .expect("comptime cases link statically");
-                        assert_eq!(
-                            output.stdout,
-                            test.expected_run(release).stdout,
-                            "`{leg}` (every print evaluated at compile time) disagrees for test at {}",
-                            test.path.display()
-                        );
-                    }
-                }
-            }
-            TestKind::Fail => {
-                match run(cli) {
-                    Ok(output) => {
-                        panic!(
-                            "Test {} failed: expected failure, but successfully ran with stdout: {}",
-                            test.path.display(),
-                            output.stdout
-                        );
-                    }
-                    Err(err) => {
-                        assert_eq!(
-                            normalize_error(&err, &test.path),
-                            expected_normalized,
-                            "stderr mismatch for test at {}",
-                            test.path.display()
-                        );
-                    }
-                }
-                if test.build {
-                    let build = Cli {
-                        command: Commands::Build {
-                            path: Some(test.input.clone()),
-                            release: false,
-                            format: None,
-                            target: None,
-                            backend: None,
-                            link: None,
-                            sysroot: None,
-                            search_dir: Vec::new(),
-                        },
-                    };
-                    let err = run(build).expect_err("expected `paco build` to fail");
-                    assert_eq!(
-                        normalize_error(&err, &test.path),
-                        expected_normalized,
-                        "`paco build` stderr mismatch for test at {}",
-                        test.path.display()
-                    );
-                }
-            }
+            TestKind::Run => check_run(&test),
+            TestKind::Fail => check_fail(&test, cli, &expected_normalized),
         }
+    }
+}
+
+/// `paco run` against the golden output, then every `paco build` leg and,
+/// for a `comptime_differential` case, its all-`comptime` variant.
+fn check_run(test: &GoldenTest) {
+    let (output, status) = match paco_driver::run_program(&test.input, &[]) {
+        Err(err) if !crate::llvm_backend() && err.contains(LLVM_MISSING) => {
+            println!("Skipping test: {} (needs the LLVM backend)", test.path.display());
+            return;
+        }
+        Err(err) if err.contains(LIBRARY_MISSING) => {
+            println!("Skipping test: {} (a linked library is missing on this host: {err})", test.path.display());
+            return;
+        }
+        result => result.unwrap_or_else(|err| panic!("`paco run` failed to build {}: {err}", test.path.display())),
+    };
+    let expected = test.expected_run(false);
+    let place = test.path.display();
+    let strip = |text: &str| paco_test_harness::strip_dir(&text.replace("\r\n", "\n"), &test.path);
+    assert_eq!(strip(&output.stdout), expected.stdout, "`paco run` stdout mismatch for test at {place}");
+    if let Some(stderr) = &expected.stderr {
+        assert_eq!(&strip(&output.stderr), stderr, "`paco run` stderr mismatch for test at {place}");
+    }
+    assert_eq!(status, Some(expected.exit), "`paco run` exit status for test at {place}");
+    if test.build {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = build_legs()
+                .iter()
+                .map(|&(leg, release, backend, link)| {
+                    let path = &test.path;
+                    scope.spawn(move || (leg, release, build_and_run(path, leg, release, backend, link, None)))
+                })
+                .collect();
+            for handle in handles {
+                let (leg, release, output) = handle.join().expect("build leg panicked");
+                let Some(output) = output else { continue };
+                let expected = test.expected_run(release);
+                let place = test.path.display();
+                assert_eq!(output.stdout, expected.stdout, "`{leg}` stdout mismatch for test at {place}");
+                if let Some(stderr) = expected.stderr {
+                    assert_eq!(output.stderr, stderr, "`{leg}` stderr mismatch for test at {place}");
+                }
+                assert_eq!(output.status, Some(expected.exit), "`{leg}` exit status for test at {place}");
+            }
+        });
+    }
+    if test.comptime_differential {
+        let variant = comptime_variant(&fs::read_to_string(&test.input).expect("conformance input should be readable"));
+        for (leg, release, backend) in [
+            ("comptime-cranelift-debug", false, BackendChoice::Cranelift),
+            ("comptime-llvm-release", true, BackendChoice::Llvm),
+        ]
+        .into_iter()
+        .filter(|&(_, _, backend)| crate::llvm_backend() || backend != BackendChoice::Llvm)
+        {
+            let output = build_and_run(&test.path, leg, release, backend, LinkChoice::Static, Some(&variant))
+                .expect("comptime cases link statically");
+            assert_eq!(
+                output.stdout,
+                test.expected_run(release).stdout,
+                "`{leg}` (every print evaluated at compile time) disagrees for test at {}",
+                test.path.display()
+            );
+        }
+    }
+}
+
+/// `paco run`, and `paco build` for a `build` case, must fail with the
+/// golden diagnostics.
+fn check_fail(test: &GoldenTest, cli: Cli, expected_normalized: &str) {
+    match run(cli) {
+        Ok(output) => {
+            panic!(
+                "Test {} failed: expected failure, but successfully ran with stdout: {}",
+                test.path.display(),
+                output.stdout
+            );
+        }
+        Err(err) => {
+            assert_eq!(
+                normalize_error(&err, &test.path),
+                expected_normalized,
+                "stderr mismatch for test at {}",
+                test.path.display()
+            );
+        }
+    }
+    if test.build {
+        let build = Cli {
+            command: Commands::Build {
+                path: Some(test.input.clone()),
+                release: false,
+                format: None,
+                target: None,
+                backend: None,
+                link: None,
+                sysroot: None,
+                search_dir: Vec::new(),
+            },
+        };
+        let err = run(build).expect_err("expected `paco build` to fail");
+        assert_eq!(
+            normalize_error(&err, &test.path),
+            expected_normalized,
+            "`paco build` stderr mismatch for test at {}",
+            test.path.display()
+        );
     }
 }
 
