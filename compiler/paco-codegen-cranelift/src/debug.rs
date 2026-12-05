@@ -96,31 +96,8 @@ pub(crate) fn emit(
     let endian = RunTimeEndian::Little;
     let encoding = Encoding { format: Format::Dwarf32, version: 4, address_size: 8 };
     let mut dwarf = DwarfUnit::new(encoding);
-    let mut program = LineProgram::new(
-        encoding,
-        LineEncoding::default(),
-        LineString::String(b".".to_vec()),
-        None,
-        LineString::String(PRODUCER.to_vec()),
-        None,
-    );
-    let directory = program.default_directory();
     let symbols: Vec<SymbolId> = functions.iter().map(|function| product.function_symbol(function.id)).collect();
-    for (index, function) in functions.iter().enumerate() {
-        program.begin_sequence(Some(Address::Symbol { symbol: index, addend: 0 }));
-        for &(offset, location) in &function.rows {
-            let (file, line, column) = &locations[location as usize];
-            let file = program.add_file(LineString::String(file.as_bytes().to_vec()), directory, None);
-            let row = program.row();
-            row.address_offset = u64::from(offset);
-            row.file = file;
-            row.line = u64::from(*line);
-            row.column = u64::from(*column);
-            program.generate_row();
-        }
-        program.end_sequence(u64::from(function.size));
-    }
-    dwarf.unit.line_program = program;
+    dwarf.unit.line_program = line_program(encoding, functions, locations);
     let root = dwarf.unit.root();
     let entry = dwarf.unit.get_mut(root);
     entry.set(gimli::DW_AT_producer, AttributeValue::String(PRODUCER.to_vec()));
@@ -199,6 +176,35 @@ pub(crate) fn emit(
         }
     }
     failure.map_or(Ok(()), Err)
+}
+
+/// The line table: one sequence per function, addressed through its
+/// symbol's index in `functions`, one row per `(offset, location)`.
+fn line_program(encoding: Encoding, functions: &[DebugFunction], locations: &[(String, u32, u32)]) -> LineProgram {
+    let mut program = LineProgram::new(
+        encoding,
+        LineEncoding::default(),
+        LineString::String(b".".to_vec()),
+        None,
+        LineString::String(PRODUCER.to_vec()),
+        None,
+    );
+    let directory = program.default_directory();
+    for (index, function) in functions.iter().enumerate() {
+        program.begin_sequence(Some(Address::Symbol { symbol: index, addend: 0 }));
+        for &(offset, location) in &function.rows {
+            let (file, line, column) = &locations[location as usize];
+            let file = program.add_file(LineString::String(file.as_bytes().to_vec()), directory, None);
+            let row = program.row();
+            row.address_offset = u64::from(offset);
+            row.file = file;
+            row.line = u64::from(*line);
+            row.column = u64::from(*column);
+            program.generate_row();
+        }
+        program.end_sequence(u64::from(function.size));
+    }
+    program
 }
 
 /// dsymutil reads the addresses in a Mach-O object's DWARF as they sit in
