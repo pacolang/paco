@@ -878,41 +878,7 @@ impl Parser<'_, '_> {
             });
         }
         if self.check(TokenKind::Unsafe) || self.check(TokenKind::Extern) || self.check(TokenKind::Fn) {
-            let is_unsafe = self.matches(TokenKind::Unsafe);
-            let extern_abi = if self.matches(TokenKind::Extern) {
-                self.consume(TokenKind::String, "expected an ABI string literal after `extern`")?;
-                Some(decode_string(&self.previous().lexeme))
-            } else {
-                None
-            };
-            if is_unsafe && extern_abi.is_none() {
-                self.consume(TokenKind::Extern, "expected `extern` after `unsafe` in a function type")?;
-            }
-            let fn_span = self.consume(TokenKind::Fn, "expected `fn` in a function type")?.span;
-            self.consume(TokenKind::LeftParen, "expected `(` after `fn` in a function type")?;
-            let mut params = Vec::new();
-            while !self.check(TokenKind::RightParen) {
-                params.push(self.ty()?);
-                if !self.matches(TokenKind::Comma) {
-                    break;
-                }
-            }
-            let mut end =
-                self.consume(TokenKind::RightParen, "expected `)` after function type parameters")?.span.end();
-            let return_ty = if self.matches(TokenKind::Arrow) {
-                let ty = self.ty()?;
-                end = ty_span(&ty).end();
-                Some(Box::new(ty))
-            } else {
-                None
-            };
-            return Ok(Ty::Fn {
-                params,
-                return_ty,
-                extern_abi,
-                is_unsafe,
-                span: Span::new(fn_span.file_id(), start, end),
-            });
+            return self.fn_ty(start);
         }
         if self.matches(TokenKind::Ampersand) {
             let ampersand = self.previous().span;
@@ -960,6 +926,37 @@ impl Parser<'_, '_> {
             return Ok(Ty::Generic { path, args, span: Span::new(self.previous().span.file_id(), start, end) });
         }
         Ok(Ty::Path(path, self.previous().span))
+    }
+
+    fn fn_ty(&mut self, start: usize) -> ParseResult<Ty> {
+        let is_unsafe = self.matches(TokenKind::Unsafe);
+        let extern_abi = if self.matches(TokenKind::Extern) {
+            self.consume(TokenKind::String, "expected an ABI string literal after `extern`")?;
+            Some(decode_string(&self.previous().lexeme))
+        } else {
+            None
+        };
+        if is_unsafe && extern_abi.is_none() {
+            self.consume(TokenKind::Extern, "expected `extern` after `unsafe` in a function type")?;
+        }
+        let fn_span = self.consume(TokenKind::Fn, "expected `fn` in a function type")?.span;
+        self.consume(TokenKind::LeftParen, "expected `(` after `fn` in a function type")?;
+        let mut params = Vec::new();
+        while !self.check(TokenKind::RightParen) {
+            params.push(self.ty()?);
+            if !self.matches(TokenKind::Comma) {
+                break;
+            }
+        }
+        let mut end = self.consume(TokenKind::RightParen, "expected `)` after function type parameters")?.span.end();
+        let return_ty = if self.matches(TokenKind::Arrow) {
+            let ty = self.ty()?;
+            end = ty_span(&ty).end();
+            Some(Box::new(ty))
+        } else {
+            None
+        };
+        Ok(Ty::Fn { params, return_ty, extern_abi, is_unsafe, span: Span::new(fn_span.file_id(), start, end) })
     }
 
     fn path(&mut self) -> ParseResult<Vec<String>> {
@@ -1312,91 +1309,7 @@ impl Parser<'_, '_> {
             return Ok(Expr::Yield(Box::new(value), span));
         }
         if self.matches(TokenKind::Identifier) {
-            let token = self.previous().clone();
-            let ty = self.expr_type_path(&token)?;
-            let ty = if let Ty::Path(mut path, mut span) = ty {
-                let mut generic = None;
-                while self.check(TokenKind::ColonColon)
-                    && self.tokens.get(self.current + 1).is_some_and(|t| t.kind == TokenKind::Identifier)
-                {
-                    let after = self.tokens.get(self.current + 2).map(|t| t.kind);
-                    if after != Some(TokenKind::ColonColon) && after != Some(TokenKind::Less) {
-                        break;
-                    }
-                    let saved = self.current;
-                    self.advance();
-                    let segment = self.consume_identifier("expected path segment")?;
-                    if after == Some(TokenKind::Less) {
-                        if !self.starts_generic_type_application() {
-                            self.current = saved;
-                            break;
-                        }
-                        path.push(segment);
-                        let (args, end) = self.generic_type_args()?;
-                        generic = Some(Ty::Generic {
-                            path: std::mem::take(&mut path),
-                            args,
-                            span: Span::new(span.file_id(), span.start(), end),
-                        });
-                        break;
-                    }
-                    span = Span::new(span.file_id(), span.start(), self.previous().span.end());
-                    path.push(segment);
-                }
-                generic.unwrap_or(Ty::Path(path, span))
-            } else {
-                ty
-            };
-            if self.allow_struct_literals && self.matches(TokenKind::LeftBrace) {
-                return self.struct_literal(ty);
-            }
-            if self.matches(TokenKind::ColonColon) {
-                let function = self.consume_identifier("expected associated item name")?;
-                if self.allow_struct_literals && self.check(TokenKind::LeftBrace) {
-                    let Ty::Path(mut path, path_span) = ty else {
-                        self.error_here("PACO-E0111", "expected a plain path before `{` in a qualified struct literal");
-                        return Err(ParseError);
-                    };
-                    path.push(function);
-                    self.matches(TokenKind::LeftBrace);
-                    let qualified_span = Span::new(path_span.file_id(), path_span.start(), self.previous().span.end());
-                    return self.struct_literal(Ty::Path(path, qualified_span));
-                }
-                let mut args = Vec::new();
-                let mut end = self.previous().span.end();
-                if self.matches(TokenKind::LeftParen) {
-                    args = self.argument_list()?;
-                    end = self.consume(TokenKind::RightParen, "expected `)` after arguments")?.span.end();
-                }
-                let start = ty_span(&ty).start();
-                return Ok(Expr::AssociatedCall {
-                    ty,
-                    function,
-                    args,
-                    span: Span::new(token.span.file_id(), start, end),
-                });
-            }
-            if let Ty::Generic { path, args: type_args, span: generic_span } = ty {
-                if path.len() == 1 && self.matches(TokenKind::LeftParen) {
-                    let args = self.argument_list()?;
-                    let right = self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
-                    return Ok(Expr::Call {
-                        callee: Box::new(Expr::Ident(path[0].clone(), token.span)),
-                        type_args,
-                        args,
-                        span: Span::new(token.span.file_id(), generic_span.start(), right.span.end()),
-                    });
-                }
-                self.error_here("PACO-E0111", "expected expression");
-                return Err(ParseError);
-            }
-            if let Ty::Path(path, span) = ty
-                && path.len() == 1
-            {
-                return Ok(Expr::Ident(path[0].clone(), span));
-            }
-            self.error_here("PACO-E0111", "expected expression");
-            return Err(ParseError);
+            return self.path_expr();
         }
         if self.matches(TokenKind::If) {
             return self.if_expr();
@@ -1425,23 +1338,8 @@ impl Parser<'_, '_> {
             let span = Span::new(start.file_id(), start.start(), body.span.end());
             return Ok(Expr::Comptime { expr: Box::new(Expr::Block(Box::new(body))), span });
         }
-        // `quote { .. }` (`phase-9-comptime` Decision 7): the template's
-        // body is an item when it starts with an item keyword, an
-        // expression otherwise. Scoped to `methods { .. }` blocks for
-        // now — the only item shape `#[derive]` expansion (this phase's
-        // own deliverable) produces; extending this to other item kinds
-        // is a small, mechanical follow-up once something needs one.
         if self.matches(TokenKind::Quote) {
-            let start = self.previous().span;
-            self.consume(TokenKind::LeftBrace, "expected `{` after `quote`")?;
-            let body = if self.matches(TokenKind::Methods) {
-                QuoteBody::Item(Item::Methods(self.methods_block()?))
-            } else {
-                QuoteBody::Expr(self.expr()?)
-            };
-            let right = self.consume(TokenKind::RightBrace, "expected `}` after quote template")?;
-            let span = Span::new(start.file_id(), start.start(), right.span.end());
-            return Ok(Expr::Quote(Box::new(body), span));
+            return self.quote_expr();
         }
         // `#(expr)` in expression position — only meaningful inside a
         // `quote { .. }` template (unchecked here; a `paco-types` check
@@ -1456,14 +1354,7 @@ impl Parser<'_, '_> {
             return Ok(Expr::Splice(Box::new(inner), span));
         }
         if self.matches(TokenKind::Return) {
-            let start = self.previous().span;
-            let value = if self.check(TokenKind::RightBrace) || self.check(TokenKind::Semicolon) {
-                None
-            } else {
-                Some(Box::new(self.expr()?))
-            };
-            let end = value.as_ref().map_or(start.end(), |expr| expr_span(expr).end());
-            return Ok(Expr::Return(value, Span::new(start.file_id(), start.start(), end)));
+            return self.return_expr();
         }
         if self.matches(TokenKind::Break) {
             let token = self.previous();
@@ -1474,19 +1365,7 @@ impl Parser<'_, '_> {
             return Ok(Expr::Continue(token.span));
         }
         if self.matches(TokenKind::LeftParen) {
-            let left = self.previous().span;
-            let mut items = Vec::new();
-            while !self.check(TokenKind::RightParen) {
-                items.push(self.expr()?);
-                if !self.matches(TokenKind::Comma) {
-                    break;
-                }
-            }
-            let end = self.consume(TokenKind::RightParen, "expected `)` after expression")?.span.end();
-            if items.len() == 1 {
-                return Ok(items.pop().expect("one element"));
-            }
-            return Ok(Expr::Tuple(items, Span::new(left.file_id(), left.start(), end)));
+            return self.paren_expr();
         }
         if self.check(TokenKind::LeftBrace) {
             return Ok(Expr::Block(Box::new(self.block()?)));
@@ -1494,6 +1373,135 @@ impl Parser<'_, '_> {
 
         self.error_here("PACO-E0111", "expected expression");
         Err(ParseError)
+    }
+
+    fn path_expr(&mut self) -> ParseResult<Expr> {
+        let token = self.previous().clone();
+        let ty = self.expr_type_path(&token)?;
+        let ty = if let Ty::Path(mut path, mut span) = ty {
+            let mut generic = None;
+            while self.check(TokenKind::ColonColon)
+                && self.tokens.get(self.current + 1).is_some_and(|t| t.kind == TokenKind::Identifier)
+            {
+                let after = self.tokens.get(self.current + 2).map(|t| t.kind);
+                if after != Some(TokenKind::ColonColon) && after != Some(TokenKind::Less) {
+                    break;
+                }
+                let saved = self.current;
+                self.advance();
+                let segment = self.consume_identifier("expected path segment")?;
+                if after == Some(TokenKind::Less) {
+                    if !self.starts_generic_type_application() {
+                        self.current = saved;
+                        break;
+                    }
+                    path.push(segment);
+                    let (args, end) = self.generic_type_args()?;
+                    generic = Some(Ty::Generic {
+                        path: std::mem::take(&mut path),
+                        args,
+                        span: Span::new(span.file_id(), span.start(), end),
+                    });
+                    break;
+                }
+                span = Span::new(span.file_id(), span.start(), self.previous().span.end());
+                path.push(segment);
+            }
+            generic.unwrap_or(Ty::Path(path, span))
+        } else {
+            ty
+        };
+        if self.allow_struct_literals && self.matches(TokenKind::LeftBrace) {
+            return self.struct_literal(ty);
+        }
+        if self.matches(TokenKind::ColonColon) {
+            let function = self.consume_identifier("expected associated item name")?;
+            if self.allow_struct_literals && self.check(TokenKind::LeftBrace) {
+                let Ty::Path(mut path, path_span) = ty else {
+                    self.error_here("PACO-E0111", "expected a plain path before `{` in a qualified struct literal");
+                    return Err(ParseError);
+                };
+                path.push(function);
+                self.matches(TokenKind::LeftBrace);
+                let qualified_span = Span::new(path_span.file_id(), path_span.start(), self.previous().span.end());
+                return self.struct_literal(Ty::Path(path, qualified_span));
+            }
+            let mut args = Vec::new();
+            let mut end = self.previous().span.end();
+            if self.matches(TokenKind::LeftParen) {
+                args = self.argument_list()?;
+                end = self.consume(TokenKind::RightParen, "expected `)` after arguments")?.span.end();
+            }
+            let start = ty_span(&ty).start();
+            return Ok(Expr::AssociatedCall { ty, function, args, span: Span::new(token.span.file_id(), start, end) });
+        }
+        if let Ty::Generic { path, args: type_args, span: generic_span } = ty {
+            if path.len() == 1 && self.matches(TokenKind::LeftParen) {
+                let args = self.argument_list()?;
+                let right = self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
+                return Ok(Expr::Call {
+                    callee: Box::new(Expr::Ident(path[0].clone(), token.span)),
+                    type_args,
+                    args,
+                    span: Span::new(token.span.file_id(), generic_span.start(), right.span.end()),
+                });
+            }
+            self.error_here("PACO-E0111", "expected expression");
+            return Err(ParseError);
+        }
+        if let Ty::Path(path, span) = ty
+            && path.len() == 1
+        {
+            return Ok(Expr::Ident(path[0].clone(), span));
+        }
+        self.error_here("PACO-E0111", "expected expression");
+        Err(ParseError)
+    }
+
+    // `quote { .. }` (`phase-9-comptime` Decision 7): the template's
+    // body is an item when it starts with an item keyword, an
+    // expression otherwise. Scoped to `methods { .. }` blocks for
+    // now — the only item shape `#[derive]` expansion (this phase's
+    // own deliverable) produces; extending this to other item kinds
+    // is a small, mechanical follow-up once something needs one.
+    fn quote_expr(&mut self) -> ParseResult<Expr> {
+        let start = self.previous().span;
+        self.consume(TokenKind::LeftBrace, "expected `{` after `quote`")?;
+        let body = if self.matches(TokenKind::Methods) {
+            QuoteBody::Item(Item::Methods(self.methods_block()?))
+        } else {
+            QuoteBody::Expr(self.expr()?)
+        };
+        let right = self.consume(TokenKind::RightBrace, "expected `}` after quote template")?;
+        let span = Span::new(start.file_id(), start.start(), right.span.end());
+        Ok(Expr::Quote(Box::new(body), span))
+    }
+
+    fn return_expr(&mut self) -> ParseResult<Expr> {
+        let start = self.previous().span;
+        let value = if self.check(TokenKind::RightBrace) || self.check(TokenKind::Semicolon) {
+            None
+        } else {
+            Some(Box::new(self.expr()?))
+        };
+        let end = value.as_ref().map_or(start.end(), |expr| expr_span(expr).end());
+        Ok(Expr::Return(value, Span::new(start.file_id(), start.start(), end)))
+    }
+
+    fn paren_expr(&mut self) -> ParseResult<Expr> {
+        let left = self.previous().span;
+        let mut items = Vec::new();
+        while !self.check(TokenKind::RightParen) {
+            items.push(self.expr()?);
+            if !self.matches(TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self.consume(TokenKind::RightParen, "expected `)` after expression")?.span.end();
+        if items.len() == 1 {
+            return Ok(items.pop().expect("one element"));
+        }
+        Ok(Expr::Tuple(items, Span::new(left.file_id(), left.start(), end)))
     }
 
     fn match_expr(&mut self) -> ParseResult<Expr> {
