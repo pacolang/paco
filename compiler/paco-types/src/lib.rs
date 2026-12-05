@@ -1155,6 +1155,44 @@ impl Program {
 
     /// ADR 0022: prelude types/functions with no source declaration.
     fn register_prelude(&mut self) {
+        self.register_prelude_structs();
+        self.register_prelude_generic_builtins();
+        self.register_prelude_comptime_builtins();
+        self.register_prelude_to_string_builtins();
+        self.register_prelude_arg_builtins();
+        self.register_prelude_string_builtins();
+        self.register_prelude_string_bytes_builtins();
+        self.register_prelude_runtime_builtins();
+        self.register_prelude_pointer_builtins();
+        self.register_prelude_tcp();
+        self.register_prelude_handle_methods();
+        self.register_shared_cell("Rc", "get", None, true);
+        self.register_shared_cell("Arc", "get", None, true);
+        self.register_shared_cell("Cell", "get", Some("set"), false);
+        self.register_shared_cell("RefCell", "get", Some("set"), false);
+        self.register_shared_cell("Mutex", "lock", Some("set"), false);
+        self.register_shared_cell("RwLock", "read", Some("write"), false);
+        // `phase-9-comptime` Decision 7: concatenates a dynamically-built
+        // list of expression-shaped `Code` fragments, joined by `sep` as
+        // raw code between each pair, into one `Code`.
+        self.associated.insert(
+            ("Code".to_string(), "join".to_string()),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![Type::Struct("Vec".to_string(), vec![Type::Code]), Type::String],
+                body_params: vec![Type::Struct("Vec".to_string(), vec![Type::Code]), Type::String],
+                return_ty: Type::Code,
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: true,
+                extern_abi: None,
+            },
+        );
+    }
+
+    /// The prelude's built-in generic handle types and its field-less
+    /// error/network types.
+    fn register_prelude_structs(&mut self) {
         let root = Span::new_root(0, 0);
         for name in ["Sender", "Receiver", "JoinHandle", "Arc", "Generator", "Rc", "Cell", "RefCell", "Mutex", "RwLock"]
         {
@@ -1183,6 +1221,9 @@ impl Program {
                 assoc: Vec::new(),
             },
         );
+    }
+
+    fn register_prelude_generic_builtins(&mut self) {
         self.functions.insert(
             "channel".to_string(),
             FunctionSig {
@@ -1251,6 +1292,9 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_comptime_builtins(&mut self) {
         // `phase-9-comptime` Decision 6: type introspection. `FieldInfo`
         // is a real prelude struct (`stdlib/core/comptime.paco`, injected the
         // same way `Vec`/`Map`/etc. are, ADR 0022) — these two entries
@@ -1299,6 +1343,10 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    /// `string_concat` and the primitive `*_to_string` conversions.
+    fn register_prelude_to_string_builtins(&mut self) {
         self.functions.insert(
             "string_concat".to_string(),
             FunctionSig {
@@ -1333,32 +1381,6 @@ impl Program {
         );
         self.functions.insert(
             "int_to_string".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Int(IntWidth::I64)],
-                return_ty: Type::String,
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "arg_count".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: Vec::new(),
-                body_params: Vec::new(),
-                return_ty: Type::Int(IntWidth::I64),
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "arg_at".to_string(),
             FunctionSig {
                 generics: Vec::new(),
                 params: vec![Type::Int(IntWidth::I64)],
@@ -1409,6 +1431,38 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_arg_builtins(&mut self) {
+        self.functions.insert(
+            "arg_count".to_string(),
+            FunctionSig {
+                generics: Vec::new(),
+                params: Vec::new(),
+                body_params: Vec::new(),
+                return_ty: Type::Int(IntWidth::I64),
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
+        self.functions.insert(
+            "arg_at".to_string(),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![Type::Int(IntWidth::I64)],
+                body_params: vec![Type::Int(IntWidth::I64)],
+                return_ty: Type::String,
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
+    }
+
+    fn register_prelude_string_builtins(&mut self) {
         self.functions.insert(
             "string_len_bytes".to_string(),
             FunctionSig {
@@ -1470,6 +1524,9 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_string_bytes_builtins(&mut self) {
         let string_ref = Type::Borrow { mutable: false, ty: Box::new(Type::String) };
         let bytes = Type::Slice(Box::new(Type::Int(IntWidth::U8)));
         let builtins = [
@@ -1518,6 +1575,9 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_runtime_builtins(&mut self) {
         self.functions.insert(
             "stderr_write".to_string(),
             FunctionSig {
@@ -1596,6 +1656,9 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_pointer_builtins(&mut self) {
         self.functions.insert(
             "slice_as_ptr".to_string(),
             FunctionSig {
@@ -1660,6 +1723,9 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
+
+    fn register_prelude_tcp(&mut self) {
         self.functions.insert(
             "tcp_listen".to_string(),
             FunctionSig {
@@ -1712,7 +1778,10 @@ impl Program {
                 extern_abi: None,
             },
         );
+    }
 
+    /// Methods on the prelude's channel, task and generator handles.
+    fn register_prelude_handle_methods(&mut self) {
         let sender_self = Type::Struct("Sender".to_string(), vec![Type::Generic("T".to_string())]);
         let receiver_self = Type::Struct("Receiver".to_string(), vec![Type::Generic("T".to_string())]);
         self.methods.insert(
@@ -1786,28 +1855,6 @@ impl Program {
                 receiver: Some(Receiver { mutable: false }),
                 requires_unsafe: false,
                 requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.register_shared_cell("Rc", "get", None, true);
-        self.register_shared_cell("Arc", "get", None, true);
-        self.register_shared_cell("Cell", "get", Some("set"), false);
-        self.register_shared_cell("RefCell", "get", Some("set"), false);
-        self.register_shared_cell("Mutex", "lock", Some("set"), false);
-        self.register_shared_cell("RwLock", "read", Some("write"), false);
-        // `phase-9-comptime` Decision 7: concatenates a dynamically-built
-        // list of expression-shaped `Code` fragments, joined by `sep` as
-        // raw code between each pair, into one `Code`.
-        self.associated.insert(
-            ("Code".to_string(), "join".to_string()),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Struct("Vec".to_string(), vec![Type::Code]), Type::String],
-                body_params: vec![Type::Struct("Vec".to_string(), vec![Type::Code]), Type::String],
-                return_ty: Type::Code,
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: true,
                 extern_abi: None,
             },
         );
@@ -2602,77 +2649,89 @@ impl Program {
                 extern_abi.clone(),
                 *is_unsafe,
             ),
-            Ty::Path(path, span) => {
-                let key = self.resolve_type_key(path);
-                if path.len() == 1
-                    && let Some(ty) = generics.get(&path[0])
-                {
-                    ty.clone()
-                } else if path.len() == 2 && generics.contains_key(&path[0]) {
-                    // An associated-type projection (`Self::Output`, `T::Item`) on a
-                    // generic/`Self` parameter already in scope: not resolved to a
-                    // concrete binding here (that happens at instantiation), just a
-                    // distinct, stable name a trait-bound method signature or body
-                    // can refer to and later unify against.
-                    Type::Generic(format!("{}::{}", path[0], path[1]))
-                } else if let Some(info) = self.structs.get(&key) {
-                    if !info.generics.is_empty() && !allow_omitted {
-                        self.check_generic_arity(&key, info.generics.len(), 0, *span, reporter);
-                    }
-                    let args = info.generics.iter().map(|g| Type::Generic(g.clone())).collect();
-                    Type::Struct(key, args)
-                } else if let Some(info) = self.enums.get(&key) {
-                    if !info.generics.is_empty() && !allow_omitted {
-                        self.check_generic_arity(&key, info.generics.len(), 0, *span, reporter);
-                    }
-                    let args = info.generics.iter().map(|g| Type::Generic(g.clone())).collect();
-                    Type::Enum(key, args)
-                } else {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0306",
-                        ty_span(ty),
-                        format!("type is not supported yet: {}", path.join("::")),
-                    ));
-                    Type::Error
-                }
-            }
+            Ty::Path(path, span) => self.path_ty_from_ast(ty, path, *span, generics, allow_omitted, reporter),
             Ty::Generic { path, args, .. } => {
-                let key = self.resolve_type_key(path);
-                if let Some(info) = self.structs.get(&key) {
-                    let args = self.generic_args_from_ast(
-                        &key,
-                        &info.kinds,
-                        args,
-                        generics,
-                        allow_omitted,
-                        ty_span(ty),
-                        reporter,
-                    );
-                    Type::Struct(key, args)
-                } else if let Some(info) = self.enums.get(&key) {
-                    let args = self.generic_args_from_ast(
-                        &key,
-                        &info.kinds,
-                        args,
-                        generics,
-                        allow_omitted,
-                        ty_span(ty),
-                        reporter,
-                    );
-                    Type::Enum(key, args)
-                } else {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0306",
-                        ty_span(ty),
-                        format!("type is not supported yet: {}", path.join("::")),
-                    ));
-                    Type::Error
-                }
+                self.generic_ty_from_ast(ty, path, args, generics, allow_omitted, reporter)
             }
             _ => {
                 reporter.push(Diagnostic::error("PACO-E0306", ty_span(ty), "type is not supported yet"));
                 Type::Error
             }
+        }
+    }
+
+    /// A bare type path that isn't a primitive: a generic in scope, an
+    /// associated-type projection, or a struct/enum written without its
+    /// generic arguments.
+    fn path_ty_from_ast(
+        &self,
+        ty: &Ty,
+        path: &[String],
+        span: Span,
+        generics: &HashMap<String, Type>,
+        allow_omitted: bool,
+        reporter: &mut Reporter,
+    ) -> Type {
+        let key = self.resolve_type_key(path);
+        if path.len() == 1
+            && let Some(ty) = generics.get(&path[0])
+        {
+            ty.clone()
+        } else if path.len() == 2 && generics.contains_key(&path[0]) {
+            // An associated-type projection (`Self::Output`, `T::Item`) on a
+            // generic/`Self` parameter already in scope: not resolved to a
+            // concrete binding here (that happens at instantiation), just a
+            // distinct, stable name a trait-bound method signature or body
+            // can refer to and later unify against.
+            Type::Generic(format!("{}::{}", path[0], path[1]))
+        } else if let Some(info) = self.structs.get(&key) {
+            if !info.generics.is_empty() && !allow_omitted {
+                self.check_generic_arity(&key, info.generics.len(), 0, span, reporter);
+            }
+            let args = info.generics.iter().map(|g| Type::Generic(g.clone())).collect();
+            Type::Struct(key, args)
+        } else if let Some(info) = self.enums.get(&key) {
+            if !info.generics.is_empty() && !allow_omitted {
+                self.check_generic_arity(&key, info.generics.len(), 0, span, reporter);
+            }
+            let args = info.generics.iter().map(|g| Type::Generic(g.clone())).collect();
+            Type::Enum(key, args)
+        } else {
+            reporter.push(Diagnostic::error(
+                "PACO-E0306",
+                ty_span(ty),
+                format!("type is not supported yet: {}", path.join("::")),
+            ));
+            Type::Error
+        }
+    }
+
+    /// A struct/enum path applied to explicit generic arguments.
+    fn generic_ty_from_ast(
+        &self,
+        ty: &Ty,
+        path: &[String],
+        args: &[Ty],
+        generics: &HashMap<String, Type>,
+        allow_omitted: bool,
+        reporter: &mut Reporter,
+    ) -> Type {
+        let key = self.resolve_type_key(path);
+        if let Some(info) = self.structs.get(&key) {
+            let args =
+                self.generic_args_from_ast(&key, &info.kinds, args, generics, allow_omitted, ty_span(ty), reporter);
+            Type::Struct(key, args)
+        } else if let Some(info) = self.enums.get(&key) {
+            let args =
+                self.generic_args_from_ast(&key, &info.kinds, args, generics, allow_omitted, ty_span(ty), reporter);
+            Type::Enum(key, args)
+        } else {
+            reporter.push(Diagnostic::error(
+                "PACO-E0306",
+                ty_span(ty),
+                format!("type is not supported yet: {}", path.join("::")),
+            ));
+            Type::Error
         }
     }
 
@@ -3644,7 +3703,7 @@ fn check_function_body(
                 }
                 _ => param_ty.clone(),
             };
-            context.scopes.last_mut().unwrap().insert(
+            context.scopes.last_mut().expect("a function body is checked inside its own scope").insert(
                 id,
                 Binding {
                     ty,
@@ -3827,7 +3886,8 @@ fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionConte
     }
     if let (Pat::Ident(..), Some(value @ Expr::Closure { .. })) = (&statement.pattern, &statement.value)
         && let Some(id) = program.locals.pat(&statement.pattern)
-        && let Some(binding) = context.scopes.last_mut().unwrap().get_mut(&id)
+        && let Some(binding) =
+            context.scopes.last_mut().expect("every construct that binds names pushes a scope first").get_mut(&id)
     {
         binding.closure = Some(value as *const Expr);
     }
@@ -3896,32 +3956,14 @@ fn infer_expr_uncached(
         Expr::Literal(Literal::Bool(_), _) => Type::Bool,
         Expr::Literal(Literal::String(_), _) => Type::String,
         Expr::Literal(Literal::Char(_), _) => Type::Char,
-        Expr::Ident(name, span) => lookup(program, &context.scopes, expr)
-            .map(|binding| binding.ty)
-            .or_else(|| program.consts.get(name).map(|info| info.ty.clone()))
-            .or_else(|| context.const_values.get(name).cloned())
-            .or_else(|| find_zero_field_variant_enum(name, program))
-            .or_else(|| c_function_pointer_value(name, program))
-            .unwrap_or_else(|| {
-                reporter.push(Diagnostic::error("PACO-E0319", *span, format!("unresolved identifier `{name}`")));
-                Type::Error
-            }),
+        Expr::Ident(name, span) => infer_ident(expr, name, *span, program, context, reporter),
         Expr::Block(block) => {
             if let Some(tail) = &block.tail {
                 named::forward_hint(expr, tail, context);
             }
             infer_block(block, program, context, reporter)
         }
-        Expr::Unsafe(block, _) => {
-            if let Some(tail) = &block.tail {
-                named::forward_hint(expr, tail, context);
-            }
-            let was_unsafe = context.in_unsafe;
-            context.in_unsafe = true;
-            let ty = infer_block(block, program, context, reporter);
-            context.in_unsafe = was_unsafe;
-            ty
-        }
+        Expr::Unsafe(block, _) => infer_unsafe(expr, block, program, context, reporter),
         Expr::If { condition, then_branch, else_branch, span } => {
             infer_if(condition, then_branch, else_branch.as_deref(), *span, program, context, reporter)
         }
@@ -3931,20 +3973,7 @@ fn infer_expr_uncached(
             context.loop_depth -= 1;
             if loop_breaks(body) { Type::Unit } else { Type::Never }
         }
-        Expr::While { condition, body, span, .. } => {
-            let condition_ty = infer_expr(condition, program, context, reporter);
-            if !compatible(&condition_ty, &Type::Bool) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0303",
-                    *span,
-                    format!("while condition must be bool, found {}", condition_ty.name()),
-                ));
-            }
-            context.loop_depth += 1;
-            infer_block(body, program, context, reporter);
-            context.loop_depth -= 1;
-            Type::Unit
-        }
+        Expr::While { condition, body, span, .. } => infer_while(condition, body, *span, program, context, reporter),
         Expr::Call { callee, type_args, args, span } => {
             infer_call(expr, callee, type_args, args, *span, program, context, reporter)
         }
@@ -3961,29 +3990,8 @@ fn infer_expr_uncached(
         }
         Expr::Unary { op, expr: operand, span } => infer_unary(expr, *op, operand, *span, program, context, reporter),
         Expr::Assign { target, value, span } => infer_assign(target, value, *span, program, context, reporter),
-        Expr::Return(value, span) => {
-            let actual = value.as_ref().map_or(Type::Unit, |value| {
-                let expected_return = context.expected_return.clone();
-                seed_closure_params(value, Some(&expected_return), context);
-                named::set_hint(value, expected_return, context);
-                infer_expr(value, program, context, reporter)
-            });
-            let actual = resolve_against_expected(context.expected_return, actual, context);
-            if let Some(value) = value {
-                recache(program, value, &actual);
-            }
-            named::check_return(*span, value.as_deref(), context.expected_return, &actual, program, context, reporter);
-            Type::Never
-        }
-        Expr::Break(value, span) => {
-            if context.loop_depth == 0 {
-                reporter.push(Diagnostic::error("PACO-E0308", *span, "break cannot be used outside of a loop"));
-            }
-            if let Some(value) = value {
-                infer_expr(value, program, context, reporter);
-            }
-            Type::Never
-        }
+        Expr::Return(value, span) => infer_return(value.as_deref(), *span, program, context, reporter),
+        Expr::Break(value, span) => infer_break(value.as_deref(), *span, program, context, reporter),
         Expr::Continue(span) => {
             if context.loop_depth == 0 {
                 reporter.push(Diagnostic::error("PACO-E0308", *span, "continue cannot be used outside of a loop"));
@@ -4006,74 +4014,7 @@ fn infer_expr_uncached(
             named::forward_hint(expr, inner, context);
             infer_try(inner, *span, program, context, reporter)
         }
-        Expr::Cast { expr, ty, span } => {
-            let source_ty = infer_expr(expr, program, context, reporter);
-            let target_ty = program.ty_from_ast(ty, &context.generics, reporter);
-
-            // A borrow converts to a raw pointer of the same pointee type,
-            // safely (spec: "converting a borrow to a raw pointer is
-            // safe") -- except a shared borrow can't become a mutable
-            // pointer, since it never had exclusive access to promise.
-            if let (
-                Type::Borrow { mutable: source_mutable, ty: source_pointee },
-                Type::RawPointer { mutable: target_mutable, ty: target_pointee },
-            ) = (&source_ty, &target_ty)
-            {
-                if *target_mutable && !source_mutable {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0330",
-                        *span,
-                        format!(
-                            "cannot cast {} to {}: a shared borrow has no exclusive access to promise",
-                            source_ty.name(),
-                            target_ty.name()
-                        ),
-                    ));
-                    return Type::Error;
-                }
-                if !compatible(source_pointee, target_pointee) {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0330",
-                        *span,
-                        format!("cannot cast {} to {}: pointee types differ", source_ty.name(), target_ty.name()),
-                    ));
-                    return Type::Error;
-                }
-                return target_ty;
-            }
-
-            // A pointer casts to a pointer of any other pointee and either
-            // mutability -- narrowing to the wrong pointee is a misuse of
-            // the resulting pointer's `unsafe` dereference, not of the
-            // cast itself.
-            if matches!(&source_ty, Type::RawPointer { .. }) && matches!(&target_ty, Type::RawPointer { .. }) {
-                return target_ty;
-            }
-            // A pointer's address is representable as `u64` and back.
-            if (matches!(&source_ty, Type::RawPointer { .. }) && matches!(&target_ty, Type::Int(IntWidth::U64)))
-                || (matches!(&source_ty, Type::Int(IntWidth::U64)) && matches!(&target_ty, Type::RawPointer { .. }))
-            {
-                return target_ty;
-            }
-
-            let castable = |ty: &Type| {
-                is_numeric_primitive(ty)
-                    || (matches!(ty, Type::Generic(_)) && satisfies(ty, "Numeric", program, Some(context)))
-            };
-            if !castable(&source_ty) || !castable(&target_ty) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0330",
-                    *span,
-                    format!(
-                        "cannot cast {} to {}: `as` only converts between numeric primitive types, a borrow to a raw pointer of the same type, between raw pointer types, or between a raw pointer and `u64`",
-                        source_ty.name(),
-                        target_ty.name()
-                    ),
-                ));
-                return Type::Error;
-            }
-            target_ty
-        }
+        Expr::Cast { expr, ty, span } => infer_cast(expr, ty, *span, program, context, reporter),
         Expr::Index { base, index, span } => infer_index(base, index, *span, program, context, reporter),
         Expr::Closure { params, body, .. } => infer_closure(expr, params, body, program, context, reporter),
         Expr::Spawn { expr, .. } => {
@@ -4095,32 +4036,216 @@ fn infer_expr_uncached(
             infer_quote_splices(body, program, context, reporter);
             Type::Code
         }
-        Expr::Yield(expr, span) => {
-            if !context.in_iter {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0326",
-                    *span,
-                    "`yield` is only allowed inside an `iter fn` body",
-                ));
-                return Type::Error;
-            }
-            let yielded_ty = infer_expr(expr, program, context, reporter);
-            if !compatible(&yielded_ty, context.expected_return) {
-                reporter.push(mismatch_diagnostic(*span, "", context.expected_return, &yielded_ty));
-            }
-            Type::Unit
-        }
-        Expr::Borrow { mutable, expr, span } => {
-            if *mutable && !is_mutable_place(expr, program, context) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0307",
-                    *span,
-                    format!("cannot take a mutable borrow of immutable `{}`", place_name(expr).unwrap_or("place")),
-                ));
-            }
-            Type::Borrow { mutable: *mutable, ty: Box::new(infer_expr(expr, program, context, reporter)) }
-        }
+        Expr::Yield(expr, span) => infer_yield(expr, *span, program, context, reporter),
+        Expr::Borrow { mutable, expr, span } => infer_borrow(*mutable, expr, *span, program, context, reporter),
     }
+}
+
+fn infer_ident(
+    expr: &Expr,
+    name: &str,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    lookup(program, &context.scopes, expr)
+        .map(|binding| binding.ty)
+        .or_else(|| program.consts.get(name).map(|info| info.ty.clone()))
+        .or_else(|| context.const_values.get(name).cloned())
+        .or_else(|| find_zero_field_variant_enum(name, program))
+        .or_else(|| c_function_pointer_value(name, program))
+        .unwrap_or_else(|| {
+            reporter.push(Diagnostic::error("PACO-E0319", span, format!("unresolved identifier `{name}`")));
+            Type::Error
+        })
+}
+
+fn infer_unsafe(
+    expr: &Expr,
+    block: &Block,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if let Some(tail) = &block.tail {
+        named::forward_hint(expr, tail, context);
+    }
+    let was_unsafe = context.in_unsafe;
+    context.in_unsafe = true;
+    let ty = infer_block(block, program, context, reporter);
+    context.in_unsafe = was_unsafe;
+    ty
+}
+
+fn infer_while(
+    condition: &Expr,
+    body: &Block,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    let condition_ty = infer_expr(condition, program, context, reporter);
+    if !compatible(&condition_ty, &Type::Bool) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0303",
+            span,
+            format!("while condition must be bool, found {}", condition_ty.name()),
+        ));
+    }
+    context.loop_depth += 1;
+    infer_block(body, program, context, reporter);
+    context.loop_depth -= 1;
+    Type::Unit
+}
+
+fn infer_return(
+    value: Option<&Expr>,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    let actual = value.map_or(Type::Unit, |value| {
+        let expected_return = context.expected_return.clone();
+        seed_closure_params(value, Some(&expected_return), context);
+        named::set_hint(value, expected_return, context);
+        infer_expr(value, program, context, reporter)
+    });
+    let actual = resolve_against_expected(context.expected_return, actual, context);
+    if let Some(value) = value {
+        recache(program, value, &actual);
+    }
+    named::check_return(span, value, context.expected_return, &actual, program, context, reporter);
+    Type::Never
+}
+
+fn infer_break(
+    value: Option<&Expr>,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if context.loop_depth == 0 {
+        reporter.push(Diagnostic::error("PACO-E0308", span, "break cannot be used outside of a loop"));
+    }
+    if let Some(value) = value {
+        infer_expr(value, program, context, reporter);
+    }
+    Type::Never
+}
+
+fn infer_cast(
+    expr: &Expr,
+    ty: &Ty,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    let source_ty = infer_expr(expr, program, context, reporter);
+    let target_ty = program.ty_from_ast(ty, &context.generics, reporter);
+
+    // A borrow converts to a raw pointer of the same pointee type,
+    // safely (spec: "converting a borrow to a raw pointer is
+    // safe") -- except a shared borrow can't become a mutable
+    // pointer, since it never had exclusive access to promise.
+    if let (
+        Type::Borrow { mutable: source_mutable, ty: source_pointee },
+        Type::RawPointer { mutable: target_mutable, ty: target_pointee },
+    ) = (&source_ty, &target_ty)
+    {
+        if *target_mutable && !source_mutable {
+            reporter.push(Diagnostic::error(
+                "PACO-E0330",
+                span,
+                format!(
+                    "cannot cast {} to {}: a shared borrow has no exclusive access to promise",
+                    source_ty.name(),
+                    target_ty.name()
+                ),
+            ));
+            return Type::Error;
+        }
+        if !compatible(source_pointee, target_pointee) {
+            reporter.push(Diagnostic::error(
+                "PACO-E0330",
+                span,
+                format!("cannot cast {} to {}: pointee types differ", source_ty.name(), target_ty.name()),
+            ));
+            return Type::Error;
+        }
+        return target_ty;
+    }
+
+    // A pointer casts to a pointer of any other pointee and either
+    // mutability -- narrowing to the wrong pointee is a misuse of
+    // the resulting pointer's `unsafe` dereference, not of the
+    // cast itself.
+    if matches!(&source_ty, Type::RawPointer { .. }) && matches!(&target_ty, Type::RawPointer { .. }) {
+        return target_ty;
+    }
+    // A pointer's address is representable as `u64` and back.
+    if (matches!(&source_ty, Type::RawPointer { .. }) && matches!(&target_ty, Type::Int(IntWidth::U64)))
+        || (matches!(&source_ty, Type::Int(IntWidth::U64)) && matches!(&target_ty, Type::RawPointer { .. }))
+    {
+        return target_ty;
+    }
+
+    let castable = |ty: &Type| {
+        is_numeric_primitive(ty) || (matches!(ty, Type::Generic(_)) && satisfies(ty, "Numeric", program, Some(context)))
+    };
+    if !castable(&source_ty) || !castable(&target_ty) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0330",
+            span,
+            format!(
+                "cannot cast {} to {}: `as` only converts between numeric primitive types, a borrow to a raw pointer of the same type, between raw pointer types, or between a raw pointer and `u64`",
+                source_ty.name(),
+                target_ty.name()
+            ),
+        ));
+        return Type::Error;
+    }
+    target_ty
+}
+
+fn infer_yield(
+    expr: &Expr,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if !context.in_iter {
+        reporter.push(Diagnostic::error("PACO-E0326", span, "`yield` is only allowed inside an `iter fn` body"));
+        return Type::Error;
+    }
+    let yielded_ty = infer_expr(expr, program, context, reporter);
+    if !compatible(&yielded_ty, context.expected_return) {
+        reporter.push(mismatch_diagnostic(span, "", context.expected_return, &yielded_ty));
+    }
+    Type::Unit
+}
+
+fn infer_borrow(
+    mutable: bool,
+    expr: &Expr,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if mutable && !is_mutable_place(expr, program, context) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0307",
+            span,
+            format!("cannot take a mutable borrow of immutable `{}`", place_name(expr).unwrap_or("place")),
+        ));
+    }
+    Type::Borrow { mutable, ty: Box::new(infer_expr(expr, program, context, reporter)) }
 }
 
 fn infer_try(
@@ -4345,50 +4470,7 @@ fn bind_pattern_types(
             bind_pattern_types(end, expected, program, context, reporter);
         }
         Pat::Enum { path, fields, span } => {
-            let Type::Enum(enum_name, _) = expected else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0302",
-                    *span,
-                    format!("enum pattern requires enum value, found {}", expected.name()),
-                ));
-                return;
-            };
-            if path.len() >= 2 && path.first() != Some(enum_name) {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0302",
-                    *span,
-                    format!("enum pattern does not match `{enum_name}`"),
-                ));
-                return;
-            }
-            let variant_name = path.last().unwrap();
-            let Some(variant) = program
-                .enums
-                .get(enum_name)
-                .and_then(|info| info.variants.iter().find(|variant| &variant.name == variant_name))
-            else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0314",
-                    *span,
-                    format!("variant `{variant_name}` not found for `{enum_name}`"),
-                ));
-                return;
-            };
-            let expected_fields = variant_field_types(variant, expected, program, reporter);
-            if fields.len() != expected_fields.len() {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0305",
-                    *span,
-                    format!(
-                        "variant `{variant_name}` expects {} fields, found {}",
-                        expected_fields.len(),
-                        fields.len()
-                    ),
-                ));
-            }
-            for (field, field_ty) in fields.iter().zip(expected_fields) {
-                bind_pattern_types(field, &field_ty, program, context, reporter);
-            }
+            bind_enum_pattern_types(path, fields, *span, expected, program, context, reporter);
         }
         Pat::Or(patterns, span) => {
             bind_or_pattern_types(patterns, *span, expected, program, context, reporter);
@@ -4437,6 +4519,53 @@ fn bind_pattern_types(
                 }
             }
         }
+    }
+}
+
+fn bind_enum_pattern_types(
+    path: &[String],
+    fields: &[Pat],
+    span: Span,
+    expected: &Type,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) {
+    let Type::Enum(enum_name, _) = expected else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0302",
+            span,
+            format!("enum pattern requires enum value, found {}", expected.name()),
+        ));
+        return;
+    };
+    if path.len() >= 2 && path.first() != Some(enum_name) {
+        reporter.push(Diagnostic::error("PACO-E0302", span, format!("enum pattern does not match `{enum_name}`")));
+        return;
+    }
+    let variant_name = path.last().expect("the parser never builds an enum pattern with an empty path");
+    let Some(variant) = program
+        .enums
+        .get(enum_name)
+        .and_then(|info| info.variants.iter().find(|variant| &variant.name == variant_name))
+    else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0314",
+            span,
+            format!("variant `{variant_name}` not found for `{enum_name}`"),
+        ));
+        return;
+    };
+    let expected_fields = variant_field_types(variant, expected, program, reporter);
+    if fields.len() != expected_fields.len() {
+        reporter.push(Diagnostic::error(
+            "PACO-E0305",
+            span,
+            format!("variant `{variant_name}` expects {} fields, found {}", expected_fields.len(), fields.len()),
+        ));
+    }
+    for (field, field_ty) in fields.iter().zip(expected_fields) {
+        bind_pattern_types(field, &field_ty, program, context, reporter);
     }
 }
 
@@ -4518,7 +4647,11 @@ fn bind_or_pattern_types(
         ));
         return;
     }
-    context.scopes.last_mut().unwrap().extend(first.iter().map(|(id, binding)| (*id, binding.clone())));
+    context
+        .scopes
+        .last_mut()
+        .expect("every construct that binds names pushes a scope first")
+        .extend(first.iter().map(|(id, binding)| (*id, binding.clone())));
 }
 
 fn check_match_coverage(
@@ -4714,7 +4847,7 @@ fn infer_select(
                     context
                         .scopes
                         .last_mut()
-                        .unwrap()
+                        .expect("every construct that binds names pushes a scope first")
                         .insert(id, Binding { ty: item_ty, mutable: false, closure: None });
                 }
             }
@@ -5125,42 +5258,8 @@ fn infer_method_call(
         if let Some(ty) = named::infer_intrinsic(call, &receiver_ty, method, args, span, program, context, reporter) {
             return ty;
         }
-        if matches!(receiver_ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char) && method == "to_string" {
-            check_args(args, &[], span, program, context, reporter, &mut HashMap::new(), None);
-            return Type::String;
-        }
-        if let Type::Int(_) = receiver_ty
-            && let Some((family, _)) = int_overflow_method(method)
-        {
-            check_args(
-                args,
-                std::slice::from_ref(&receiver_ty),
-                span,
-                program,
-                context,
-                reporter,
-                &mut HashMap::new(),
-                None,
-            );
-            return match family {
-                "checked" => Type::Enum("Option".to_string(), vec![receiver_ty]),
-                "overflowing" => Type::Tuple(vec![receiver_ty, Type::Bool]),
-                _ => receiver_ty,
-            };
-        }
-        if let Type::Float(width) = receiver_ty
-            && let Some(arity) = float_intrinsic_arity(method)
-        {
-            if !width.has_arithmetic() {
-                for arg in args {
-                    infer_expr(arg, program, context, reporter);
-                }
-                reporter.push(fp8_arithmetic_diagnostic(span, width));
-                return Type::Error;
-            }
-            let expected = vec![receiver_ty.clone(); arity];
-            check_args(args, &expected, span, program, context, reporter, &mut HashMap::new(), None);
-            return receiver_ty;
+        if let Some(ty) = infer_primitive_method(receiver_ty, method, args, span, program, context, reporter) {
+            return ty;
         }
         reporter.push(Diagnostic::error("PACO-E0314", span, format!("method `{method}` not found for `{type_name}`")));
         return Type::Error;
@@ -5191,6 +5290,57 @@ fn infer_method_call(
     }
     let result = substitute_generics(&signature.return_ty, &substitutions);
     named::open_existentials(result, method, span, program, context)
+}
+
+/// `to_string`, the explicit integer-overflow family, and the float math
+/// methods on a primitive receiver; `None` when `method` is none of them.
+fn infer_primitive_method(
+    receiver_ty: Type,
+    method: &str,
+    args: &[Expr],
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Option<Type> {
+    if matches!(receiver_ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char) && method == "to_string" {
+        check_args(args, &[], span, program, context, reporter, &mut HashMap::new(), None);
+        return Some(Type::String);
+    }
+    if let Type::Int(_) = receiver_ty
+        && let Some((family, _)) = int_overflow_method(method)
+    {
+        check_args(
+            args,
+            std::slice::from_ref(&receiver_ty),
+            span,
+            program,
+            context,
+            reporter,
+            &mut HashMap::new(),
+            None,
+        );
+        return Some(match family {
+            "checked" => Type::Enum("Option".to_string(), vec![receiver_ty]),
+            "overflowing" => Type::Tuple(vec![receiver_ty, Type::Bool]),
+            _ => receiver_ty,
+        });
+    }
+    if let Type::Float(width) = receiver_ty
+        && let Some(arity) = float_intrinsic_arity(method)
+    {
+        if !width.has_arithmetic() {
+            for arg in args {
+                infer_expr(arg, program, context, reporter);
+            }
+            reporter.push(fp8_arithmetic_diagnostic(span, width));
+            return Some(Type::Error);
+        }
+        let expected = vec![receiver_ty.clone(); arity];
+        check_args(args, &expected, span, program, context, reporter, &mut HashMap::new(), None);
+        return Some(receiver_ty);
+    }
+    None
 }
 
 /// `offset`/`add` (element-scaled pointer arithmetic), `is_null`, `read`
@@ -5977,104 +6127,124 @@ fn infer_binary(
                 Type::Error
             }
         }
-        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => {
-            if matches!(&left_ty, Type::Int(_)) && left_ty == right_ty {
-                left_ty
-            } else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0301",
-                    span,
-                    format!(
-                        "type mismatch: `{}` requires two operands of the same integer type, found {} and {}",
-                        bitwise_symbol(op),
-                        left_ty.name(),
-                        right_ty.name()
-                    ),
-                ));
-                Type::Error
-            }
-        }
-        BinaryOp::Shl | BinaryOp::Shr => {
-            if matches!(&left_ty, Type::Int(_)) && matches!(&right_ty, Type::Int(_)) {
-                left_ty
-            } else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0301",
-                    span,
-                    format!(
-                        "type mismatch: `{}` requires integer operands, found {} and {}",
-                        bitwise_symbol(op),
-                        left_ty.name(),
-                        right_ty.name()
-                    ),
-                ));
-                Type::Error
-            }
-        }
-        BinaryOp::Eq | BinaryOp::Ne => {
-            if compatible(&left_ty, &right_ty) {
-                Type::Bool
-            } else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0301",
-                    span,
-                    format!("type mismatch: cannot compare {} and {}", left_ty.name(), right_ty.name()),
-                ));
-                Type::Error
-            }
-        }
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => infer_bitwise(op, left_ty, right_ty, span, reporter),
+        BinaryOp::Shl | BinaryOp::Shr => infer_shift(op, left_ty, right_ty, span, reporter),
+        BinaryOp::Eq | BinaryOp::Ne => infer_equality(left_ty, right_ty, span, reporter),
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-            if let Type::Float(width) = &left_ty
-                && !width.has_arithmetic()
-                && left_ty == right_ty
-            {
-                reporter.push(fp8_arithmetic_diagnostic(span, *width));
-                Type::Error
-            } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool)
-                && compatible(&left_ty, &right_ty))
-                || (matches!(&left_ty, Type::Generic(_))
-                    && left_ty == right_ty
-                    && satisfies(&left_ty, "Ord", program, Some(context)))
-            {
-                Type::Bool
-            } else if matches!(&left_ty, Type::Struct(..) | Type::Enum(..)) {
-                match infer_operator_method(call, "cmp", &left_ty, Some(&right_ty), span, program, context, reporter) {
-                    Some(Type::Int(IntWidth::I64)) => Type::Bool,
-                    Some(Type::Error) | None => Type::Error,
-                    Some(other) => {
-                        reporter.push(Diagnostic::error(
-                            "PACO-E0301",
-                            span,
-                            format!("type mismatch: `cmp` must return i64 to order values, found {}", other.name()),
-                        ));
-                        Type::Error
-                    }
-                }
-            } else {
+            infer_ordering(call, left_ty, right_ty, span, program, context, reporter)
+        }
+        BinaryOp::And | BinaryOp::Or => infer_logical(left_ty, right_ty, span, reporter),
+    }
+}
+
+fn infer_bitwise(op: BinaryOp, left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
+    if matches!(&left_ty, Type::Int(_)) && left_ty == right_ty {
+        left_ty
+    } else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0301",
+            span,
+            format!(
+                "type mismatch: `{}` requires two operands of the same integer type, found {} and {}",
+                bitwise_symbol(op),
+                left_ty.name(),
+                right_ty.name()
+            ),
+        ));
+        Type::Error
+    }
+}
+
+fn infer_shift(op: BinaryOp, left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
+    if matches!(&left_ty, Type::Int(_)) && matches!(&right_ty, Type::Int(_)) {
+        left_ty
+    } else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0301",
+            span,
+            format!(
+                "type mismatch: `{}` requires integer operands, found {} and {}",
+                bitwise_symbol(op),
+                left_ty.name(),
+                right_ty.name()
+            ),
+        ));
+        Type::Error
+    }
+}
+
+fn infer_equality(left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
+    if compatible(&left_ty, &right_ty) {
+        Type::Bool
+    } else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0301",
+            span,
+            format!("type mismatch: cannot compare {} and {}", left_ty.name(), right_ty.name()),
+        ));
+        Type::Error
+    }
+}
+
+fn infer_ordering(
+    call: &Expr,
+    left_ty: Type,
+    right_ty: Type,
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if let Type::Float(width) = &left_ty
+        && !width.has_arithmetic()
+        && left_ty == right_ty
+    {
+        reporter.push(fp8_arithmetic_diagnostic(span, *width));
+        Type::Error
+    } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool)
+        && compatible(&left_ty, &right_ty))
+        || (matches!(&left_ty, Type::Generic(_))
+            && left_ty == right_ty
+            && satisfies(&left_ty, "Ord", program, Some(context)))
+    {
+        Type::Bool
+    } else if matches!(&left_ty, Type::Struct(..) | Type::Enum(..)) {
+        match infer_operator_method(call, "cmp", &left_ty, Some(&right_ty), span, program, context, reporter) {
+            Some(Type::Int(IntWidth::I64)) => Type::Bool,
+            Some(Type::Error) | None => Type::Error,
+            Some(other) => {
                 reporter.push(Diagnostic::error(
                     "PACO-E0301",
                     span,
-                    format!(
-                        "type mismatch: expected compatible numeric types, found {} and {}",
-                        left_ty.name(),
-                        right_ty.name()
-                    ),
+                    format!("type mismatch: `cmp` must return i64 to order values, found {}", other.name()),
                 ));
                 Type::Error
             }
         }
-        BinaryOp::And | BinaryOp::Or => {
-            if compatible(&left_ty, &Type::Bool) && compatible(&right_ty, &Type::Bool) {
-                Type::Bool
-            } else {
-                reporter.push(Diagnostic::error(
-                    "PACO-E0301",
-                    span,
-                    format!("type mismatch: expected bool and bool, found {} and {}", left_ty.name(), right_ty.name()),
-                ));
-                Type::Error
-            }
-        }
+    } else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0301",
+            span,
+            format!(
+                "type mismatch: expected compatible numeric types, found {} and {}",
+                left_ty.name(),
+                right_ty.name()
+            ),
+        ));
+        Type::Error
+    }
+}
+
+fn infer_logical(left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
+    if compatible(&left_ty, &Type::Bool) && compatible(&right_ty, &Type::Bool) {
+        Type::Bool
+    } else {
+        reporter.push(Diagnostic::error(
+            "PACO-E0301",
+            span,
+            format!("type mismatch: expected bool and bool, found {} and {}", left_ty.name(), right_ty.name()),
+        ));
+        Type::Error
     }
 }
 
@@ -6449,30 +6619,12 @@ fn unify_mismatch_diagnostic(
                 return Diagnostic::error("PACO-E0336", span, format!("{prefix}shape mismatch: {detail} ({both})"));
             };
             if let Some((param, value)) = dims::uninferred(&expected_expr, &actual_expr, substitutions) {
-                let mut diagnostic = Diagnostic::error(
+                let diagnostic = Diagnostic::error(
                     "PACO-E0344",
                     span,
                     format!("{prefix}cannot infer `{param}` from `{expected_expr}`: {detail} ({both})"),
                 );
-                if let Some((name, generics)) = callee {
-                    let args = generics
-                        .iter()
-                        .map(|generic| match (generic == param, value, substitutions.get(generic)) {
-                            (true, Some(value), _) => value.to_string(),
-                            (_, _, Some(bound)) if !matches!(bound, Type::Generic(_)) => bound.name(),
-                            _ => "_".to_string(),
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let insert = span.start() + name.rsplit("::").next().unwrap_or(name).len();
-                    diagnostic = diagnostic.with_fix(
-                        format!("pass `{param}` explicitly: `{name}<{args}>(..)`"),
-                        vec![paco_diag::Edit::new(Span::new(span.file_id(), insert, insert), format!("<{args}>"))],
-                    );
-                } else {
-                    diagnostic = diagnostic.with_note(format!("pass `{param}` explicitly"));
-                }
-                return diagnostic;
+                return with_explicit_param_fix(diagnostic, span, param, value, substitutions, callee);
             }
             let opaque = |expr: &ConstExpr| {
                 expr.terms()
@@ -6521,6 +6673,35 @@ fn unify_mismatch_diagnostic(
             format!("{prefix}type mismatch: expected {}, found {}", expected.name(), actual.name()),
         ),
     }
+}
+
+fn with_explicit_param_fix(
+    mut diagnostic: Diagnostic,
+    span: Span,
+    param: &str,
+    value: Option<i64>,
+    substitutions: &HashMap<String, Type>,
+    callee: Option<(&str, &[String])>,
+) -> Diagnostic {
+    if let Some((name, generics)) = callee {
+        let args = generics
+            .iter()
+            .map(|generic| match (generic == param, value, substitutions.get(generic)) {
+                (true, Some(value), _) => value.to_string(),
+                (_, _, Some(bound)) if !matches!(bound, Type::Generic(_)) => bound.name(),
+                _ => "_".to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let insert = span.start() + name.rsplit("::").next().unwrap_or(name).len();
+        diagnostic = diagnostic.with_fix(
+            format!("pass `{param}` explicitly: `{name}<{args}>(..)`"),
+            vec![paco_diag::Edit::new(Span::new(span.file_id(), insert, insert), format!("<{args}>"))],
+        );
+    } else {
+        diagnostic = diagnostic.with_note(format!("pass `{param}` explicitly"));
+    }
+    diagnostic
 }
 
 enum DimMismatch {
@@ -6765,26 +6946,7 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
                 && unify_type(expected_ret, actual_ret, substitutions)
         }
         (Type::Pack(expected_items), Type::Pack(actual_items)) => {
-            if let Some(Type::Spread(rest)) = expected_items.last()
-                && actual_items.last() != Some(&Type::Spread(rest.clone()))
-            {
-                let fixed = expected_items.len() - 1;
-                return actual_items.len() >= fixed
-                    && expected_items[..fixed]
-                        .iter()
-                        .zip(actual_items)
-                        .all(|(expected, actual)| unify_type(expected, actual, substitutions))
-                    && unify_type(
-                        &Type::Generic(rest.clone()),
-                        &Type::Pack(actual_items[fixed..].to_vec()),
-                        substitutions,
-                    );
-            }
-            expected_items.len() == actual_items.len()
-                && expected_items
-                    .iter()
-                    .zip(actual_items)
-                    .all(|(expected, actual)| unify_type(expected, actual, substitutions))
+            unify_packs(expected_items, actual_items, substitutions)
         }
         (Type::Dim(expected_dim), Type::Dim(actual_dim)) => {
             let agreed = dims::unify(expected_dim, actual_dim, substitutions);
@@ -6799,6 +6961,22 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
         (Type::Dim(_), _) | (_, Type::Dim(_)) => compatible(actual, expected),
         _ => compatible(actual, expected),
     }
+}
+
+fn unify_packs(expected_items: &[Type], actual_items: &[Type], substitutions: &mut HashMap<String, Type>) -> bool {
+    if let Some(Type::Spread(rest)) = expected_items.last()
+        && actual_items.last() != Some(&Type::Spread(rest.clone()))
+    {
+        let fixed = expected_items.len() - 1;
+        return actual_items.len() >= fixed
+            && expected_items[..fixed]
+                .iter()
+                .zip(actual_items)
+                .all(|(expected, actual)| unify_type(expected, actual, substitutions))
+            && unify_type(&Type::Generic(rest.clone()), &Type::Pack(actual_items[fixed..].to_vec()), substitutions);
+    }
+    expected_items.len() == actual_items.len()
+        && expected_items.iter().zip(actual_items).all(|(expected, actual)| unify_type(expected, actual, substitutions))
 }
 
 thread_local! {
@@ -7083,7 +7261,11 @@ fn bind_local(pattern: &Pat, ty: Type, mutable: bool, program: &Program, context
             Pat::Ident(name, span) if !mutable => named::open_binding(ty, name, id, *span, program, context),
             _ => ty,
         };
-        context.scopes.last_mut().unwrap().insert(id, Binding { ty, mutable, closure: None });
+        context
+            .scopes
+            .last_mut()
+            .expect("every construct that binds names pushes a scope first")
+            .insert(id, Binding { ty, mutable, closure: None });
     }
 }
 
@@ -7245,13 +7427,20 @@ mod unify_alloc_tests {
         static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
     }
 
+    // SAFETY: every allocation and free goes unchanged to `System`, which
+    // meets `GlobalAlloc`'s contract; counting touches only a const-initialised
+    // thread-local `Cell<usize>`, which neither allocates nor panics.
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            // SAFETY: the caller meets `alloc`'s contract for `layout`, which
+            // is `System.alloc`'s too.
             unsafe { System.alloc(layout) }
         }
 
         unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            // SAFETY: the caller guarantees `ptr` came from this allocator with
+            // `layout`, and every block this allocator hands out is `System`'s.
             unsafe { System.dealloc(ptr, layout) }
         }
     }

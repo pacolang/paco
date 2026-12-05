@@ -539,6 +539,10 @@ pub fn compile_function<M: Module>(
     );
 }
 
+/// The trap ending a block control never reaches. A `const`, so a code
+/// `TrapCode::user` rejects fails the build instead of a compile.
+const PACO_TRAP: TrapCode = TrapCode::unwrap_user(1);
+
 const PANIC_MESSAGES: [&str; 9] = [
     "division by zero",
     "remainder by zero",
@@ -691,7 +695,7 @@ impl PanicSites {
         };
         let args: Vec<Value> = leading.iter().copied().chain([file, line, column, frame, function]).collect();
         builder.ins().call(entry, &args);
-        builder.ins().trap(TrapCode::user(1).unwrap());
+        builder.ins().trap(PACO_TRAP);
     }
 
     /// Panics with `message` when `condition` is non-zero.
@@ -737,34 +741,7 @@ fn compile_function_with<M: Module>(
 
     let clif_blocks: Vec<_> = body.blocks.iter().map(|_| builder.create_block()).collect();
 
-    let borrowed = borrowed_locals(body);
-    let locals: Vec<LocalStorage> = body
-        .locals
-        .iter()
-        .enumerate()
-        .map(|(i, local)| match clif_type(&local.ty) {
-            None => LocalStorage::Unit,
-            Some(_) if is_real_aggregate(&local.ty, layouts) => {
-                let (size, align) = layout_size_align(&local.ty, layouts);
-                let slot = builder.create_sized_stack_slot(StackSlotData::new(
-                    StackSlotKind::ExplicitSlot,
-                    size.max(1) as u32,
-                    align.trailing_zeros() as u8,
-                ));
-                LocalStorage::Aggregate(slot, size)
-            }
-            Some(ty) if borrowed.contains(&(i as u32)) => {
-                let size = ty.bytes();
-                let slot = builder.create_sized_stack_slot(StackSlotData::new(
-                    StackSlotKind::ExplicitSlot,
-                    size,
-                    size.trailing_zeros() as u8,
-                ));
-                LocalStorage::Stack(slot, ty)
-            }
-            Some(ty) => LocalStorage::Register(builder.declare_var(ty)),
-        })
-        .collect();
+    let locals = local_storage(&mut builder, body, layouts);
     let mut strings = HashMap::new();
     for text in body_strings(body) {
         if strings.contains_key(text) {
@@ -849,6 +826,38 @@ fn compile_function_with<M: Module>(
 
     builder.seal_all_blocks();
     builder.finalize(module.target_config());
+}
+
+/// Where each of `body`'s locals lives: nowhere for a unit, a stack slot for
+/// an aggregate or a borrowed scalar, a Cranelift variable otherwise.
+fn local_storage(builder: &mut FunctionBuilder, body: &Body, layouts: &TypeLayouts<'_>) -> Vec<LocalStorage> {
+    let borrowed = borrowed_locals(body);
+    body.locals
+        .iter()
+        .enumerate()
+        .map(|(i, local)| match clif_type(&local.ty) {
+            None => LocalStorage::Unit,
+            Some(_) if is_real_aggregate(&local.ty, layouts) => {
+                let (size, align) = layout_size_align(&local.ty, layouts);
+                let slot = builder.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    size.max(1) as u32,
+                    align.trailing_zeros() as u8,
+                ));
+                LocalStorage::Aggregate(slot, size)
+            }
+            Some(ty) if borrowed.contains(&(i as u32)) => {
+                let size = ty.bytes();
+                let slot = builder.create_sized_stack_slot(StackSlotData::new(
+                    StackSlotKind::ExplicitSlot,
+                    size,
+                    size.trailing_zeros() as u8,
+                ));
+                LocalStorage::Stack(slot, ty)
+            }
+            Some(ty) => LocalStorage::Register(builder.declare_var(ty)),
+        })
+        .collect()
 }
 
 fn compile_statement<M: Module>(
@@ -1578,74 +1587,86 @@ fn compile_binary(
             BinOp::Ge => builder.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, left, right),
             _ => panic!("operator `{op:?}` is not valid over char operands"),
         },
-        Type::Int(width) => {
-            let signed = width.is_signed();
-            match op {
-                BinOp::Add => checked_int_op(builder, profile, CheckedOp::Add, left, right, signed, cx),
-                BinOp::Sub => checked_int_op(builder, profile, CheckedOp::Sub, left, right, signed, cx),
-                BinOp::Mul => checked_int_op(builder, profile, CheckedOp::Mul, left, right, signed, cx),
-                BinOp::Div => {
-                    check_divisor(builder, right, "division by zero", cx);
-                    if signed {
-                        let ty = builder.func.dfg.value_type(left);
-                        let minus_one = builder.ins().icmp_imm_s(IntCC::Equal, right, -1);
-                        let min = builder.ins().iconst(ty, i64::MIN >> (64 - ty.bits()));
-                        let is_min = builder.ins().icmp(IntCC::Equal, left, min);
-                        let overflow = builder.ins().band(minus_one, is_min);
-                        cx.panics.check(builder, overflow, "attempt to divide with overflow");
-                        builder.ins().sdiv(left, right)
-                    } else {
-                        builder.ins().udiv(left, right)
-                    }
-                }
-                BinOp::Rem => {
-                    check_divisor(builder, right, "remainder by zero", cx);
-                    if signed { builder.ins().srem(left, right) } else { builder.ins().urem(left, right) }
-                }
-                BinOp::Eq => builder.ins().icmp(IntCC::Equal, left, right),
-                BinOp::Ne => builder.ins().icmp(IntCC::NotEqual, left, right),
-                BinOp::Lt => builder.ins().icmp(signed_cc(IntCC::SignedLessThan, signed), left, right),
-                BinOp::Le => builder.ins().icmp(signed_cc(IntCC::SignedLessThanOrEqual, signed), left, right),
-                BinOp::Gt => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThan, signed), left, right),
-                BinOp::Ge => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThanOrEqual, signed), left, right),
-                BinOp::BitAnd => builder.ins().band(left, right),
-                BinOp::BitOr => builder.ins().bor(left, right),
-                BinOp::BitXor => builder.ins().bxor(left, right),
-                BinOp::Shl | BinOp::Shr => {
-                    let bits = i64::from(builder.func.dfg.value_type(left).bits());
-                    if profile == Profile::Debug {
-                        let overflow = builder.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, right, bits);
-                        let message = if op == BinOp::Shl {
-                            "attempt to shift left with overflow"
-                        } else {
-                            "attempt to shift right with overflow"
-                        };
-                        cx.panics.check(builder, overflow, message);
-                    }
-                    match (op, signed) {
-                        (BinOp::Shl, _) => builder.ins().ishl(left, right),
-                        (_, true) => builder.ins().sshr(left, right),
-                        (_, false) => builder.ins().ushr(left, right),
-                    }
-                }
-                BinOp::WrappingAdd => builder.ins().iadd(left, right),
-                BinOp::WrappingSub => builder.ins().isub(left, right),
-                BinOp::WrappingMul => builder.ins().imul(left, right),
-                BinOp::AddOverflows | BinOp::SubOverflows | BinOp::MulOverflows => {
-                    let (_, overflow) = match (op, signed) {
-                        (BinOp::AddOverflows, true) => builder.ins().sadd_overflow(left, right),
-                        (BinOp::AddOverflows, false) => builder.ins().uadd_overflow(left, right),
-                        (BinOp::SubOverflows, true) => builder.ins().ssub_overflow(left, right),
-                        (BinOp::SubOverflows, false) => builder.ins().usub_overflow(left, right),
-                        (_, true) => builder.ins().smul_overflow(left, right),
-                        (_, false) => builder.ins().umul_overflow(left, right),
-                    };
-                    overflow
-                }
-                BinOp::And | BinOp::Or => panic!("logical operator over int operands is not valid"),
+        Type::Int(width) => compile_int_binary(builder, op, left, right, *width, profile, cx),
+        other => panic!("codegen for binary operands of type {other:?} is not implemented yet"),
+    }
+}
+
+/// `left op right` over integers of `width`, with its runtime checks for
+/// overflow, a zero divisor and oversized shifts (some only in debug builds).
+fn compile_int_binary(
+    builder: &mut FunctionBuilder,
+    op: BinOp,
+    left: Value,
+    right: Value,
+    width: IntWidth,
+    profile: Profile,
+    cx: &Ctx,
+) -> Value {
+    let signed = width.is_signed();
+    match op {
+        BinOp::Add => checked_int_op(builder, profile, CheckedOp::Add, left, right, signed, cx),
+        BinOp::Sub => checked_int_op(builder, profile, CheckedOp::Sub, left, right, signed, cx),
+        BinOp::Mul => checked_int_op(builder, profile, CheckedOp::Mul, left, right, signed, cx),
+        BinOp::Div => {
+            check_divisor(builder, right, "division by zero", cx);
+            if signed {
+                let ty = builder.func.dfg.value_type(left);
+                let minus_one = builder.ins().icmp_imm_s(IntCC::Equal, right, -1);
+                let min = builder.ins().iconst(ty, i64::MIN >> (64 - ty.bits()));
+                let is_min = builder.ins().icmp(IntCC::Equal, left, min);
+                let overflow = builder.ins().band(minus_one, is_min);
+                cx.panics.check(builder, overflow, "attempt to divide with overflow");
+                builder.ins().sdiv(left, right)
+            } else {
+                builder.ins().udiv(left, right)
             }
         }
-        other => panic!("codegen for binary operands of type {other:?} is not implemented yet"),
+        BinOp::Rem => {
+            check_divisor(builder, right, "remainder by zero", cx);
+            if signed { builder.ins().srem(left, right) } else { builder.ins().urem(left, right) }
+        }
+        BinOp::Eq => builder.ins().icmp(IntCC::Equal, left, right),
+        BinOp::Ne => builder.ins().icmp(IntCC::NotEqual, left, right),
+        BinOp::Lt => builder.ins().icmp(signed_cc(IntCC::SignedLessThan, signed), left, right),
+        BinOp::Le => builder.ins().icmp(signed_cc(IntCC::SignedLessThanOrEqual, signed), left, right),
+        BinOp::Gt => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThan, signed), left, right),
+        BinOp::Ge => builder.ins().icmp(signed_cc(IntCC::SignedGreaterThanOrEqual, signed), left, right),
+        BinOp::BitAnd => builder.ins().band(left, right),
+        BinOp::BitOr => builder.ins().bor(left, right),
+        BinOp::BitXor => builder.ins().bxor(left, right),
+        BinOp::Shl | BinOp::Shr => {
+            let bits = i64::from(builder.func.dfg.value_type(left).bits());
+            if profile == Profile::Debug {
+                let overflow = builder.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, right, bits);
+                let message = if op == BinOp::Shl {
+                    "attempt to shift left with overflow"
+                } else {
+                    "attempt to shift right with overflow"
+                };
+                cx.panics.check(builder, overflow, message);
+            }
+            match (op, signed) {
+                (BinOp::Shl, _) => builder.ins().ishl(left, right),
+                (_, true) => builder.ins().sshr(left, right),
+                (_, false) => builder.ins().ushr(left, right),
+            }
+        }
+        BinOp::WrappingAdd => builder.ins().iadd(left, right),
+        BinOp::WrappingSub => builder.ins().isub(left, right),
+        BinOp::WrappingMul => builder.ins().imul(left, right),
+        BinOp::AddOverflows | BinOp::SubOverflows | BinOp::MulOverflows => {
+            let (_, overflow) = match (op, signed) {
+                (BinOp::AddOverflows, true) => builder.ins().sadd_overflow(left, right),
+                (BinOp::AddOverflows, false) => builder.ins().uadd_overflow(left, right),
+                (BinOp::SubOverflows, true) => builder.ins().ssub_overflow(left, right),
+                (BinOp::SubOverflows, false) => builder.ins().usub_overflow(left, right),
+                (_, true) => builder.ins().smul_overflow(left, right),
+                (_, false) => builder.ins().umul_overflow(left, right),
+            };
+            overflow
+        }
+        BinOp::And | BinOp::Or => panic!("logical operator over int operands is not valid"),
     }
 }
 
@@ -1821,43 +1842,14 @@ fn compile_terminator<M: Module>(
             builder.ins().jump(clif_blocks[block_index(*resume)], &[]);
         }
         Terminator::CallIndirect { callee, args, destination, resume } => {
-            let callee = compile_operand(builder, callee, cx);
-            let mut sig = module.make_signature();
-            let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
-            let result_ty = destination.as_ref().map(|place| place_ty(place, cx));
-            if let Some(result_ty) = &result_ty
-                && is_real_aggregate(result_ty, cx.layouts)
-            {
-                let (size, align) = aggregate_layout_size_align(result_ty, cx);
-                arg_values.push(allocate_stack_slot(builder, size, align));
-            }
-            for (index, arg) in args.iter().enumerate() {
-                let value = if index == 0 {
-                    compile_operand(builder, arg, cx)
-                } else {
-                    compile_owned_operand(builder, arg, cx)
-                };
-                arg_values.push(value);
-            }
-            for value in &arg_values {
-                sig.params.push(AbiParam::new(builder.func.dfg.value_type(*value)));
-            }
-            if let Some(ty) = result_ty.as_ref().and_then(clif_type) {
-                sig.returns.push(AbiParam::new(ty));
-            }
-            let sig_ref = builder.import_signature(sig);
-            let call = builder.ins().call_indirect(sig_ref, callee, &arg_values);
-            if let Some(place) = destination {
-                let result = builder.inst_results(call)[0];
-                write_place(builder, place, result, cx);
-            }
+            compile_call_indirect(module, builder, callee, args, destination, cx);
             builder.ins().jump(clif_blocks[block_index(*resume)], &[]);
         }
         Terminator::Return(operand) => match (clif_type(return_ty), operand) {
             // Unreachable dead block after an early exit; MIR still stamps it with
             // a Unit-constant Return even when the real return type isn't Unit.
             (Some(_), Operand::Constant(paco_mir::Constant::Unit)) => {
-                builder.ins().trap(TrapCode::user(1).unwrap());
+                builder.ins().trap(PACO_TRAP);
             }
             (Some(_), operand) if is_real_aggregate(return_ty, cx.layouts) => {
                 let value = compile_owned_as(builder, operand, return_ty, cx);
@@ -1887,8 +1879,48 @@ fn compile_terminator<M: Module>(
             }
         },
         Terminator::Unreachable => {
-            builder.ins().trap(TrapCode::user(1).unwrap());
+            builder.ins().trap(PACO_TRAP);
         }
+    }
+}
+
+/// A call through the function value `callee`, with a signature built
+/// from the argument values it is passed (an sret slot first for an
+/// aggregate result) and the type of `destination`.
+fn compile_call_indirect<M: Module>(
+    module: &mut M,
+    builder: &mut FunctionBuilder,
+    callee: &Operand,
+    args: &[Operand],
+    destination: &Option<Place>,
+    cx: &Ctx,
+) {
+    let callee = compile_operand(builder, callee, cx);
+    let mut sig = module.make_signature();
+    let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
+    let result_ty = destination.as_ref().map(|place| place_ty(place, cx));
+    if let Some(result_ty) = &result_ty
+        && is_real_aggregate(result_ty, cx.layouts)
+    {
+        let (size, align) = aggregate_layout_size_align(result_ty, cx);
+        arg_values.push(allocate_stack_slot(builder, size, align));
+    }
+    for (index, arg) in args.iter().enumerate() {
+        let value =
+            if index == 0 { compile_operand(builder, arg, cx) } else { compile_owned_operand(builder, arg, cx) };
+        arg_values.push(value);
+    }
+    for value in &arg_values {
+        sig.params.push(AbiParam::new(builder.func.dfg.value_type(*value)));
+    }
+    if let Some(ty) = result_ty.as_ref().and_then(clif_type) {
+        sig.returns.push(AbiParam::new(ty));
+    }
+    let sig_ref = builder.import_signature(sig);
+    let call = builder.ins().call_indirect(sig_ref, callee, &arg_values);
+    if let Some(place) = destination {
+        let result = builder.inst_results(call)[0];
+        write_place(builder, place, result, cx);
     }
 }
 

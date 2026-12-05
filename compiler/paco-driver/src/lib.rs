@@ -1537,27 +1537,8 @@ fn compile_parsed_module(
         return Err(emit(&reporter, &sources));
     }
 
-    let first_extern = std::iter::once(&module)
-        .chain(discovered.iter().map(|discovered_file| &discovered_file.module))
-        .flat_map(|module| &module.items)
-        .find_map(|item| match item {
-            Item::Extern(block) => Some(block.span),
-            _ => None,
-        });
-    let sanitized = std::env::var_os("PACO_SANITIZE").is_some_and(|name| !name.is_empty());
-    let link = if sanitized { Some(LinkChoice::Dynamic) } else { link };
-    let (link_mode, triple) = resolve_target(requested_target.as_deref(), link, first_extern.is_some());
-    if let (paco_link::LinkMode::Static, Some(span)) = (link_mode, first_extern) {
-        reporter.push(Diagnostic::error(
-            "PACO-E0804",
-            span,
-            format!(
-                "`extern` blocks need dynamic linking against the target's C libraries, but `{triple}` is a static build; \
-                 use `--link dynamic` or a `-gnu` target"
-            ),
-        ));
-        return Err(emit(&reporter, &sources));
-    }
+    let (link_mode, triple) =
+        resolve_link_target(&module, &discovered, requested_target.as_deref(), link, &sources, &mut reporter)?;
 
     let mut layout_imports = imports.clone();
     layout_imports.extend(discovered.iter().map(|file| (file.qualifier.clone(), &file.module)));
@@ -1588,23 +1569,7 @@ fn compile_parsed_module(
     }
 
     let target = paco_mir::Target { triple: Some(triple.clone()), profile };
-    let object = match backend {
-        BackendChoice::Cranelift => {
-            let backend = paco_codegen_cranelift::CraneliftBackend::new(externs, &layouts).with_sources(&sources);
-            emit_object(backend, &bodies, &target)
-        }
-        BackendChoice::Llvm => {
-            llvm_backend(externs, &layouts, &sources).and_then(|backend| emit_object(backend, &bodies, &target))
-        }
-    };
-    let objects = vec![(output.with_extension("o"), object)];
-    OBJECTS.with(|count| count.set(objects.len()));
-    let mut object_paths = Vec::new();
-    for (path, object) in objects {
-        let bytes = object.map_err(|error| format!("codegen error: {error}"))?;
-        fs::write(&path, &bytes).map_err(|error| format!("failed to write object file: {error}"))?;
-        object_paths.push(path);
-    }
+    let object_paths = write_object_files(backend, externs, &layouts, &sources, &bodies, &target, output)?;
 
     let link_request = collect_link_request(&modules, search_dirs);
     let link_result = paco_link::link_program(&paco_link::LinkRequest {
@@ -1638,6 +1603,67 @@ fn compile_parsed_module(
     // would ever surface a warning that did not also fail the build.
     let stderr = if reporter.diagnostics().is_empty() { comptime_output.stderr } else { emit(&reporter, &sources) };
     Ok(Compilation { stdout: comptime_output.stdout, stderr, inputs })
+}
+
+fn resolve_link_target(
+    module: &Module,
+    discovered: &[DiscoveredFile],
+    requested_target: Option<&str>,
+    link: Option<LinkChoice>,
+    sources: &SourceMap,
+    reporter: &mut Reporter,
+) -> Result<(paco_link::LinkMode, String), String> {
+    let first_extern = std::iter::once(module)
+        .chain(discovered.iter().map(|discovered_file| &discovered_file.module))
+        .flat_map(|module| &module.items)
+        .find_map(|item| match item {
+            Item::Extern(block) => Some(block.span),
+            _ => None,
+        });
+    let sanitized = std::env::var_os("PACO_SANITIZE").is_some_and(|name| !name.is_empty());
+    let link = if sanitized { Some(LinkChoice::Dynamic) } else { link };
+    let (link_mode, triple) = resolve_target(requested_target, link, first_extern.is_some());
+    if let (paco_link::LinkMode::Static, Some(span)) = (link_mode, first_extern) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0804",
+            span,
+            format!(
+                "`extern` blocks need dynamic linking against the target's C libraries, but `{triple}` is a static build; \
+                 use `--link dynamic` or a `-gnu` target"
+            ),
+        ));
+        return Err(emit(reporter, sources));
+    }
+    Ok((link_mode, triple))
+}
+
+fn write_object_files(
+    backend: BackendChoice,
+    externs: Vec<(String, Vec<paco_types::Type>, paco_types::Type)>,
+    layouts: &paco_mir::TypeLayouts<'_>,
+    sources: &SourceMap,
+    bodies: &[(String, paco_mir::Body)],
+    target: &paco_mir::Target,
+    output: &std::path::Path,
+) -> Result<Vec<PathBuf>, String> {
+    let object = match backend {
+        BackendChoice::Cranelift => {
+            let backend = paco_codegen_cranelift::CraneliftBackend::new(externs, layouts).with_sources(sources);
+            emit_object(backend, bodies, target)
+        }
+        BackendChoice::Llvm => {
+            llvm_backend(externs, layouts, sources).and_then(|backend| emit_object(backend, bodies, target))
+        }
+    };
+    let objects = vec![(output.with_extension("o"), object)];
+    OBJECTS.with(|count| count.set(objects.len()));
+    let mut object_paths = Vec::new();
+    for (path, object) in objects {
+        let bytes = object.map_err(|error| format!("codegen error: {error}"))?;
+        fs::write(&path, &bytes).map_err(|error| format!("failed to write object file: {error}"))?;
+        object_paths.push(path);
+    }
+    Ok(object_paths)
 }
 
 /// Gives every dimension name the `file:line` a run-time `DimError` names.

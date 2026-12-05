@@ -31,123 +31,125 @@ pub type ComptimeKey = (usize, String);
 /// Key spans: the `#(..)` for an expression or type splice, the call for
 /// `base.#(name)`, and the name expression for `fn #(name)`.
 pub fn splice_sites(body: &QuoteBody) -> Vec<(Span, &Expr)> {
-    struct Sites<'a> {
-        found: Vec<(Span, &'a Expr)>,
-    }
-    impl<'a> Sites<'a> {
-        fn ty(&mut self, ty: &'a Ty) {
-            match ty {
-                Ty::Splice(inner, span) => self.found.push((*span, inner)),
-                Ty::Generic { args, .. } | Ty::Tuple(args, _) => args.iter().for_each(|arg| self.ty(arg)),
-                Ty::Slice(inner, _) | Ty::Borrow { ty: inner, .. } | Ty::RawPointer { ty: inner, .. } => self.ty(inner),
-                Ty::Fn { params, return_ty, .. } => {
-                    params.iter().for_each(|param| self.ty(param));
-                    if let Some(return_ty) = return_ty {
-                        self.ty(return_ty);
-                    }
-                }
-                Ty::Path(..)
-                | Ty::Dyn { .. }
-                | Ty::Infer(_)
-                | Ty::Never(_)
-                | Ty::Const(..)
-                | Ty::DynDim(_)
-                | Ty::Expand(..)
-                | Ty::Existential(..) => {}
-            }
-        }
-
-        fn item(&mut self, item: &'a Item) {
-            if let Item::Methods(block) = item {
-                self.ty(&block.target);
-            }
-            self.walk_item(item);
-        }
-
-        fn walk_item(&mut self, item: &'a Item) {
-            match item {
-                Item::Fn(function) => self.function(function),
-                Item::Methods(block) => block.methods.iter().for_each(|method| self.function(method)),
-                Item::Struct(decl) => decl.methods.iter().for_each(|method| self.function(method)),
-                Item::Enum(decl) => decl.methods.iter().for_each(|method| self.function(method)),
-                _ => {}
-            }
-        }
-
-        fn function(&mut self, function: &'a FnDecl) {
-            if let Some(name) = &function.name_splice {
-                self.found.push((expr_span(name), name));
-            }
-            for param in &function.params {
-                self.ty(&param.ty);
-            }
-            if let Some(return_ty) = &function.return_ty {
-                self.ty(return_ty);
-            }
-            self.block_stmts(&function.body.stmts);
-            if let Some(tail) = &function.body.tail {
-                self.expr(tail);
-            }
-        }
-
-        fn block_stmts(&mut self, stmts: &'a [Stmt]) {
-            for statement in stmts {
-                match statement {
-                    Stmt::Let(let_stmt) => {
-                        if let Some(ty) = &let_stmt.ty {
-                            self.ty(ty);
-                        }
-                        if let Some(value) = &let_stmt.value {
-                            self.expr(value);
-                        }
-                    }
-                    Stmt::Expr(expr) => self.expr(expr),
-                    Stmt::Item(item) => self.item(item),
-                }
-            }
-        }
-
-        fn expr(&mut self, expr: &'a Expr) {
-            match expr {
-                Expr::Quote(..) => return,
-                Expr::Splice(inner, span) => {
-                    self.found.push((*span, inner));
-                    return;
-                }
-                Expr::Call { callee, args, span, type_args }
-                    if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "splice_field") && args.len() == 2 =>
-                {
-                    type_args.iter().for_each(|ty| self.ty(ty));
-                    self.expr(&args[0]);
-                    self.found.push((*span, &args[1]));
-                    return;
-                }
-                Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
-                Expr::Call { type_args, .. } => type_args.iter().for_each(|ty| self.ty(ty)),
-                Expr::Closure { params, .. } => {
-                    params.iter().filter_map(|param| param.ty.as_ref()).for_each(|ty| self.ty(ty))
-                }
-                _ => {}
-            }
-            let (exprs, blocks) = children(expr);
-            for child in exprs {
-                self.expr(child);
-            }
-            for block in blocks {
-                self.block_stmts(&block.stmts);
-                if let Some(tail) = &block.tail {
-                    self.expr(tail);
-                }
-            }
-        }
-    }
-
     let mut sites = Sites { found: Vec::new() };
     match body {
         QuoteBody::Item(item) => sites.item(item),
         QuoteBody::Expr(expr) => sites.expr(expr),
     }
     sites.found
+}
+
+/// The walk `splice_sites` makes over a template, collecting its splices.
+struct Sites<'a> {
+    found: Vec<(Span, &'a Expr)>,
+}
+
+impl<'a> Sites<'a> {
+    fn ty(&mut self, ty: &'a Ty) {
+        match ty {
+            Ty::Splice(inner, span) => self.found.push((*span, inner)),
+            Ty::Generic { args, .. } | Ty::Tuple(args, _) => args.iter().for_each(|arg| self.ty(arg)),
+            Ty::Slice(inner, _) | Ty::Borrow { ty: inner, .. } | Ty::RawPointer { ty: inner, .. } => self.ty(inner),
+            Ty::Fn { params, return_ty, .. } => {
+                params.iter().for_each(|param| self.ty(param));
+                if let Some(return_ty) = return_ty {
+                    self.ty(return_ty);
+                }
+            }
+            Ty::Path(..)
+            | Ty::Dyn { .. }
+            | Ty::Infer(_)
+            | Ty::Never(_)
+            | Ty::Const(..)
+            | Ty::DynDim(_)
+            | Ty::Expand(..)
+            | Ty::Existential(..) => {}
+        }
+    }
+
+    fn item(&mut self, item: &'a Item) {
+        if let Item::Methods(block) = item {
+            self.ty(&block.target);
+        }
+        self.walk_item(item);
+    }
+
+    fn walk_item(&mut self, item: &'a Item) {
+        match item {
+            Item::Fn(function) => self.function(function),
+            Item::Methods(block) => block.methods.iter().for_each(|method| self.function(method)),
+            Item::Struct(decl) => decl.methods.iter().for_each(|method| self.function(method)),
+            Item::Enum(decl) => decl.methods.iter().for_each(|method| self.function(method)),
+            _ => {}
+        }
+    }
+
+    fn function(&mut self, function: &'a FnDecl) {
+        if let Some(name) = &function.name_splice {
+            self.found.push((expr_span(name), name));
+        }
+        for param in &function.params {
+            self.ty(&param.ty);
+        }
+        if let Some(return_ty) = &function.return_ty {
+            self.ty(return_ty);
+        }
+        self.block_stmts(&function.body.stmts);
+        if let Some(tail) = &function.body.tail {
+            self.expr(tail);
+        }
+    }
+
+    fn block_stmts(&mut self, stmts: &'a [Stmt]) {
+        for statement in stmts {
+            match statement {
+                Stmt::Let(let_stmt) => {
+                    if let Some(ty) = &let_stmt.ty {
+                        self.ty(ty);
+                    }
+                    if let Some(value) = &let_stmt.value {
+                        self.expr(value);
+                    }
+                }
+                Stmt::Expr(expr) => self.expr(expr),
+                Stmt::Item(item) => self.item(item),
+            }
+        }
+    }
+
+    fn expr(&mut self, expr: &'a Expr) {
+        match expr {
+            Expr::Quote(..) => return,
+            Expr::Splice(inner, span) => {
+                self.found.push((*span, inner));
+                return;
+            }
+            Expr::Call { callee, args, span, type_args }
+                if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "splice_field") && args.len() == 2 =>
+            {
+                type_args.iter().for_each(|ty| self.ty(ty));
+                self.expr(&args[0]);
+                self.found.push((*span, &args[1]));
+                return;
+            }
+            Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
+            Expr::Call { type_args, .. } => type_args.iter().for_each(|ty| self.ty(ty)),
+            Expr::Closure { params, .. } => {
+                params.iter().filter_map(|param| param.ty.as_ref()).for_each(|ty| self.ty(ty))
+            }
+            _ => {}
+        }
+        let (exprs, blocks) = children(expr);
+        for child in exprs {
+            self.expr(child);
+        }
+        for block in blocks {
+            self.block_stmts(&block.stmts);
+            if let Some(tail) = &block.tail {
+                self.expr(tail);
+            }
+        }
+    }
 }
 
 /// `expr`'s direct sub-expressions and blocks, in evaluation order.

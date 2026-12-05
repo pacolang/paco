@@ -370,8 +370,25 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
         for (place, saved) in saved_heap {
             builder.assign(place, Rvalue::Use(Operand::Move(Place::Local(saved))));
         }
+        self.assign_site_result(&mut builder, destination, output, &gradients);
+        builder.call("paco_ad_tape_free", vec![copy(tape)], None);
+        builder.goto(resume);
+        let body = builder.into_body();
+        self.add_body(name.to_string(), body);
+        self.absorb_host_bodies();
+    }
+
+    /// Writes `(output, gradients)` into the `grad` call's destination, if
+    /// it has one: a single gradient as itself, several as a tuple.
+    fn assign_site_result(
+        &self,
+        builder: &mut Builder,
+        destination: Option<Place>,
+        output: Local,
+        gradients: &[Local],
+    ) {
         if let Some(destination) = destination {
-            let gradient = match gradients.as_slice() {
+            let gradient = match gradients {
                 [single] => Operand::Move(Place::Local(*single)),
                 many => {
                     let tys: Vec<Type> = many.iter().map(|local| builder.ty(*local).clone()).collect();
@@ -392,11 +409,6 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
                 Rvalue::Aggregate { ty, variant: None, fields: vec![Operand::Move(Place::Local(output)), gradient] },
             );
         }
-        builder.call("paco_ad_tape_free", vec![copy(tape)], None);
-        builder.goto(resume);
-        let body = builder.into_body();
-        self.add_body(name.to_string(), body);
-        self.absorb_host_bodies();
     }
 
     /// The gradient of the input whose value is `primal`: its leaves'
@@ -885,6 +897,14 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
             self.requests.push((target.to_string(), mask.clone(), chain));
             return CallKind::Nested { target: target.to_string(), mask };
         }
+        self.report_undifferentiable(target, span);
+        CallKind::Plain
+    }
+
+    /// `PACO-E0810` (or `PACO-E0811` for a task, channel or raw-pointer
+    /// boundary) for an active call to `target`, which has no body to
+    /// differentiate and no `#[derivative]`.
+    fn report_undifferentiable(&mut self, target: &str, span: Span) {
         let what = if self.user_externs.contains(target) {
             format!("the `extern` function `{target}`")
         } else {
@@ -906,7 +926,6 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
             String::new()
         };
         self.error(code, span, format!("a value that carries a derivative is passed to or returned from {what}{hint}"));
-        CallKind::Plain
     }
 
     fn custom(&mut self, target: &str, derivative: String, span: Span) -> CallKind {
@@ -1203,124 +1222,7 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                 builder.push(statement);
             }
             builder.span = body.terminator_span(block);
-            let mut terminator = body.blocks[block].terminator.clone();
-            match &mut terminator {
-                Terminator::Return(_) => {
-                    let snapshot = self.snapshot();
-                    emit_pushes(&mut builder, tape, &snapshot, &shift);
-                    if self.returns.len() > 1 {
-                        builder.call("paco_ad_push_i64", vec![copy(tape), int(block as i64)], None);
-                    }
-                    super::map_terminator(&mut terminator, &shift);
-                    builder.finish(terminator);
-                    continue;
-                }
-                Terminator::Call { target, args, destination, resume } => {
-                    let kind = self.calls.get(&block).cloned().unwrap_or(CallKind::Plain);
-                    let original_target = target.0.clone();
-                    let saves = self.save_list(&self.saves_for_call(&original_target, args, destination.as_ref()));
-                    emit_pushes(&mut builder, tape, &saves, &shift);
-                    let next = target_of(block, resume.0 as usize, &mut builder);
-                    if self.preds[resume.0 as usize].len() > 1 {
-                        trampolines.push((next, block, resume.0 as usize));
-                    }
-                    let mut args = args.clone();
-                    args.iter_mut().for_each(|arg| map_operand(arg, &shift));
-                    let mut destination = destination.clone();
-                    if let Some(place) = &mut destination {
-                        map_place(place, &shift);
-                    }
-                    match kind {
-                        CallKind::Nested { target: callee, mask } => {
-                            args.push(copy(tape));
-                            finish_call(&mut builder, &primal_name(&callee, &mask), args, destination, next);
-                        }
-                        CallKind::Custom { derivative, result, residual, .. } => {
-                            let pair_ty = Type::Tuple(vec![result.clone(), residual.clone()]);
-                            let held = builder.call_value(
-                                "paco_ad_hold",
-                                vec![int(self.types.layouts.size_of(&pair_ty) as i64)],
-                                ptr_ty(),
-                            );
-                            let pair = Place::Deref { address: Box::new(copy(held)), ty: pair_ty };
-                            builder.call(&derivative, args, Some(pair.clone()));
-                            let first = take_field(
-                                &mut builder,
-                                pair.clone(),
-                                "0",
-                                &result,
-                                self.types.layouts.size_of(&result),
-                            );
-                            if let Some(place) = destination {
-                                builder.assign(place, Rvalue::Use(Operand::Move(Place::Local(first))));
-                            }
-                            let second = Place::Field { base: Box::new(pair), field: "1".to_string() };
-                            let size = self.types.layouts.size_of(&residual) as i64;
-                            let pointer = reference(&mut builder, second, residual);
-                            builder.call("paco_ad_push_bytes", vec![copy(tape), pointer, int(size)], None);
-                            builder.call("paco_ad_unhold", vec![copy(held)], None);
-                            builder.goto(next);
-                        }
-                        CallKind::TapeFree => {
-                            let mut retire = vec![copy(tape)];
-                            retire.extend(args);
-                            finish_call(&mut builder, "paco_ad_tape_retire", retire, None, next);
-                        }
-                        _ => finish_call(&mut builder, &original_target, args, destination, next),
-                    }
-                    continue;
-                }
-                Terminator::Goto(target) => {
-                    let to = target.0 as usize;
-                    let next = target_of(block, to, &mut builder);
-                    if self.preds[to].len() + usize::from(to == 0) > 1 {
-                        trampolines.push((next, block, to));
-                    }
-                    builder.finish(Terminator::Goto(next));
-                    continue;
-                }
-                Terminator::SwitchInt { discriminant, targets, otherwise } => {
-                    let mut discriminant = discriminant.clone();
-                    map_operand(&mut discriminant, &shift);
-                    let mut mapped = Vec::new();
-                    for (value, target) in targets.iter() {
-                        let to = target.0 as usize;
-                        let next = target_of(block, to, &mut builder);
-                        if self.preds[to].len() + usize::from(to == 0) > 1 {
-                            trampolines.push((next, block, to));
-                        }
-                        mapped.push((*value, next));
-                    }
-                    let to = otherwise.0 as usize;
-                    let next = target_of(block, to, &mut builder);
-                    if self.preds[to].len() + usize::from(to == 0) > 1 {
-                        trampolines.push((next, block, to));
-                    }
-                    builder.finish(Terminator::SwitchInt { discriminant, targets: mapped, otherwise: next });
-                    continue;
-                }
-                Terminator::CallIndirect { callee, args, destination, resume } => {
-                    let mut callee = callee.clone();
-                    map_operand(&mut callee, &shift);
-                    let mut args = args.clone();
-                    args.iter_mut().for_each(|arg| map_operand(arg, &shift));
-                    let mut destination = destination.clone();
-                    if let Some(place) = &mut destination {
-                        map_place(place, &shift);
-                    }
-                    let to = resume.0 as usize;
-                    let next = target_of(block, to, &mut builder);
-                    if self.preds[to].len() + usize::from(to == 0) > 1 {
-                        trampolines.push((next, block, to));
-                    }
-                    builder.finish(Terminator::CallIndirect { callee, args, destination, resume: next });
-                    continue;
-                }
-                Terminator::Unreachable => {
-                    builder.finish(Terminator::Unreachable);
-                    continue;
-                }
-            }
+            self.primal_terminator(&mut builder, tape, block, &shift, &mut target_of, &mut trampolines);
         }
         trampolines.sort_by_key(|(block, ..)| block.0);
         trampolines.dedup_by_key(|(block, ..)| block.0);
@@ -1336,6 +1238,144 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
             }
         }
         builder.into_body()
+    }
+
+    /// Copies `block`'s terminator into the primal with its locals shifted
+    /// past the tape. An edge into a block with several predecessors goes
+    /// through a trampoline, recorded in `trampolines`, that pushes where it
+    /// came from; a return first pushes the final values of needed locals.
+    fn primal_terminator(
+        &self,
+        builder: &mut Builder,
+        tape: Local,
+        block: usize,
+        shift: &dyn Fn(Local) -> Local,
+        target_of: &mut dyn FnMut(usize, usize, &mut Builder) -> BasicBlockId,
+        trampolines: &mut Vec<(BasicBlockId, usize, usize)>,
+    ) {
+        let mut terminator = self.body.blocks[block].terminator.clone();
+        match &mut terminator {
+            Terminator::Return(_) => {
+                let snapshot = self.snapshot();
+                emit_pushes(builder, tape, &snapshot, shift);
+                if self.returns.len() > 1 {
+                    builder.call("paco_ad_push_i64", vec![copy(tape), int(block as i64)], None);
+                }
+                super::map_terminator(&mut terminator, shift);
+                builder.finish(terminator);
+            }
+            Terminator::Call { .. } => self.primal_call(builder, tape, block, shift, target_of, trampolines),
+            Terminator::Goto(target) => {
+                let to = target.0 as usize;
+                let next = target_of(block, to, builder);
+                if self.preds[to].len() + usize::from(to == 0) > 1 {
+                    trampolines.push((next, block, to));
+                }
+                builder.finish(Terminator::Goto(next));
+            }
+            Terminator::SwitchInt { discriminant, targets, otherwise } => {
+                let mut discriminant = discriminant.clone();
+                map_operand(&mut discriminant, shift);
+                let mut mapped = Vec::new();
+                for (value, target) in targets.iter() {
+                    let to = target.0 as usize;
+                    let next = target_of(block, to, builder);
+                    if self.preds[to].len() + usize::from(to == 0) > 1 {
+                        trampolines.push((next, block, to));
+                    }
+                    mapped.push((*value, next));
+                }
+                let to = otherwise.0 as usize;
+                let next = target_of(block, to, builder);
+                if self.preds[to].len() + usize::from(to == 0) > 1 {
+                    trampolines.push((next, block, to));
+                }
+                builder.finish(Terminator::SwitchInt { discriminant, targets: mapped, otherwise: next });
+            }
+            Terminator::CallIndirect { callee, args, destination, resume } => {
+                let mut callee = callee.clone();
+                map_operand(&mut callee, shift);
+                let mut args = args.clone();
+                args.iter_mut().for_each(|arg| map_operand(arg, shift));
+                let mut destination = destination.clone();
+                if let Some(place) = &mut destination {
+                    map_place(place, shift);
+                }
+                let to = resume.0 as usize;
+                let next = target_of(block, to, builder);
+                if self.preds[to].len() + usize::from(to == 0) > 1 {
+                    trampolines.push((next, block, to));
+                }
+                builder.finish(Terminator::CallIndirect { callee, args, destination, resume: next });
+            }
+            Terminator::Unreachable => {
+                builder.finish(Terminator::Unreachable);
+            }
+        }
+    }
+
+    /// Copies the call ending `block` into the primal after pushing the
+    /// values it overwrites. A differentiated callee's primal is called with
+    /// the tape; a custom `#[derivative]` is called instead and its residual
+    /// pushed; freeing a tape retires it.
+    fn primal_call(
+        &self,
+        builder: &mut Builder,
+        tape: Local,
+        block: usize,
+        shift: &dyn Fn(Local) -> Local,
+        target_of: &mut dyn FnMut(usize, usize, &mut Builder) -> BasicBlockId,
+        trampolines: &mut Vec<(BasicBlockId, usize, usize)>,
+    ) {
+        let Terminator::Call { target, args, destination, resume } = &self.body.blocks[block].terminator else {
+            return;
+        };
+        let kind = self.calls.get(&block).cloned().unwrap_or(CallKind::Plain);
+        let original_target = target.0.clone();
+        let saves = self.save_list(&self.saves_for_call(&original_target, args, destination.as_ref()));
+        emit_pushes(builder, tape, &saves, shift);
+        let next = target_of(block, resume.0 as usize, builder);
+        if self.preds[resume.0 as usize].len() > 1 {
+            trampolines.push((next, block, resume.0 as usize));
+        }
+        let mut args = args.clone();
+        args.iter_mut().for_each(|arg| map_operand(arg, shift));
+        let mut destination = destination.clone();
+        if let Some(place) = &mut destination {
+            map_place(place, shift);
+        }
+        match kind {
+            CallKind::Nested { target: callee, mask } => {
+                args.push(copy(tape));
+                finish_call(builder, &primal_name(&callee, &mask), args, destination, next);
+            }
+            CallKind::Custom { derivative, result, residual, .. } => {
+                let pair_ty = Type::Tuple(vec![result.clone(), residual.clone()]);
+                let held = builder.call_value(
+                    "paco_ad_hold",
+                    vec![int(self.types.layouts.size_of(&pair_ty) as i64)],
+                    ptr_ty(),
+                );
+                let pair = Place::Deref { address: Box::new(copy(held)), ty: pair_ty };
+                builder.call(&derivative, args, Some(pair.clone()));
+                let first = take_field(builder, pair.clone(), "0", &result, self.types.layouts.size_of(&result));
+                if let Some(place) = destination {
+                    builder.assign(place, Rvalue::Use(Operand::Move(Place::Local(first))));
+                }
+                let second = Place::Field { base: Box::new(pair), field: "1".to_string() };
+                let size = self.types.layouts.size_of(&residual) as i64;
+                let pointer = reference(builder, second, residual);
+                builder.call("paco_ad_push_bytes", vec![copy(tape), pointer, int(size)], None);
+                builder.call("paco_ad_unhold", vec![copy(held)], None);
+                builder.goto(next);
+            }
+            CallKind::TapeFree => {
+                let mut retire = vec![copy(tape)];
+                retire.extend(args);
+                finish_call(builder, "paco_ad_tape_retire", retire, None, next);
+            }
+            _ => finish_call(builder, &original_target, args, destination, next),
+        }
     }
 
     // ---- pullback --------------------------------------------------------------------------
@@ -1897,57 +1937,7 @@ impl Pullback {
                     self.accumulate(job, &source, &inner);
                 }
             }
-            Rvalue::BinaryOp(op, left, right) => {
-                let [(_, Taken::Float(t, width))] = taken else { return };
-                let (t, width) = (*t, *width);
-                let ty = Type::Float(width);
-                let a = self.operand(job, left);
-                let b = self.operand(job, right);
-                let left_active = job.active_operand(left);
-                let right_active = job.active_operand(right);
-                match op {
-                    BinOp::Add => {
-                        if left_active {
-                            self.add_to(job, left, width, copy(t));
-                        }
-                        if right_active {
-                            self.add_to(job, right, width, copy(t));
-                        }
-                    }
-                    BinOp::Sub => {
-                        if left_active {
-                            self.add_to(job, left, width, copy(t));
-                        }
-                        if right_active {
-                            let negative = self.builder.temp(ty.clone(), Rvalue::UnaryOp(UnOp::Neg, copy(t)));
-                            self.add_to(job, right, width, copy(negative));
-                        }
-                    }
-                    BinOp::Mul => {
-                        if left_active {
-                            let product = self.builder.binary(BinOp::Mul, copy(t), b.clone(), ty.clone());
-                            self.add_to(job, left, width, copy(product));
-                        }
-                        if right_active {
-                            let product = self.builder.binary(BinOp::Mul, copy(t), a.clone(), ty.clone());
-                            self.add_to(job, right, width, copy(product));
-                        }
-                    }
-                    BinOp::Div => self.guarded(t, width, |this| {
-                        let quotient = this.builder.binary(BinOp::Div, copy(t), b.clone(), ty.clone());
-                        if left_active {
-                            this.add_to(job, left, width, copy(quotient));
-                        }
-                        if right_active {
-                            let scaled = this.builder.binary(BinOp::Mul, copy(quotient), a, ty.clone());
-                            let over = this.builder.binary(BinOp::Div, copy(scaled), b, ty.clone());
-                            let negative = this.builder.temp(ty, Rvalue::UnaryOp(UnOp::Neg, copy(over)));
-                            this.add_to(job, right, width, copy(negative));
-                        }
-                    }),
-                    _ => {}
-                }
-            }
+            Rvalue::BinaryOp(op, left, right) => self.propagate_binary(job, op, left, right, taken),
             Rvalue::UnaryOp(UnOp::Neg, operand) => {
                 let [(_, Taken::Float(t, width))] = taken else { return };
                 if job.active_operand(operand) {
@@ -1977,6 +1967,66 @@ impl Pullback {
                     self.math(job, *op, args, t, width);
                 }
             }
+            _ => {}
+        }
+    }
+
+    /// The adjoint rules of `left op right` for `+`, `-`, `*` and `/`.
+    fn propagate_binary(
+        &mut self,
+        job: &mut Job<'_, '_, '_>,
+        op: &BinOp,
+        left: &Operand,
+        right: &Operand,
+        taken: &[(Path, Taken)],
+    ) {
+        let [(_, Taken::Float(t, width))] = taken else { return };
+        let (t, width) = (*t, *width);
+        let ty = Type::Float(width);
+        let a = self.operand(job, left);
+        let b = self.operand(job, right);
+        let left_active = job.active_operand(left);
+        let right_active = job.active_operand(right);
+        match op {
+            BinOp::Add => {
+                if left_active {
+                    self.add_to(job, left, width, copy(t));
+                }
+                if right_active {
+                    self.add_to(job, right, width, copy(t));
+                }
+            }
+            BinOp::Sub => {
+                if left_active {
+                    self.add_to(job, left, width, copy(t));
+                }
+                if right_active {
+                    let negative = self.builder.temp(ty.clone(), Rvalue::UnaryOp(UnOp::Neg, copy(t)));
+                    self.add_to(job, right, width, copy(negative));
+                }
+            }
+            BinOp::Mul => {
+                if left_active {
+                    let product = self.builder.binary(BinOp::Mul, copy(t), b.clone(), ty.clone());
+                    self.add_to(job, left, width, copy(product));
+                }
+                if right_active {
+                    let product = self.builder.binary(BinOp::Mul, copy(t), a.clone(), ty.clone());
+                    self.add_to(job, right, width, copy(product));
+                }
+            }
+            BinOp::Div => self.guarded(t, width, |this| {
+                let quotient = this.builder.binary(BinOp::Div, copy(t), b.clone(), ty.clone());
+                if left_active {
+                    this.add_to(job, left, width, copy(quotient));
+                }
+                if right_active {
+                    let scaled = this.builder.binary(BinOp::Mul, copy(quotient), a, ty.clone());
+                    let over = this.builder.binary(BinOp::Div, copy(scaled), b, ty.clone());
+                    let negative = this.builder.temp(ty, Rvalue::UnaryOp(UnOp::Neg, copy(over)));
+                    this.add_to(job, right, width, copy(negative));
+                }
+            }),
             _ => {}
         }
     }
@@ -2042,28 +2092,7 @@ impl Pullback {
                 let product = self.builder.binary(BinOp::Mul, copy(t), copy(derivative), ty.clone());
                 self.add_to(job, &args[0], width, copy(product));
             }
-            MathOp::Abs if x_active => {
-                let target = self.slot_place(job, &args[0]);
-                let positive = self.builder.binary(BinOp::Gt, x.clone(), zero.clone(), Type::Bool);
-                let negative = self.builder.binary(BinOp::Lt, x, zero, Type::Bool);
-                if let Some(target) = target {
-                    let add_positive = target.clone();
-                    self.builder.when(copy(positive), |builder| {
-                        let sum = builder.binary(
-                            BinOp::Add,
-                            Operand::Copy(add_positive.clone()),
-                            copy(t),
-                            Type::Float(width),
-                        );
-                        builder.assign(add_positive, Rvalue::Use(copy(sum)));
-                    });
-                    self.builder.when(copy(negative), |builder| {
-                        let sum =
-                            builder.binary(BinOp::Sub, Operand::Copy(target.clone()), copy(t), Type::Float(width));
-                        builder.assign(target, Rvalue::Use(copy(sum)));
-                    });
-                }
-            }
+            MathOp::Abs if x_active => self.math_abs(job, args, x, zero, t, width),
             MathOp::Min | MathOp::Max => {
                 let y = y.expect("min and max take two operands");
                 let comparison = if op == MathOp::Min { BinOp::Le } else { BinOp::Ge };
@@ -2116,6 +2145,33 @@ impl Pullback {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// `abs(x)`: adds `t` to the adjoint of `x` where `x` is positive and
+    /// subtracts it where `x` is negative.
+    fn math_abs(
+        &mut self,
+        job: &Job<'_, '_, '_>,
+        args: &[Operand],
+        x: Operand,
+        zero: Operand,
+        t: Local,
+        width: FloatWidth,
+    ) {
+        let target = self.slot_place(job, &args[0]);
+        let positive = self.builder.binary(BinOp::Gt, x.clone(), zero.clone(), Type::Bool);
+        let negative = self.builder.binary(BinOp::Lt, x, zero, Type::Bool);
+        if let Some(target) = target {
+            let add_positive = target.clone();
+            self.builder.when(copy(positive), |builder| {
+                let sum = builder.binary(BinOp::Add, Operand::Copy(add_positive.clone()), copy(t), Type::Float(width));
+                builder.assign(add_positive, Rvalue::Use(copy(sum)));
+            });
+            self.builder.when(copy(negative), |builder| {
+                let sum = builder.binary(BinOp::Sub, Operand::Copy(target.clone()), copy(t), Type::Float(width));
+                builder.assign(target, Rvalue::Use(copy(sum)));
+            });
         }
     }
 

@@ -1287,18 +1287,8 @@ impl<'p, 'b> Machine<'p, 'b> {
                 let message = self.string(&args[0])?;
                 return self.fail(format!("panicked: {}", String::from_utf8_lossy(&message)));
             }
-            "print" => {
-                let line = self.display(&args[0])?;
-                self.output.push_str(&line);
-                self.output.push('\n');
-                None
-            }
-            "stderr_write" => {
-                let text = self.string(&args[0])?;
-                self.stderr.push_str(&String::from_utf8_lossy(&text));
-                self.stderr.push('\n');
-                None
-            }
+            "print" => self.print(args)?,
+            "stderr_write" => self.stderr_write(args)?,
             "fs_read_to_string" => return Err(not_allowed("file I/O")),
             "arg_count" | "arg_at" => return Err(not_allowed("reading the process arguments")),
             "rt_sleep_ns" | "rt_monotonic_ns" | "rt_wall_ns" => {
@@ -1318,17 +1308,7 @@ impl<'p, 'b> Machine<'p, 'b> {
             "paco_rt_generator_new" | "paco_rt_generator_next" | "paco_rt_generator_yield" => {
                 return Err(not_allowed("running a generator (`iter fn`)"));
             }
-            "paco_calloc" | "paco_alloc" => {
-                let size = match args {
-                    [count, size] => {
-                        (self.int_operand(count, &Type::Int(IntWidth::I64))?
-                            * self.int_operand(size, &Type::Int(IntWidth::I64))?) as usize
-                    }
-                    [size] => self.int_operand(size, &Type::Int(IntWidth::I64))? as usize,
-                    _ => return self.fail(format!("`{name}` expects a size")),
-                };
-                Some(self.memory.alloc(size, false).to_le_bytes().to_vec())
-            }
+            "paco_calloc" | "paco_alloc" => self.paco_alloc(name, args)?,
             "paco_free" => {
                 let pointer = self.pointer(&args[0])?;
                 self.memory.free(pointer)?;
@@ -1348,59 +1328,15 @@ impl<'p, 'b> Machine<'p, 'b> {
                 Some(paco_runtime::text::next_char_boundary(&text, pos).to_le_bytes().to_vec())
             }
             "string_char_at" | "string_byte_at" | "string_slice_utf8" => {
-                let text = self.string(&args[0])?;
-                let pos = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
-                let payload = match name {
-                    "string_char_at" => paco_runtime::text::char_at(&text, pos).map(|c| c.to_le_bytes().to_vec()),
-                    "string_byte_at" => paco_runtime::text::byte_at(&text, pos).map(|b| b.to_le_bytes().to_vec()),
-                    _ => {
-                        let end = self.int_operand(&args[2], &Type::Int(IntWidth::I64))? as i64;
-                        match paco_runtime::text::slice_utf8(&text, pos, end).map(<[u8]>::to_vec) {
-                            Some(slice) => Some(self.new_string(&slice)?),
-                            None => None,
-                        }
-                    }
-                };
-                Some(self.option(dest_ty.as_ref().expect("returns an Option"), payload)?)
+                self.string_lookup(name, args, dest_ty.as_ref())?
             }
             "string_to_bytes" => {
                 let text = self.string(&args[0])?;
                 Some(self.new_string(&text)?)
             }
-            "string_from_bytes" => {
-                let bytes = self.string(&args[0])?;
-                let start = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
-                let end = self.int_operand(&args[2], &Type::Int(IntWidth::I64))? as i64;
-                let payload = match paco_runtime::text::from_utf8_range(&bytes, start, end) {
-                    Some(text) => Some(self.new_string(text)?),
-                    None => None,
-                };
-                Some(self.option(dest_ty.as_ref().expect("returns an Option"), payload)?)
-            }
-            "bytes_write_string" => {
-                let descriptor = self.operand_descriptor(&args[0])?;
-                let at = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
-                let text = self.string(&args[2])?;
-                let data = u64::from_le_bytes(descriptor[..8].try_into().expect("a pointer"));
-                let len = i64::from_le_bytes(descriptor[8..16].try_into().expect("a length"));
-                let fits = at >= 0 && at.checked_add(text.len() as i64).is_some_and(|end| end <= len);
-                if fits {
-                    self.memory.write(data + at as u64, &text)?;
-                }
-                Some(vec![u8::from(fits)])
-            }
-            "slice_sort" => {
-                let descriptor = self.operand_descriptor(&args[0])?;
-                let len = self.int_operand(&args[1], &Type::Int(IntWidth::I64))?.max(0) as u64;
-                let kind = self.int_operand(&args[2], &Type::Int(IntWidth::I32))? as i32;
-                let data = u64::from_le_bytes(descriptor[..8].try_into().expect("a pointer"));
-                let available = u64::from_le_bytes(descriptor[8..16].try_into().expect("a length"));
-                let size = paco_runtime::sort::sort_element_size(kind) as u64;
-                let mut bytes = self.memory.read(data, (len.min(available) * size) as usize)?;
-                paco_runtime::sort::sort_bytes(&mut bytes, kind);
-                self.memory.write(data, &bytes)?;
-                None
-            }
+            "string_from_bytes" => self.string_from_bytes(args, dest_ty.as_ref())?,
+            "bytes_write_string" => self.bytes_write_string(args)?,
+            "slice_sort" => self.slice_sort(args)?,
             "string_hash" => {
                 let text = self.string(&args[0])?;
                 Some(paco_runtime::text::hash_bytes(&text).to_le_bytes().to_vec())
@@ -1417,27 +1353,9 @@ impl<'p, 'b> Machine<'p, 'b> {
                 let value = self.operand(&args[0])?[0] != 0;
                 Some(self.new_string(paco_runtime::text::bool_to_string(value).as_bytes())?)
             }
-            "float_to_string" => {
-                let ty = self.operand_ty(&args[0]);
-                let Type::Float(width) = strip_borrow(&ty).clone() else {
-                    return self.fail("float_to_string expects a float");
-                };
-                let value = float_value(&self.operand(&args[0])?, width);
-                Some(self.new_string(paco_runtime::format_float_code(value, format_code(width)).as_bytes())?)
-            }
-            "char_to_string" => {
-                let value = int_value(&self.operand(&args[0])?, IntWidth::U32) as u32;
-                let (buf, len) = paco_runtime::text::encode_char(value);
-                Some(self.new_string(&buf[..len])?)
-            }
-            "slice_of_zeros" => {
-                let elem = slice_elem(dest_ty.as_ref().expect("returns a slice"));
-                let len = self.int_operand(&args[0], &Type::Int(IntWidth::I64))? as u64;
-                let data = self.memory.alloc((len * element_size(&elem, self.layouts)) as usize, false);
-                let mut descriptor = data.to_le_bytes().to_vec();
-                descriptor.extend(len.to_le_bytes());
-                Some(descriptor)
-            }
+            "float_to_string" => self.float_to_string(args)?,
+            "char_to_string" => self.char_to_string(args)?,
+            "slice_of_zeros" => self.slice_of_zeros(args, dest_ty.as_ref())?,
             "slice_as_ptr" | "slice_as_mut_ptr" => {
                 let descriptor = self.operand_descriptor(&args[0])?;
                 Some(descriptor[..8].to_vec())
@@ -1460,6 +1378,115 @@ impl<'p, 'b> Machine<'p, 'b> {
             _ => return Ok(None),
         };
         Ok(Some(value))
+    }
+
+    fn print(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let line = self.display(&args[0])?;
+        self.output.push_str(&line);
+        self.output.push('\n');
+        Ok(None)
+    }
+
+    fn stderr_write(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let text = self.string(&args[0])?;
+        self.stderr.push_str(&String::from_utf8_lossy(&text));
+        self.stderr.push('\n');
+        Ok(None)
+    }
+
+    fn paco_alloc(&mut self, name: &str, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let size = match args {
+            [count, size] => {
+                (self.int_operand(count, &Type::Int(IntWidth::I64))?
+                    * self.int_operand(size, &Type::Int(IntWidth::I64))?) as usize
+            }
+            [size] => self.int_operand(size, &Type::Int(IntWidth::I64))? as usize,
+            _ => return self.fail(format!("`{name}` expects a size")),
+        };
+        Ok(Some(self.memory.alloc(size, false).to_le_bytes().to_vec()))
+    }
+
+    fn string_lookup(
+        &mut self,
+        name: &str,
+        args: &[Operand],
+        dest_ty: Option<&Type>,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let text = self.string(&args[0])?;
+        let pos = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
+        let payload = match name {
+            "string_char_at" => paco_runtime::text::char_at(&text, pos).map(|c| c.to_le_bytes().to_vec()),
+            "string_byte_at" => paco_runtime::text::byte_at(&text, pos).map(|b| b.to_le_bytes().to_vec()),
+            _ => {
+                let end = self.int_operand(&args[2], &Type::Int(IntWidth::I64))? as i64;
+                match paco_runtime::text::slice_utf8(&text, pos, end).map(<[u8]>::to_vec) {
+                    Some(slice) => Some(self.new_string(&slice)?),
+                    None => None,
+                }
+            }
+        };
+        Ok(Some(self.option(dest_ty.expect("returns an Option"), payload)?))
+    }
+
+    fn string_from_bytes(&mut self, args: &[Operand], dest_ty: Option<&Type>) -> Result<Option<Vec<u8>>, Error> {
+        let bytes = self.string(&args[0])?;
+        let start = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
+        let end = self.int_operand(&args[2], &Type::Int(IntWidth::I64))? as i64;
+        let payload = match paco_runtime::text::from_utf8_range(&bytes, start, end) {
+            Some(text) => Some(self.new_string(text)?),
+            None => None,
+        };
+        Ok(Some(self.option(dest_ty.expect("returns an Option"), payload)?))
+    }
+
+    fn bytes_write_string(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let descriptor = self.operand_descriptor(&args[0])?;
+        let at = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as i64;
+        let text = self.string(&args[2])?;
+        let data = u64::from_le_bytes(descriptor[..8].try_into().expect("a pointer"));
+        let len = i64::from_le_bytes(descriptor[8..16].try_into().expect("a length"));
+        let fits = at >= 0 && at.checked_add(text.len() as i64).is_some_and(|end| end <= len);
+        if fits {
+            self.memory.write(data + at as u64, &text)?;
+        }
+        Ok(Some(vec![u8::from(fits)]))
+    }
+
+    fn slice_sort(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let descriptor = self.operand_descriptor(&args[0])?;
+        let len = self.int_operand(&args[1], &Type::Int(IntWidth::I64))?.max(0) as u64;
+        let kind = self.int_operand(&args[2], &Type::Int(IntWidth::I32))? as i32;
+        let data = u64::from_le_bytes(descriptor[..8].try_into().expect("a pointer"));
+        let available = u64::from_le_bytes(descriptor[8..16].try_into().expect("a length"));
+        let size = paco_runtime::sort::sort_element_size(kind) as u64;
+        let mut bytes = self.memory.read(data, (len.min(available) * size) as usize)?;
+        paco_runtime::sort::sort_bytes(&mut bytes, kind);
+        self.memory.write(data, &bytes)?;
+        Ok(None)
+    }
+
+    fn float_to_string(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let ty = self.operand_ty(&args[0]);
+        let Type::Float(width) = strip_borrow(&ty).clone() else {
+            return self.fail("float_to_string expects a float");
+        };
+        let value = float_value(&self.operand(&args[0])?, width);
+        Ok(Some(self.new_string(paco_runtime::format_float_code(value, format_code(width)).as_bytes())?))
+    }
+
+    fn char_to_string(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let value = int_value(&self.operand(&args[0])?, IntWidth::U32) as u32;
+        let (buf, len) = paco_runtime::text::encode_char(value);
+        Ok(Some(self.new_string(&buf[..len])?))
+    }
+
+    fn slice_of_zeros(&mut self, args: &[Operand], dest_ty: Option<&Type>) -> Result<Option<Vec<u8>>, Error> {
+        let elem = slice_elem(dest_ty.expect("returns a slice"));
+        let len = self.int_operand(&args[0], &Type::Int(IntWidth::I64))? as u64;
+        let data = self.memory.alloc((len * element_size(&elem, self.layouts)) as usize, false);
+        let mut descriptor = data.to_le_bytes().to_vec();
+        descriptor.extend(len.to_le_bytes());
+        Ok(Some(descriptor))
     }
 
     fn option(&mut self, ty: &Type, payload: Option<Vec<u8>>) -> Result<Vec<u8>, Error> {

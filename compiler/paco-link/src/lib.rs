@@ -162,7 +162,7 @@ pub fn dynamic_arguments(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Re
         })?;
         arguments.push(found.display().to_string());
     }
-    let loader = Path::new(dynamic_linker).file_name().unwrap();
+    let loader = Path::new(dynamic_linker).file_name().expect("both dynamic linker paths above end in a file name");
     if let Some(found) = dirs.iter().map(|dir| dir.join(loader)).find(|path| path.exists()) {
         arguments.extend(["--as-needed".to_string(), found.display().to_string()]);
     }

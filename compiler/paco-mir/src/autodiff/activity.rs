@@ -264,12 +264,18 @@ pub fn graph(body: &Body, types: &Types<'_, '_>, callees: &dyn Callees) -> Graph
             }
         }
     }
+    Graph { edges, sinks: sinks(body, &targets), locals: body.locals.len() }
+}
+
+/// The locals a derivative can leave the body through: what it returns,
+/// its `&mut` parameters and its tape.
+fn sinks(body: &Body, targets: &HashMap<Local, Place>) -> Vec<usize> {
     let mut sinks = Vec::new();
     for block in &body.blocks {
         if let Terminator::Return(operand) = &block.terminator
             && let Some(place) = operand_place(operand)
         {
-            sinks.push(root(place, &targets).0 as usize);
+            sinks.push(root(place, targets).0 as usize);
         }
     }
     for (index, decl) in body.locals[..body.param_count].iter().enumerate() {
@@ -277,7 +283,7 @@ pub fn graph(body: &Body, types: &Types<'_, '_>, callees: &dyn Callees) -> Graph
             sinks.push(index);
         }
     }
-    Graph { edges, sinks, locals: body.locals.len() }
+    sinks
 }
 
 fn reach(graph: &Graph, seeds: &[usize], forward: bool) -> HashSet<usize> {

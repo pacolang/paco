@@ -731,8 +731,8 @@ impl<'a> Lowerer<'a> {
     }
 
     fn bind(&mut self, id: LocalId, local: Local) {
-        self.scopes.last_mut().unwrap().insert(id, local);
-        self.scope_locals.last_mut().unwrap().push(local);
+        self.scopes.last_mut().expect("lowering a body always has a scope open").insert(id, local);
+        self.scope_locals.last_mut().expect("lowering a body always has a scope open").push(local);
         if !self.typed.atoms_of(id).is_empty() {
             self.bind_atoms(id, local);
         }
@@ -887,7 +887,8 @@ impl<'a> Lowerer<'a> {
         for statement in &block.stmts {
             let first_temp = self.locals.len();
             self.lower_statement(statement);
-            let bound: std::collections::HashSet<Local> = self.scope_locals.last().unwrap().iter().copied().collect();
+            let bound: std::collections::HashSet<Local> =
+                self.scope_locals.last().expect("lower_block just pushed this scope").iter().copied().collect();
             for index in (first_temp..self.locals.len()).rev() {
                 let local = Local(index as u32);
                 if !bound.contains(&local) {
@@ -2500,26 +2501,7 @@ impl<'a> Lowerer<'a> {
         let result = (!matches!(ty, Type::Unit)).then(|| self.declare_local(None, ty.clone(), false));
         let join_id = self.reserve_block();
 
-        let extracted: Vec<(Option<&Expr>, &Expr)> = arms
-            .iter()
-            .map(|arm| match &arm.operation {
-                Expr::Assign { target, value, .. } => {
-                    let Expr::Ident(..) = target.as_ref() else {
-                        panic!("select binding target must be an identifier");
-                    };
-                    let Expr::MethodCall { receiver, method, .. } = value.as_ref() else {
-                        panic!("select arm operation must be a `.recv()` call");
-                    };
-                    assert_eq!(method, "recv", "select does not support `.{method}()` arms yet");
-                    (Some(target.as_ref()), receiver.as_ref())
-                }
-                Expr::MethodCall { receiver, method, .. } => {
-                    assert_eq!(method, "recv", "select does not support `.{method}()` arms yet");
-                    (None, receiver.as_ref())
-                }
-                _ => panic!("select arm operation must be a `.recv()` call"),
-            })
-            .collect();
+        let extracted = Self::select_recv_operations(arms);
 
         // Every arm's receiver is evaluated once, before any polling.
         let receivers: Vec<Local> = extracted
@@ -2618,6 +2600,30 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Each `select` arm's `.recv()`: the identifier it binds, if any, and
+    /// the receiver it reads.
+    fn select_recv_operations(arms: &[SelectArm]) -> Vec<(Option<&Expr>, &Expr)> {
+        arms.iter()
+            .map(|arm| match &arm.operation {
+                Expr::Assign { target, value, .. } => {
+                    let Expr::Ident(..) = target.as_ref() else {
+                        panic!("select binding target must be an identifier");
+                    };
+                    let Expr::MethodCall { receiver, method, .. } = value.as_ref() else {
+                        panic!("select arm operation must be a `.recv()` call");
+                    };
+                    assert_eq!(method, "recv", "select does not support `.{method}()` arms yet");
+                    (Some(target.as_ref()), receiver.as_ref())
+                }
+                Expr::MethodCall { receiver, method, .. } => {
+                    assert_eq!(method, "recv", "select does not support `.{method}()` arms yet");
+                    (None, receiver.as_ref())
+                }
+                _ => panic!("select arm operation must be a `.recv()` call"),
+            })
+            .collect()
+    }
+
     /// Tests each arm in order, falling through to the next on a failed
     /// pattern or guard.
     fn lower_match_chain(&mut self, place: Place, scrutinee_ty: &Type, arms: &[MatchArm], ty: Type) -> Operand {
@@ -2632,7 +2638,7 @@ impl<'a> Lowerer<'a> {
                 let condition = self.lower_operand(guard);
                 let rejected = self.reserve_block();
                 self.branch_unless(condition, rejected);
-                (rejected, self.scope_locals.last().unwrap().clone())
+                (rejected, self.scope_locals.last().expect("lowering a body always has a scope open").clone())
             });
             let value = self.lower_operand(&arm.body);
             if let Some(result) = result {
@@ -2743,43 +2749,7 @@ impl<'a> Lowerer<'a> {
                     self.lower_pattern_test(field_pattern, &field_place, &field_ty, fail);
                 }
             }
-            Pat::Or(alternatives, _) => {
-                let matched = self.reserve_block();
-                let mut shared: Vec<(LocalId, Local)> = Vec::new();
-                for alternative in alternatives {
-                    let next = self.reserve_block();
-                    self.lower_pattern_test(alternative, place, ty, next);
-                    if pattern_binds(alternative) {
-                        self.push_scope();
-                        self.bind_pattern_at(alternative, place.clone(), ty.clone(), false);
-                        let bound = self.pop_scope();
-                        if shared.is_empty() {
-                            let mut ids: Vec<&LocalId> = bound.keys().collect();
-                            ids.sort();
-                            for id in ids {
-                                let decl = self.locals[bound[id].0 as usize].clone();
-                                shared.push((*id, self.declare_local(decl.name, decl.ty, false)));
-                            }
-                        }
-                        for (id, target) in &shared {
-                            let source = Place::Local(bound[id]);
-                            let operand = if is_copy(&self.locals[target.0 as usize].ty) {
-                                Operand::Copy(source)
-                            } else {
-                                Operand::Move(source)
-                            };
-                            self.push(Statement::Assign(Place::Local(*target), Rvalue::Use(operand)));
-                        }
-                    }
-                    self.finish_current(Terminator::Goto(matched));
-                    self.switch_to(next);
-                }
-                self.finish_current(Terminator::Goto(fail));
-                self.switch_to(matched);
-                for (id, local) in shared {
-                    self.bind(id, local);
-                }
-            }
+            Pat::Or(alternatives, _) => self.lower_or_pattern_test(alternatives, place, ty, fail),
             Pat::Struct { fields, .. } => {
                 let Type::Struct(name, args) = strip_borrow(ty) else {
                     panic!("struct pattern against a non-struct scrutinee")
@@ -2790,6 +2760,47 @@ impl<'a> Lowerer<'a> {
                     self.lower_pattern_test(pattern, &field_place, &field_ty, fail);
                 }
             }
+        }
+    }
+
+    /// Tests each alternative in turn, jumping to `fail` when none matches.
+    /// What the matching alternative binds is moved into locals shared by
+    /// all of them, bound once the test has passed.
+    fn lower_or_pattern_test(&mut self, alternatives: &[Pat], place: &Place, ty: &Type, fail: BasicBlockId) {
+        let matched = self.reserve_block();
+        let mut shared: Vec<(LocalId, Local)> = Vec::new();
+        for alternative in alternatives {
+            let next = self.reserve_block();
+            self.lower_pattern_test(alternative, place, ty, next);
+            if pattern_binds(alternative) {
+                self.push_scope();
+                self.bind_pattern_at(alternative, place.clone(), ty.clone(), false);
+                let bound = self.pop_scope();
+                if shared.is_empty() {
+                    let mut ids: Vec<&LocalId> = bound.keys().collect();
+                    ids.sort();
+                    for id in ids {
+                        let decl = self.locals[bound[id].0 as usize].clone();
+                        shared.push((*id, self.declare_local(decl.name, decl.ty, false)));
+                    }
+                }
+                for (id, target) in &shared {
+                    let source = Place::Local(bound[id]);
+                    let operand = if is_copy(&self.locals[target.0 as usize].ty) {
+                        Operand::Copy(source)
+                    } else {
+                        Operand::Move(source)
+                    };
+                    self.push(Statement::Assign(Place::Local(*target), Rvalue::Use(operand)));
+                }
+            }
+            self.finish_current(Terminator::Goto(matched));
+            self.switch_to(next);
+        }
+        self.finish_current(Terminator::Goto(fail));
+        self.switch_to(matched);
+        for (id, local) in shared {
+            self.bind(id, local);
         }
     }
 
@@ -2946,23 +2957,7 @@ impl<'a> Lowerer<'a> {
     fn lower_operand_at(&mut self, expr: &Expr) -> Operand {
         match expr {
             Expr::Literal(literal, _) => Operand::Constant(lower_literal(literal, &self.type_of(expr))),
-            Expr::Ident(name, _) => match self.try_resolve(expr) {
-                Some(local) => {
-                    let ty = self.type_of(expr);
-                    if is_copy(&ty) { Operand::Copy(Place::Local(local)) } else { Operand::Move(Place::Local(local)) }
-                }
-                None if self.registry.find_enum_by_variant(name).is_some() => {
-                    self.lower_enum_variant_construction(name, &[], expr)
-                }
-                None => match self.lower_const_generic(name) {
-                    Some(operand) => operand,
-                    None => match self.type_of(expr) {
-                        Type::TypeValue(ty) => Operand::Constant(Constant::Type(*ty)),
-                        ty @ Type::Fn(_, _, Some(_), _) => self.lower_c_fn_pointer_address(name, ty),
-                        _ => self.lower_const(name),
-                    },
-                },
-            },
+            Expr::Ident(name, _) => self.lower_ident(name, expr),
             Expr::Comptime { expr: inner, .. } => self.lower_comptime(expr, inner),
             Expr::Quote(body, _) => {
                 let splices =
@@ -3053,51 +3048,35 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// An identifier: a local, a unit enum variant, a const generic, a type
+    /// value, a C function's address or a `const`.
+    fn lower_ident(&mut self, name: &str, expr: &Expr) -> Operand {
+        match self.try_resolve(expr) {
+            Some(local) => {
+                let ty = self.type_of(expr);
+                if is_copy(&ty) { Operand::Copy(Place::Local(local)) } else { Operand::Move(Place::Local(local)) }
+            }
+            None if self.registry.find_enum_by_variant(name).is_some() => {
+                self.lower_enum_variant_construction(name, &[], expr)
+            }
+            None => match self.lower_const_generic(name) {
+                Some(operand) => operand,
+                None => match self.type_of(expr) {
+                    Type::TypeValue(ty) => Operand::Constant(Constant::Type(*ty)),
+                    ty @ Type::Fn(_, _, Some(_), _) => self.lower_c_fn_pointer_address(name, ty),
+                    _ => self.lower_const(name),
+                },
+            },
+        }
+    }
+
     fn lower_rvalue(&mut self, expr: &Expr) -> Rvalue {
         self.at(expr_span(expr), |this| this.lower_rvalue_at(expr))
     }
 
     fn lower_rvalue_at(&mut self, expr: &Expr) -> Rvalue {
         match expr {
-            Expr::Binary { op, left, right, .. } => {
-                if matches!(op, BinaryOp::And | BinaryOp::Or) {
-                    return Rvalue::Use(self.lower_short_circuit(*op == BinaryOp::And, left, right));
-                }
-                if matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
-                    && matches!(self.type_of(left), Type::Struct(..) | Type::Enum(..))
-                {
-                    let by_ref = self.method_takes_ref_operand(left, "cmp", right);
-                    let order = self.lower_method_call_with(
-                        left,
-                        "cmp",
-                        std::slice::from_ref(right.as_ref()),
-                        expr,
-                        by_ref,
-                        Some(Type::Int(IntWidth::I64)),
-                    );
-                    return Rvalue::BinaryOp(
-                        lower_binary_op(*op),
-                        order,
-                        Operand::Constant(Constant::Int(0, IntWidth::I64)),
-                    );
-                }
-                if let Some(method) = binary_operator_method_name(*op)
-                    && type_name_of(&self.type_of(left)).is_some()
-                {
-                    let by_ref = self.method_takes_ref_operand(left, method, right);
-                    return Rvalue::Use(self.lower_method_call_with(
-                        left,
-                        method,
-                        std::slice::from_ref(right.as_ref()),
-                        expr,
-                        by_ref,
-                        None,
-                    ));
-                }
-                let left = self.lower_operand(left);
-                let right = self.lower_operand(right);
-                Rvalue::BinaryOp(lower_binary_op(*op), left, right)
-            }
+            Expr::Binary { op, left, right, .. } => self.lower_binary_rvalue(op, left, right, expr),
             Expr::Unary { op: AstUnOp::Deref, .. } => {
                 let place = self.lower_place(expr);
                 if is_copy(&self.type_of(expr)) {
@@ -3179,6 +3158,44 @@ impl<'a> Lowerer<'a> {
             | Expr::StructLiteral { .. } => Rvalue::Use(self.lower_operand(expr)),
             _ => panic!("this expression kind is not lowered yet: {expr:?}"),
         }
+    }
+
+    /// `left op right`: short-circuit `&&`/`||`, an ordering of structs and
+    /// enums through `cmp`, an operator method, or a primitive operation.
+    fn lower_binary_rvalue(&mut self, op: &BinaryOp, left: &Expr, right: &Expr, expr: &Expr) -> Rvalue {
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+            return Rvalue::Use(self.lower_short_circuit(*op == BinaryOp::And, left, right));
+        }
+        if matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge)
+            && matches!(self.type_of(left), Type::Struct(..) | Type::Enum(..))
+        {
+            let by_ref = self.method_takes_ref_operand(left, "cmp", right);
+            let order = self.lower_method_call_with(
+                left,
+                "cmp",
+                std::slice::from_ref(right),
+                expr,
+                by_ref,
+                Some(Type::Int(IntWidth::I64)),
+            );
+            return Rvalue::BinaryOp(lower_binary_op(*op), order, Operand::Constant(Constant::Int(0, IntWidth::I64)));
+        }
+        if let Some(method) = binary_operator_method_name(*op)
+            && type_name_of(&self.type_of(left)).is_some()
+        {
+            let by_ref = self.method_takes_ref_operand(left, method, right);
+            return Rvalue::Use(self.lower_method_call_with(
+                left,
+                method,
+                std::slice::from_ref(right),
+                expr,
+                by_ref,
+                None,
+            ));
+        }
+        let left = self.lower_operand(left);
+        let right = self.lower_operand(right);
+        Rvalue::BinaryOp(lower_binary_op(*op), left, right)
     }
 
     fn lower_associated_call(&mut self, ty: &Ty, function: &str, args: &[Expr], call_expr: &Expr) -> Operand {
