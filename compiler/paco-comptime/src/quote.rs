@@ -20,164 +20,6 @@ pub(crate) enum Splice {
 /// `template` with each splice point replaced by `values[its key span]`
 /// (see `paco_mir::splice_sites` for the keys).
 pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -> Result<QuoteBody, String> {
-    struct Splicer<'v> {
-        values: &'v HashMap<Span, Splice>,
-        error: Option<String>,
-    }
-    impl Splicer<'_> {
-        fn value(&mut self, span: Span) -> Option<Splice> {
-            let value = self.values.get(&span).cloned();
-            if value.is_none() && self.error.is_none() {
-                self.error = Some("a `quote` splice was not evaluated".to_string());
-            }
-            value
-        }
-
-        fn ty(&mut self, ty: &mut Ty) {
-            match ty {
-                Ty::Splice(_, span) => {
-                    let span = *span;
-                    match self.value(span) {
-                        Some(Splice::Type(value)) => *ty = type_to_ty(&value, span),
-                        Some(_) => {
-                            self.error = Some("a type-position splice must evaluate to a type value".to_string())
-                        }
-                        None => {}
-                    }
-                }
-                Ty::Generic { args, .. } | Ty::Tuple(args, _) => args.iter_mut().for_each(|arg| self.ty(arg)),
-                Ty::Slice(inner, _) | Ty::Borrow { ty: inner, .. } | Ty::RawPointer { ty: inner, .. } => self.ty(inner),
-                Ty::Fn { params, return_ty, .. } => {
-                    params.iter_mut().for_each(|param| self.ty(param));
-                    if let Some(return_ty) = return_ty {
-                        self.ty(return_ty);
-                    }
-                }
-                Ty::Path(..)
-                | Ty::Dyn { .. }
-                | Ty::Infer(_)
-                | Ty::Never(_)
-                | Ty::Const(..)
-                | Ty::DynDim(_)
-                | Ty::Expand(..)
-                | Ty::Existential(..) => {}
-            }
-        }
-
-        fn function(&mut self, function: &mut FnDecl) {
-            if let Some(name) = function.name_splice.take() {
-                match self.value(expr_span(&name)) {
-                    Some(Splice::String(name)) => function.name = name,
-                    Some(_) => self.error = Some("a function-name splice must evaluate to a string".to_string()),
-                    None => {}
-                }
-            }
-            function.params.iter_mut().for_each(|param| self.ty(&mut param.ty));
-            if let Some(return_ty) = &mut function.return_ty {
-                self.ty(return_ty);
-            }
-            self.block(&mut function.body);
-        }
-
-        fn block(&mut self, block: &mut Block) {
-            for statement in &mut block.stmts {
-                match statement {
-                    Stmt::Let(let_stmt) => {
-                        if let Some(ty) = &mut let_stmt.ty {
-                            self.ty(ty);
-                        }
-                        if let Some(value) = &mut let_stmt.value {
-                            self.visit_expr_mut(value);
-                        }
-                    }
-                    Stmt::Expr(expr) => self.visit_expr_mut(expr),
-                    Stmt::Item(item) => self.visit_item_mut(item),
-                }
-            }
-            if let Some(tail) = &mut block.tail {
-                self.visit_expr_mut(tail);
-            }
-        }
-    }
-    impl MutVisit for Splicer<'_> {
-        fn visit_item_mut(&mut self, item: &mut Item) {
-            match item {
-                Item::Methods(block) => {
-                    self.ty(&mut block.target);
-                    block.methods.iter_mut().for_each(|method| self.function(method));
-                }
-                Item::Fn(function) => self.function(function),
-                Item::Struct(decl) => decl.methods.iter_mut().for_each(|method| self.function(method)),
-                Item::Enum(decl) => decl.methods.iter_mut().for_each(|method| self.function(method)),
-                _ => {}
-            }
-        }
-
-        fn visit_expr_mut(&mut self, expr: &mut Expr) {
-            if self.error.is_some() {
-                return;
-            }
-            match expr {
-                Expr::Quote(..) => return,
-                Expr::Splice(_, span) => {
-                    let span = *span;
-                    match self.value(span).map(|value| splice_expr(value, span)) {
-                        Some(Ok(replacement)) => *expr = replacement,
-                        Some(Err(error)) => self.error = Some(error),
-                        None => {}
-                    }
-                    return;
-                }
-                Expr::Call { callee, args, span, .. }
-                    if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "splice_field") && args.len() == 2 =>
-                {
-                    let span = *span;
-                    let mut base = args[0].clone();
-                    self.visit_expr_mut(&mut base);
-                    match self.value(span) {
-                        Some(Splice::String(field)) => *expr = Expr::Field { base: Box::new(base), field, span },
-                        Some(_) => {
-                            self.error = Some("an identifier-position splice must evaluate to a string".to_string())
-                        }
-                        None => {}
-                    }
-                    return;
-                }
-                Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
-                Expr::Call { type_args, .. } => type_args.iter_mut().for_each(|ty| self.ty(ty)),
-                Expr::Closure { params, .. } => {
-                    params.iter_mut().filter_map(|param| param.ty.as_mut()).for_each(|ty| self.ty(ty));
-                }
-                _ => {}
-            }
-            match expr {
-                Expr::Block(block) | Expr::Unsafe(block, _) => self.block(block),
-                Expr::Loop { body, .. } => self.block(body),
-                Expr::While { condition, body, .. } => {
-                    self.visit_expr_mut(condition);
-                    self.block(body);
-                }
-                Expr::If { condition, then_branch, else_branch, .. } => {
-                    self.visit_expr_mut(condition);
-                    self.block(then_branch);
-                    if let Some(else_branch) = else_branch {
-                        self.visit_expr_mut(else_branch);
-                    }
-                }
-                Expr::Select { arms, default, .. } => {
-                    for arm in arms {
-                        self.visit_expr_mut(&mut arm.operation);
-                        self.block(&mut arm.body);
-                    }
-                    if let Some(default) = default {
-                        self.block(default);
-                    }
-                }
-                _ => ast::walk_expr_mut(self, expr),
-            }
-        }
-    }
-
     let mut body = template.clone();
     let mut splicer = Splicer { values, error: None };
     match &mut body {
@@ -187,6 +29,160 @@ pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -
     match splicer.error {
         Some(error) => Err(error),
         None => Ok(body),
+    }
+}
+
+struct Splicer<'v> {
+    values: &'v HashMap<Span, Splice>,
+    error: Option<String>,
+}
+impl Splicer<'_> {
+    fn value(&mut self, span: Span) -> Option<Splice> {
+        let value = self.values.get(&span).cloned();
+        if value.is_none() && self.error.is_none() {
+            self.error = Some("a `quote` splice was not evaluated".to_string());
+        }
+        value
+    }
+
+    fn ty(&mut self, ty: &mut Ty) {
+        match ty {
+            Ty::Splice(_, span) => {
+                let span = *span;
+                match self.value(span) {
+                    Some(Splice::Type(value)) => *ty = type_to_ty(&value, span),
+                    Some(_) => self.error = Some("a type-position splice must evaluate to a type value".to_string()),
+                    None => {}
+                }
+            }
+            Ty::Generic { args, .. } | Ty::Tuple(args, _) => args.iter_mut().for_each(|arg| self.ty(arg)),
+            Ty::Slice(inner, _) | Ty::Borrow { ty: inner, .. } | Ty::RawPointer { ty: inner, .. } => self.ty(inner),
+            Ty::Fn { params, return_ty, .. } => {
+                params.iter_mut().for_each(|param| self.ty(param));
+                if let Some(return_ty) = return_ty {
+                    self.ty(return_ty);
+                }
+            }
+            Ty::Path(..)
+            | Ty::Dyn { .. }
+            | Ty::Infer(_)
+            | Ty::Never(_)
+            | Ty::Const(..)
+            | Ty::DynDim(_)
+            | Ty::Expand(..)
+            | Ty::Existential(..) => {}
+        }
+    }
+
+    fn function(&mut self, function: &mut FnDecl) {
+        if let Some(name) = function.name_splice.take() {
+            match self.value(expr_span(&name)) {
+                Some(Splice::String(name)) => function.name = name,
+                Some(_) => self.error = Some("a function-name splice must evaluate to a string".to_string()),
+                None => {}
+            }
+        }
+        function.params.iter_mut().for_each(|param| self.ty(&mut param.ty));
+        if let Some(return_ty) = &mut function.return_ty {
+            self.ty(return_ty);
+        }
+        self.block(&mut function.body);
+    }
+
+    fn block(&mut self, block: &mut Block) {
+        for statement in &mut block.stmts {
+            match statement {
+                Stmt::Let(let_stmt) => {
+                    if let Some(ty) = &mut let_stmt.ty {
+                        self.ty(ty);
+                    }
+                    if let Some(value) = &mut let_stmt.value {
+                        self.visit_expr_mut(value);
+                    }
+                }
+                Stmt::Expr(expr) => self.visit_expr_mut(expr),
+                Stmt::Item(item) => self.visit_item_mut(item),
+            }
+        }
+        if let Some(tail) = &mut block.tail {
+            self.visit_expr_mut(tail);
+        }
+    }
+}
+impl MutVisit for Splicer<'_> {
+    fn visit_item_mut(&mut self, item: &mut Item) {
+        match item {
+            Item::Methods(block) => {
+                self.ty(&mut block.target);
+                block.methods.iter_mut().for_each(|method| self.function(method));
+            }
+            Item::Fn(function) => self.function(function),
+            Item::Struct(decl) => decl.methods.iter_mut().for_each(|method| self.function(method)),
+            Item::Enum(decl) => decl.methods.iter_mut().for_each(|method| self.function(method)),
+            _ => {}
+        }
+    }
+
+    fn visit_expr_mut(&mut self, expr: &mut Expr) {
+        if self.error.is_some() {
+            return;
+        }
+        match expr {
+            Expr::Quote(..) => return,
+            Expr::Splice(_, span) => {
+                let span = *span;
+                match self.value(span).map(|value| splice_expr(value, span)) {
+                    Some(Ok(replacement)) => *expr = replacement,
+                    Some(Err(error)) => self.error = Some(error),
+                    None => {}
+                }
+                return;
+            }
+            Expr::Call { callee, args, span, .. }
+                if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "splice_field") && args.len() == 2 =>
+            {
+                let span = *span;
+                let mut base = args[0].clone();
+                self.visit_expr_mut(&mut base);
+                match self.value(span) {
+                    Some(Splice::String(field)) => *expr = Expr::Field { base: Box::new(base), field, span },
+                    Some(_) => self.error = Some("an identifier-position splice must evaluate to a string".to_string()),
+                    None => {}
+                }
+                return;
+            }
+            Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
+            Expr::Call { type_args, .. } => type_args.iter_mut().for_each(|ty| self.ty(ty)),
+            Expr::Closure { params, .. } => {
+                params.iter_mut().filter_map(|param| param.ty.as_mut()).for_each(|ty| self.ty(ty));
+            }
+            _ => {}
+        }
+        match expr {
+            Expr::Block(block) | Expr::Unsafe(block, _) => self.block(block),
+            Expr::Loop { body, .. } => self.block(body),
+            Expr::While { condition, body, .. } => {
+                self.visit_expr_mut(condition);
+                self.block(body);
+            }
+            Expr::If { condition, then_branch, else_branch, .. } => {
+                self.visit_expr_mut(condition);
+                self.block(then_branch);
+                if let Some(else_branch) = else_branch {
+                    self.visit_expr_mut(else_branch);
+                }
+            }
+            Expr::Select { arms, default, .. } => {
+                for arm in arms {
+                    self.visit_expr_mut(&mut arm.operation);
+                    self.block(&mut arm.body);
+                }
+                if let Some(default) = default {
+                    self.block(default);
+                }
+            }
+            _ => ast::walk_expr_mut(self, expr),
+        }
     }
 }
 
