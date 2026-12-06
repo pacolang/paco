@@ -356,9 +356,14 @@ pub enum Expr {
         expr: Box<Expr>,
         span: Span,
     },
+    /// `target = value`, or with `op` the compound `target op= rhs`. A
+    /// compound assignment keeps `value` as `target op rhs`, whose `left` is
+    /// a copy of `target` that stands for the place's current value: the
+    /// place is evaluated once, then read, then written.
     Assign {
         target: Box<Expr>,
         value: Box<Expr>,
+        op: Option<BinaryOp>,
         span: Span,
     },
     Field {

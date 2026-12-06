@@ -84,6 +84,7 @@ A `'` followed immediately by an identifier: `'a`, `'static`.
 &&  ||  !                   logical
 &   |   ^   <<  >>  ~       bitwise
 =   +=  -=  *=  /=  %=      assignment
+&=  |=  ^=  <<= >>=         assignment (bitwise)
 &   &mut                    borrow (& is shared, &mut is mutable)
 *const  *mut                raw pointer types (FFI only, unsafe to dereference)
 ?                           error / absence propagation
@@ -102,6 +103,10 @@ as                          type cast (also a keyword)
 The lexer produces `&mut` whenever `&` is immediately followed by `mut` with no
 intervening whitespace or comment. This avoids ambiguity in borrow expressions
 and receiver declarations.
+
+`<<` and `>>` are two adjacent `<` or `>` tokens, joined by the parser, so a
+nested generic argument list such as `Vec<Vec<int>>` closes one `>` at a time.
+`<<=` and `>>=` are single tokens, like the other compound assignments.
 
 ## Delimiters
 

@@ -1431,3 +1431,32 @@ fn iter_is_a_name_after_fn_and_after_a_dot() {
         function.body.tail
     );
 }
+
+#[test]
+fn a_compound_assignment_keeps_its_operator_and_reads_its_target() {
+    let (module, reporter) = parse_with_reporter("fn main() { v[i] <<= 2; }");
+    assert!(!reporter.has_errors());
+    let Item::Fn(function) = &module.unwrap().items[0] else { panic!("expected fn") };
+    let Stmt::Expr(Expr::Assign { target, value, op, .. }) = &function.body.stmts[0] else {
+        panic!("expected an assignment, found {:?}", function.body.stmts[0])
+    };
+    assert_eq!(*op, Some(BinaryOp::Shl));
+    assert!(matches!(target.as_ref(), Expr::Index { .. }));
+    let Expr::Binary { op: BinaryOp::Shl, left, right, .. } = value.as_ref() else {
+        panic!("expected `v[i] << 2`, found {value:?}")
+    };
+    assert_eq!(left, target);
+    assert!(matches!(right.as_ref(), Expr::Literal(Literal::Int(2), _)));
+}
+
+#[test]
+fn compound_assignment_is_right_associative_like_assignment() {
+    let (module, reporter) = parse_with_reporter("fn main() { a += b = 1; }");
+    assert!(!reporter.has_errors());
+    let Item::Fn(function) = &module.unwrap().items[0] else { panic!("expected fn") };
+    let Stmt::Expr(Expr::Assign { value, op: Some(BinaryOp::Add), .. }) = &function.body.stmts[0] else {
+        panic!("expected `a += ...`, found {:?}", function.body.stmts[0])
+    };
+    let Expr::Binary { right, .. } = value.as_ref() else { panic!("expected `a + (b = 1)`") };
+    assert!(matches!(right.as_ref(), Expr::Assign { op: None, .. }));
+}

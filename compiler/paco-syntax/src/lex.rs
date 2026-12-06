@@ -84,6 +84,16 @@ pub enum TokenKind {
     Hash,
     Caret,
     Tilde,
+    PlusEqual,
+    MinusEqual,
+    StarEqual,
+    SlashEqual,
+    PercentEqual,
+    AmpersandEqual,
+    PipeEqual,
+    CaretEqual,
+    LessLessEqual,
+    GreaterGreaterEqual,
     Error,
     Eof,
 }
@@ -152,31 +162,51 @@ impl Lexer<'_, '_> {
             ':' if self.match_char(':') => self.push(TokenKind::ColonColon, start),
             ':' => self.push(TokenKind::Colon, start),
             ';' => self.push(TokenKind::Semicolon, start),
+            '+' if self.match_char('=') => self.push(TokenKind::PlusEqual, start),
             '+' => self.push(TokenKind::Plus, start),
+            '*' if self.match_char('=') => self.push(TokenKind::StarEqual, start),
             '*' => self.push(TokenKind::Star, start),
+            '%' if self.match_char('=') => self.push(TokenKind::PercentEqual, start),
             '%' => self.push(TokenKind::Percent, start),
             '-' if self.match_char('>') => self.push(TokenKind::Arrow, start),
+            '-' if self.match_char('=') => self.push(TokenKind::MinusEqual, start),
             '-' => self.push(TokenKind::Minus, start),
             '!' if self.match_char('=') => self.push(TokenKind::BangEqual, start),
             '!' => self.push(TokenKind::Bang, start),
             '=' if self.match_char('=') => self.push(TokenKind::EqualEqual, start),
             '=' if self.match_char('>') => self.push(TokenKind::FatArrow, start),
             '=' => self.push(TokenKind::Equal, start),
+            // `<<` and `>>` stay two tokens (the parser joins them) so nested
+            // generics close one `>` at a time; `<<=` and `>>=` are one.
+            '<' if self.peek() == Some('<') && self.peek_next() == Some('=') => {
+                self.advance();
+                self.advance();
+                self.push(TokenKind::LessLessEqual, start);
+            }
             '<' if self.match_char('=') => self.push(TokenKind::LessEqual, start),
             '<' => self.push(TokenKind::Less, start),
+            '>' if self.peek() == Some('>') && self.peek_next() == Some('=') => {
+                self.advance();
+                self.advance();
+                self.push(TokenKind::GreaterGreaterEqual, start);
+            }
             '>' if self.match_char('=') => self.push(TokenKind::GreaterEqual, start),
             '>' => self.push(TokenKind::Greater, start),
             '&' if self.match_char('&') => self.push(TokenKind::AndAnd, start),
+            '&' if self.match_char('=') => self.push(TokenKind::AmpersandEqual, start),
             '&' => self.push(TokenKind::Ampersand, start),
             '|' if self.match_char('|') => self.push(TokenKind::OrOr, start),
+            '|' if self.match_char('=') => self.push(TokenKind::PipeEqual, start),
             '|' => self.push(TokenKind::Pipe, start),
             '@' => self.push(TokenKind::At, start),
             '?' => self.push(TokenKind::Question, start),
             '#' => self.push(TokenKind::Hash, start),
+            '^' if self.match_char('=') => self.push(TokenKind::CaretEqual, start),
             '^' => self.push(TokenKind::Caret, start),
             '~' => self.push(TokenKind::Tilde, start),
             '/' if self.match_char('/') => self.skip_line_comment(),
             '/' if self.match_char('*') => self.skip_block_comment(start),
+            '/' if self.match_char('=') => self.push(TokenKind::SlashEqual, start),
             '/' => self.push(TokenKind::Slash, start),
             '"' => self.string(start),
             '\'' if self.looks_like_char_literal() => self.char_literal(start),

@@ -162,3 +162,10 @@ fn bitwise_operators_round_trip_through_parse_and_fmt() {
     assert!(formatted.contains("a + b << 1"), "{formatted}");
     assert_eq!(format_module(&parse_source(&formatted), Some(&formatted)), formatted);
 }
+
+#[test]
+fn compound_assignments_round_trip_through_parse_and_fmt() {
+    let source = "fn main() {\n    x += 1;\n    y -= 2;\n    z *= 3;\n    w /= 4;\n    r %= 5;\n    m &= 6;\n    o |= 7;\n    p ^= 8;\n    v[i] <<= 1;\n    s.f >>= 2;\n}\n";
+    let formatted = format_module(&parse_source(source), Some(source));
+    assert_eq!(formatted, source);
+}

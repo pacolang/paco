@@ -366,9 +366,11 @@ highest (bottom). Each level passes through to the next.
 ```ebnf
 Expr = AssignmentExpr ;
 
-(* Right-associative: x = y = z *)
+(* Right-associative: x = y = z. `place op= value` evaluates the place
+   once, reads it, evaluates `value`, then writes `place op value` back. *)
 AssignmentExpr = LogicalOrExpr
-               [ ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) Expr ] ;
+               [ ( "=" | "+=" | "-=" | "*=" | "/=" | "%="
+                 | "&=" | "|=" | "^=" | "<<=" | ">>=" ) Expr ] ;
 
 LogicalOrExpr  = LogicalAndExpr  { "||"  LogicalAndExpr  } ;
 LogicalAndExpr = ComparisonExpr  { "&&"  ComparisonExpr  } ;

@@ -298,3 +298,35 @@ fn lexer_rejects_a_trailing_separator_in_any_base() {
         assert!(rendered.contains("PACO-E0104"), "{source}: {rendered}");
     }
 }
+
+#[test]
+fn lexer_tokenizes_every_compound_assignment_as_one_token() {
+    let mut sources = SourceMap::new();
+    let file = sources.add_file("main.paco", "+= -= *= /= %= &= |= ^= <<= >>= << >>");
+    let mut reporter = Reporter::new();
+
+    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+
+    assert_eq!(
+        kinds,
+        vec![
+            TokenKind::PlusEqual,
+            TokenKind::MinusEqual,
+            TokenKind::StarEqual,
+            TokenKind::SlashEqual,
+            TokenKind::PercentEqual,
+            TokenKind::AmpersandEqual,
+            TokenKind::PipeEqual,
+            TokenKind::CaretEqual,
+            TokenKind::LessLessEqual,
+            TokenKind::GreaterGreaterEqual,
+            TokenKind::Less,
+            TokenKind::Less,
+            TokenKind::Greater,
+            TokenKind::Greater,
+            TokenKind::Eof,
+        ]
+    );
+    assert!(!reporter.has_errors());
+}

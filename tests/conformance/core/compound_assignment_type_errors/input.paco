@@ -1,0 +1,17 @@
+struct Point {
+    x: i32,
+}
+
+fn main() {
+    let mut s = "a";
+    s += 1;
+    let mut n: i32 = 1;
+    n += 1.5;
+    let fixed: i32 = 2;
+    fixed += 1;
+    let mut f: f64 = 1.0;
+    f <<= 1;
+    let mut p = Point { x: 1 };
+    p += Point { x: 2 };
+    print(n);
+}

@@ -636,6 +636,14 @@ a shift amount may be any integer type. `>>` is arithmetic on signed types and
 logical on unsigned ones. A shift amount outside `0..bits` panics in debug builds
 and is masked to the width in release builds, matching the overflow rule of §9.
 
+A compound assignment `place op= value`, for `op` one of `+ - * / % & | ^ << >>`,
+is `place = place op value` with the place evaluated once: the expressions that
+locate it (an index, a call) run first, then the place is read, then `value` runs,
+and the result is written back, so `v[next()] += 1` calls `next` once. It needs
+what `op` needs (`Add` for `+=`, two strings for `+=` on a `string`), a numeric
+literal `value` takes the place's type (`x += 1` on an `i32`), and the place must
+be assignable, as for `=`.
+
 ### `comptime` — compile-time execution
 
 ```paco

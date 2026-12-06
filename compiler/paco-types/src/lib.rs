@@ -3998,7 +3998,7 @@ fn infer_expr_uncached(
             infer_binary(expr, *op, left, right, *span, program, context, reporter)
         }
         Expr::Unary { op, expr: operand, span } => infer_unary(expr, *op, operand, *span, program, context, reporter),
-        Expr::Assign { target, value, span } => infer_assign(target, value, *span, program, context, reporter),
+        Expr::Assign { target, value, span, .. } => infer_assign(target, value, *span, program, context, reporter),
         Expr::Return(value, span) => infer_return(value.as_deref(), *span, program, context, reporter),
         Expr::Break(value, span) => infer_break(value.as_deref(), *span, program, context, reporter),
         Expr::Continue(span) => {

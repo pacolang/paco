@@ -1030,7 +1030,26 @@ impl Parser<'_, '_> {
             let operator = self.previous().span;
             let value = self.assignment()?;
             let span = join_expr_span(&expr, &value, operator);
-            return Ok(Expr::Assign { target: Box::new(expr), value: Box::new(value), span });
+            return Ok(Expr::Assign { target: Box::new(expr), value: Box::new(value), op: None, span });
+        }
+        let compound = [
+            (TokenKind::PlusEqual, BinaryOp::Add),
+            (TokenKind::MinusEqual, BinaryOp::Sub),
+            (TokenKind::StarEqual, BinaryOp::Mul),
+            (TokenKind::SlashEqual, BinaryOp::Div),
+            (TokenKind::PercentEqual, BinaryOp::Rem),
+            (TokenKind::AmpersandEqual, BinaryOp::BitAnd),
+            (TokenKind::PipeEqual, BinaryOp::BitOr),
+            (TokenKind::CaretEqual, BinaryOp::BitXor),
+            (TokenKind::LessLessEqual, BinaryOp::Shl),
+            (TokenKind::GreaterGreaterEqual, BinaryOp::Shr),
+        ];
+        if let Some(&(_, op)) = compound.iter().find(|(kind, _)| self.check(*kind)) {
+            let operator = self.advance().span;
+            let rhs = self.assignment()?;
+            let span = join_expr_span(&expr, &rhs, operator);
+            let value = Expr::Binary { op, left: Box::new(expr.clone()), right: Box::new(rhs), span };
+            return Ok(Expr::Assign { target: Box::new(expr), value: Box::new(value), op: Some(op), span });
         }
         Ok(expr)
     }
@@ -1576,6 +1595,7 @@ impl Parser<'_, '_> {
                 Expr::Assign {
                     target: Box::new(Expr::Ident(name.lexeme.clone(), name.span)),
                     value: Box::new(channel_expr),
+                    op: None,
                     span,
                 }
             } else {
@@ -2302,6 +2322,7 @@ fn for_increment_expr(name: &str, name_span: Span, span: Span) -> Expr {
             right: Box::new(Expr::Literal(Literal::Int(1), name_span)),
             span,
         }),
+        op: None,
         span,
     }
 }
