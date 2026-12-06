@@ -36,14 +36,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: The tag names the compiler's version
+      - name: The tag names the compiler's and the runtime's version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' compiler/Cargo.toml | head -1)"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "tag $GITHUB_REF_NAME does not match compiler/Cargo.toml's version $version" >&2
-            exit 1
-          fi
+          for manifest in compiler/Cargo.toml runtime/Cargo.toml; do
+            version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1)"
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "tag $GITHUB_REF_NAME does not match $manifest's version $version" >&2
+              exit 1
+            fi
+          done
 
       - name: Install Rust toolchain
         run: rustup show
