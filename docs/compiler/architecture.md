@@ -457,6 +457,15 @@ The algorithm is the standard usefulness-based check (Maranget). It treats a
   scrutinee type match somewhere)? If not, the match is non-exhaustive and the
   compiler reports a *witness* — an example value that escapes.
 
+`paco-match` knows no types: the type checker hands it a `Signature` that says,
+for a type, which constructors build its values and what types their fields
+have (or that it is open, like an integer, or not analysed). The check follows
+a payload as deep as the patterns go, so `Err(E::A)` and `Err(E::B(c))` together
+cover `Err` of a `Result<i64, E>`, and with `Err(E::B(_))` absent the witness is
+the whole value: `Result::Err(E::B(_))`. A bare `None` is the variant, not a
+binding, exactly as the binder reads it. A `match` directly over a tuple is not
+checked yet; a tuple inside a variant is.
+
 The check supports the pattern forms enumerated in `grammar.ebnf` §6:
 wildcards, literals, ranges, paths (enum variants), structs, tuples, slices,
 `@` bindings, and guards. Guards are treated as opaque to exhaustiveness: a

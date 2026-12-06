@@ -13,7 +13,7 @@ pub use named::{AtomInfo, AtomSource, ShapeRow, record_shapes};
 use paco_syntax::parse::expr_span;
 
 use paco_diag::{Diagnostic, Reporter};
-use paco_match::{ConstructorSet, analyze_match};
+use paco_match::{Constructor, Shape, Signature, analyze_match};
 use paco_resolve::LocalId;
 use paco_span::Span;
 use paco_syntax::ast::{
@@ -4671,18 +4671,12 @@ fn check_match_coverage(
     program: &Program,
     reporter: &mut Reporter,
 ) {
-    let Some(constructors) = constructors_for_type(scrutinee_ty, program) else {
+    let shapes = TypeShapes { program };
+    // A tuple scrutinee is not checked yet; a tuple nested in a variant is.
+    if matches!(scrutinee_ty, Type::Tuple(_)) || matches!(shapes.shape(scrutinee_ty), Shape::Unknown) {
         return;
-    };
-    let qualified_arms;
-    let arms: &[MatchArm] = match scrutinee_ty {
-        Type::Enum(name, _) => {
-            qualified_arms = qualify_bare_variant_patterns(arms, name);
-            &qualified_arms
-        }
-        _ => arms,
-    };
-    let report = analyze_match(arms, constructors);
+    }
+    let report = analyze_match(arms, scrutinee_ty, &shapes);
     for unreachable in report.unreachable_arms {
         let message = unreachable.witness.map_or_else(
             || "unreachable match arm".to_string(),
@@ -4695,45 +4689,37 @@ fn check_match_coverage(
     }
 }
 
-fn qualify_bare_variant_patterns(arms: &[MatchArm], enum_name: &str) -> Vec<MatchArm> {
-    arms.iter()
-        .map(|arm| MatchArm {
-            pattern: qualify_bare_variant_pattern(arm.pattern.clone(), enum_name),
-            guard: arm.guard.clone(),
-            body: arm.body.clone(),
-            span: arm.span,
-        })
-        .collect()
+/// The types `paco-match` splits patterns by: what a value of each is built
+/// from, so a pattern nested in a variant is checked like the outermost one.
+struct TypeShapes<'a> {
+    program: &'a Program,
 }
 
-fn qualify_bare_variant_pattern(pattern: Pat, enum_name: &str) -> Pat {
-    match pattern {
-        Pat::Enum { mut path, fields, span } => {
-            if path.len() == 1 {
-                path.insert(0, enum_name.to_string());
-            }
-            Pat::Enum { path, fields, span }
-        }
-        Pat::Binding { name, pattern, span } => {
-            Pat::Binding { name, pattern: Box::new(qualify_bare_variant_pattern(*pattern, enum_name)), span }
-        }
-        Pat::Or(patterns, span) => Pat::Or(
-            patterns.into_iter().map(|pattern| qualify_bare_variant_pattern(pattern, enum_name)).collect(),
-            span,
-        ),
-        other => other,
-    }
-}
+impl Signature for TypeShapes<'_> {
+    type Ty = Type;
 
-fn constructors_for_type(scrutinee_ty: &Type, program: &Program) -> Option<ConstructorSet> {
-    match scrutinee_ty {
-        Type::Bool => Some(ConstructorSet::closed(["true", "false"])),
-        Type::Enum(name, _) => program.enums.get(name).map(|info| {
-            ConstructorSet::closed(info.variants.iter().map(|variant| format!("{name}::{}", variant.name)))
-        }),
-        Type::Int(_) | Type::Float(_) | Type::String | Type::Char => Some(ConstructorSet::open("_")),
-        Type::Unknown | Type::Error => None,
-        _ => None,
+    fn shape(&self, ty: &Type) -> Shape<Type> {
+        match ty {
+            Type::Bool => Shape::Closed(
+                ["true", "false"].map(|name| Constructor { name: name.to_string(), fields: Vec::new() }).to_vec(),
+            ),
+            Type::Enum(name, _) => self.program.enums.get(name).map_or(Shape::Unknown, |info| {
+                // The enum's own diagnostics come from binding its patterns.
+                let mut ignored = Reporter::new();
+                Shape::Closed(
+                    info.variants
+                        .iter()
+                        .map(|variant| Constructor {
+                            name: format!("{name}::{}", variant.name),
+                            fields: variant_field_types(variant, ty, self.program, &mut ignored),
+                        })
+                        .collect(),
+                )
+            }),
+            Type::Tuple(items) => Shape::Closed(vec![Constructor { name: String::new(), fields: items.clone() }]),
+            Type::Int(_) | Type::Float(_) | Type::String | Type::Char => Shape::Open,
+            _ => Shape::Unknown,
+        }
     }
 }
 
