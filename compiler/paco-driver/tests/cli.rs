@@ -14,6 +14,12 @@ fn cli_exposes_core_subcommands() {
 }
 
 #[test]
+fn usage_names_paco_whatever_binary_parses_the_arguments() {
+    let error = Cli::try_parse_from(["paco-compile", "frobnicate"]).unwrap_err().to_string();
+    assert!(error.contains("Usage: paco <COMMAND>"), "{error}");
+}
+
+#[test]
 fn run_subcommand_accepts_project_default_without_file_argument() {
     let cli = Cli::try_parse_from(["paco", "run"]).unwrap();
 

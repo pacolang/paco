@@ -19,7 +19,8 @@ use paco_syntax::{
 };
 
 #[derive(Debug, Parser)]
-#[command(name = "paco")]
+// The launcher `paco` execs `paco-compile`; without `bin_name` clap names argv[0] in usage lines.
+#[command(name = "paco", bin_name = "paco")]
 #[command(about = "Paco compiler driver")]
 pub struct Cli {
     #[command(subcommand)]
