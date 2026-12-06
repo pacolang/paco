@@ -15,7 +15,7 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
-  # Shipped without the LLVM backend: `paco build --release` says so and points at `--backend cranelift`.
+  # Shipped without the LLVM backend (#157): `paco build --release` builds with Cranelift and says so.
   PACO_NO_LLVM: 1
 
 jobs:

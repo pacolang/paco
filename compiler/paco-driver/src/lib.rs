@@ -355,12 +355,22 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             }
         }
         Commands::Build { path, release, target, backend, link, sysroot, search_dir, .. } => {
-            let backend = backend.unwrap_or(if release { BackendChoice::Llvm } else { BackendChoice::Cranelift });
+            // Without the LLVM backend a plain `--release` builds with Cranelift; an explicit `--backend llvm` fails.
+            let cranelift_release = release && backend.is_none() && !cfg!(feature = "llvm");
+            let backend = backend.unwrap_or(if release && !cranelift_release {
+                BackendChoice::Llvm
+            } else {
+                BackendChoice::Cranelift
+            });
             let sysroot = sysroot.or_else(|| std::env::var_os("PACO_SYSROOT").map(PathBuf::from));
-            build_file(
+            let mut output = build_file(
                 path.unwrap_or_else(|| PathBuf::from("main.paco")),
                 BuildOptions { release, target, backend, link, sysroot, search_dirs: search_dir },
-            )
+            )?;
+            if cranelift_release {
+                output.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
+            }
+            Ok(output)
         }
         Commands::Check { file, .. } => check_file(file),
         Commands::Explain { code } => {
@@ -1750,6 +1760,11 @@ fn llvm_backend<'a>(
 ) -> Result<paco_codegen_llvm::LlvmBackend<'a>, String> {
     Ok(paco_codegen_llvm::LlvmBackend::new(externs, layouts).with_sources(sources))
 }
+
+/// What `paco build --release` prints on stderr in a paco built without the
+/// LLVM backend.
+pub const CRANELIFT_RELEASE_NOTE: &str =
+    "note: this paco has no LLVM backend; the release binary is built with Cranelift\n";
 
 #[cfg(not(feature = "llvm"))]
 fn llvm_backend<'a>(

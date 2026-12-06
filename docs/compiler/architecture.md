@@ -746,7 +746,10 @@ trait Backend {
 profile. The driver picks `paco-codegen-cranelift` for `paco build` and
 `paco-codegen-llvm` for `paco build --release` (RFC 0003); `--backend
 cranelift|llvm` overrides that choice, and `--target <triple>` works with
-either. Which types need drop/clone glue is decided once, in `paco_mir::glue`,
+either. A paco built without the `llvm` feature (the release archives, CI)
+builds a plain `--release` with Cranelift and prints
+`note: this paco has no LLVM backend; the release binary is built with
+Cranelift` on stderr; an explicit `--backend llvm` fails there. Which types need drop/clone glue is decided once, in `paco_mir::glue`,
 so both backends emit glue for exactly the same types.
 
 ### 15.1 Cranelift (dev)

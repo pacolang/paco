@@ -84,7 +84,7 @@ paco run hello.paco
 - macOS: the Xcode command line tools (`xcode-select --install`), whose SDK programs link against. macOS quarantines an archive downloaded with a browser; clear it with `xattr -dr com.apple.quarantine paco-<version>-<platform>`.
 - Windows: the MSVC build tools and the Windows SDK (Visual Studio's "Desktop development with C++" workload), whose C runtime and system libraries programs link against.
 
-The archives are built without the LLVM backend ([#157](https://github.com/pacolang/paco/issues/157)): `paco build --release` stops with an error saying so, and `paco build --release --backend cranelift` builds the release profile with Cranelift.
+The archives are built without the LLVM backend ([#157](https://github.com/pacolang/paco/issues/157)): `paco build --release` builds with Cranelift at its optimizing level instead and says so on stderr, and `--backend llvm` fails.
 
 ### Building from source
 

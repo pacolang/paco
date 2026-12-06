@@ -91,19 +91,35 @@ fn main() {
     let _ = fs::remove_file(&binary_path);
 }
 
-#[cfg_attr(not(feature = "llvm"), ignore = "needs the LLVM backend (the `llvm` feature)")]
+/// Through LLVM, or through Cranelift with a note on stderr in a paco built
+/// without the LLVM backend.
 #[test]
 fn build_release_produces_an_optimized_binary_whose_main_value_is_the_exit_code() {
     let file = write_temp_paco("release", "fn main() -> i64 {\n    print(7);\n    3\n}");
     let cli = paco_driver::Cli::try_parse_from(["paco", "build", "--release", file.to_str().unwrap()]).unwrap();
 
-    run(cli).unwrap();
+    let output = run(cli).unwrap();
+    let note = if cfg!(feature = "llvm") { "" } else { paco_driver::CRANELIFT_RELEASE_NOTE };
+    assert_eq!(output.stderr, note);
 
     let binary_path = file.with_extension(std::env::consts::EXE_EXTENSION);
     let result = std::process::Command::new(&binary_path).output().expect("compiled binary should run");
     assert_eq!(String::from_utf8_lossy(&result.stdout), "7\n");
     assert_eq!(result.status.code(), Some(3));
     let _ = fs::remove_file(&binary_path);
+}
+
+#[cfg(not(feature = "llvm"))]
+#[test]
+fn an_explicit_llvm_backend_fails_in_a_paco_built_without_it() {
+    let file = write_temp_paco("explicit_llvm", "fn main() {\n    print(7)\n}");
+    let cli =
+        paco_driver::Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", file.to_str().unwrap()])
+            .unwrap();
+
+    let error = run(cli).unwrap_err();
+    assert!(error.contains("the LLVM backend (`paco build --release`) is not built in"), "{error}");
+    assert!(!file.with_extension(std::env::consts::EXE_EXTENSION).exists());
 }
 
 /// `None` when the host has no system BLAS to link against (`PACO-E0803`):
