@@ -3594,11 +3594,21 @@ fn method_signature<'a>(
 ) -> Option<&'a FunctionSignature> {
     // `for_iter_value` has already turned an iterator's `$iter` into the iterator itself.
     let method = if method == ast::FOR_ITER_METHOD { "iter" } else { method };
+    let lookup = |name: String| program.methods.get(&(name, method.to_string()));
     expr_ty(receiver, program, state)
         .as_ref()
         .and_then(type_name)
-        .and_then(|name| program.methods.get(&(name, method.to_string())))
+        .and_then(lookup)
+        // A local bound from `+`, a builtin, or a generic's `T` has no syntactic type here; the checker knows it.
+        .or_else(|| typed_type_name(receiver, program).and_then(lookup))
         .or_else(|| program.intrinsics.get(method))
+}
+
+fn typed_type_name(expr: &Expr, program: &Program) -> Option<String> {
+    match program.expr_types.get(&(expr as *const Expr))? {
+        paco_types::Type::Borrow { ty, .. } => paco_types::target_type_name(ty),
+        ty => paco_types::target_type_name(ty),
+    }
 }
 
 fn associated_function_params<'a>(ty: &Ty, function: &str, program: &'a Program) -> Option<&'a [Ty]> {

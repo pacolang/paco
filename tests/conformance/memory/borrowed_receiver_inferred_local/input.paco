@@ -1,0 +1,75 @@
+use stdlib::string;
+
+fn identity<T>(value: T) -> T {
+    value
+}
+
+fn show(s: &string) {
+    print(s);
+}
+
+fn maybe_word() -> Option<string> {
+    Option::Some("maybe")
+}
+
+fn worker() -> Vec<string> {
+    let mut names: Vec<string> = Vec::new();
+    names.push("joined");
+    names
+}
+
+fn from_plus(i: i64) {
+    let key = "n" + i.display();
+    let copy = key.clone();
+    print(key.len());
+    show(&key);
+    print(copy);
+}
+
+fn from_builtin() {
+    let body = string_concat(&"a", &"b");
+    let n = body.len();
+    show(&body);
+    print(n);
+}
+
+fn from_generic() {
+    let word = identity(string_concat(&"gen", &"eric"));
+    print(word.len());
+    show(&word);
+    let other = maybe_word().unwrap();
+    print(other.len());
+    show(&other);
+    let prefix = word.get(0, 3).unwrap();
+    print(prefix.len());
+    show(&prefix);
+}
+
+fn from_vec_get() {
+    let mut names: Vec<string> = Vec::new();
+    names.push("first");
+    let found = names.get(0);
+    print(found.is_some());
+    print(found.is_some());
+    let name = names.get(0).unwrap();
+    print(name.len());
+    show(&name);
+}
+
+fn from_join() {
+    match (spawn worker()).join() {
+        Ok(names) => {
+            print(names.len());
+            print(names.len());
+        }
+        Err(e) => print(e.message),
+    }
+}
+
+fn main() {
+    from_plus(7);
+    from_builtin();
+    from_generic();
+    from_vec_get();
+    from_join();
+}
