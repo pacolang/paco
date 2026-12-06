@@ -1757,7 +1757,10 @@ fn llvm_backend<'a>(
     _layouts: &'a paco_mir::TypeLayouts<'a>,
     _sources: &'a SourceMap,
 ) -> Result<paco_codegen_cranelift::CraneliftBackend<'a>, String> {
-    Err("the LLVM backend (`paco build --release`) is not built in; rebuild paco with the `llvm` feature".to_string())
+    Err("the LLVM backend (`paco build --release`) is not built in; `paco build --release --backend cranelift` \
+         builds the release profile with Cranelift, without LLVM's optimizations, and a paco built from source with \
+         LLVM 18.1 has the LLVM backend"
+        .to_string())
 }
 
 fn check_file(file: PathBuf) -> Result<DriverOutput, String> {
