@@ -1,0 +1,2 @@
+error[PACO-E0314] input.paco:3:11: method `len` not found for `string`
+  note: `len` for `string` is defined in `stdlib::string`; add `use stdlib::string;`
