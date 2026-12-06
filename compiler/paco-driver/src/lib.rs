@@ -1147,9 +1147,28 @@ fn load_project_manifest(entry_dir: &std::path::Path) -> Option<Result<ProjectMa
 /// exercise a version-range mismatch without bumping this crate's own
 /// `Cargo.toml` version), else `CARGO_PKG_VERSION`.
 fn running_version() -> (u64, u64, u64) {
-    let text = std::env::var("PACO_VERSION_OVERRIDE").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string());
-    let mut parts = text.split('.').map(|part| part.parse::<u64>().unwrap_or(0));
+    version_triple(&std::env::var("PACO_VERSION_OVERRIDE").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string()))
+}
+
+/// `major.minor.patch` of a version string. A `paco` range compares only
+/// those three, so a pre-release or build suffix (`0.1.0-beta.1`) is dropped.
+fn version_triple(text: &str) -> (u64, u64, u64) {
+    let core = text.split(['-', '+']).next().unwrap_or_default();
+    let mut parts = core.split('.').map(|part| part.parse::<u64>().unwrap_or(0));
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::version_triple;
+
+    #[test]
+    fn version_triple_drops_pre_release_and_build_suffixes() {
+        assert_eq!(version_triple("0.3.2"), (0, 3, 2));
+        assert_eq!(version_triple("0.3.2-beta.1"), (0, 3, 2));
+        assert_eq!(version_triple("1.2.3+build.5"), (1, 2, 3));
+        assert_eq!(version_triple("1.2.3-rc.1+build.5"), (1, 2, 3));
+    }
 }
 
 /// Checks `paco.mod`'s optional `paco` field — for the root project and
