@@ -1,11 +1,12 @@
 //! The tape a gradient records into. Compiled augmented primals push the
 //! branches they take and the values they overwrite; pullbacks pop them in
 //! reverse. While a tape records, `paco_free` defers every free to the
-//! tape's end, so a pullback can still read memory its primal dropped.
+//! tape's end, so a pullback can still read memory its primal dropped. The
+//! recording stack is the running task's (see `paco_runtime::start_recording`),
+//! so a task that suspends mid-gradient keeps its frees in its own tape.
 //! Adjoints of heap elements live in shadow buffers keyed by the primal
 //! buffer's address.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
@@ -29,29 +30,29 @@ pub struct Tape {
     peak: usize,
 }
 
-thread_local! {
-    // ponytail: per OS thread; a task that yields inside a differentiated
-    // function would share it with the tasks it yields to. Per-task tapes
-    // if gradients ever run across I/O suspension points.
-    static RECORDING: RefCell<Vec<*mut Tape>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Hands `ptr` to the innermost recording tape instead of freeing it.
+/// Hands `ptr` to the running task's innermost recording tape instead of
+/// freeing it.
 pub(crate) fn defer_free(ptr: *mut c_void) -> bool {
-    RECORDING.with(|recording| match recording.borrow().last() {
-        Some(&tape) if !ptr.is_null() => {
-            // SAFETY: every pointer in `RECORDING` is a live `Box<Tape>`:
-            // `paco_ad_tape_new` pushes it, and `stop_recording` removes it
-            // before the tape is freed or retired, provided that happens on
-            // the thread that created it. A task that suspends mid-gradient
-            // breaks that, and can defer this free into another task's tape
-            // (#141). No `&mut Tape` is alive here: this module's own code
-            // never frees through `paco_free`.
-            unsafe { (*tape).deferred.push(ptr) };
+    match paco_runtime::innermost_recording() {
+        Some(tape) if !ptr.is_null() => {
+            // SAFETY: a recording tape is a live `Box<Tape>`: `paco_ad_tape_new`
+            // starts recording it on the running task's (or thread's) locals,
+            // which the scheduler carries across the task's suspensions, and
+            // the gradient stops recording it on the same task before freeing
+            // or retiring it. No `&mut Tape` is alive here: this module's own
+            // code never frees through `paco_free`.
+            unsafe { (*tape.cast::<Tape>()).deferred.push(ptr) };
             true
         }
         _ => false,
-    })
+    }
+}
+
+/// # Safety
+/// `tape` must be a live `Box<Tape>` that nothing will use again.
+unsafe fn release_abandoned(tape: *mut ()) {
+    // SAFETY: the caller guarantees `tape` is a live box nothing else uses.
+    release(*unsafe { Box::from_raw(tape.cast::<Tape>()) });
 }
 
 /// # Safety
@@ -83,17 +84,17 @@ fn pop<const N: usize>(stack: &mut Vec<u8>) -> [u8; N] {
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_ad_tape_new() -> i64 {
     let tape = Box::into_raw(Box::<Tape>::default());
-    RECORDING.with(|recording| recording.borrow_mut().push(tape));
+    // SAFETY: the box is live and its handle the only other owner;
+    // `paco_ad_tape_free` and `paco_ad_tape_retire` stop recording it before
+    // freeing it or moving it into its outer tape, so an entry still recording
+    // when the task's locals end belongs to a gradient a panic abandoned,
+    // whose stack nothing uses again.
+    unsafe { paco_runtime::start_recording(tape.cast(), release_abandoned) };
     tape as i64
 }
 
 fn stop_recording(handle: i64) {
-    RECORDING.with(|recording| {
-        let mut recording = recording.borrow_mut();
-        if let Some(index) = recording.iter().rposition(|&tape| tape as i64 == handle) {
-            recording.remove(index);
-        }
-    });
+    paco_runtime::stop_recording(handle as *mut ());
 }
 
 fn release(tape: Tape) {
@@ -144,8 +145,8 @@ pub unsafe extern "C" fn paco_ad_tape_free(handle: i64) {
     }
     if !leak_tapes() {
         // SAFETY: a live tape that was never retired is a `Box<Tape>` owned by
-        // its handle alone, and `stop_recording` just took it out of
-        // `RECORDING`; the borrow above has ended.
+        // its handle alone, and `stop_recording` just took it off the running
+        // task's recording stack; the borrow above has ended.
         release(*unsafe { Box::from_raw(handle as *mut Tape) });
     }
 }

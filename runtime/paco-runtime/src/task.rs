@@ -73,8 +73,8 @@ unsafe fn suspend_through_slot(slot: *const ()) {
 // task's `Locals` swapped in and out with it, all read through
 // `#[inline(never)]` accessors, so no thread-local address is cached on the
 // stack when the task resumes on another worker. The `Locals` hold only
-// addresses of heap slots, which any thread may read. The autodiff recording
-// stack is still per thread (#141).
+// addresses of heap slots and autodiff tapes, which any thread may use, and
+// functions to suspend or release them.
 unsafe impl Send for TaskEntry {}
 // SAFETY: a shared `TaskEntry` reaches its coroutine only through the
 // `coroutine` mutex, so at most one worker resumes it at a time.
@@ -138,27 +138,27 @@ where
     })
 }
 
-/// Runs `body` on a coroutine of the calling thread so a panic in it can
-/// abandon it (see [`crate::abandon`]); `on_abandon` receives the message.
+/// Runs `body` on a coroutine of the calling thread, with locals of its own,
+/// so a panic in it can abandon it (see [`crate::abandon`]); `on_abandon`
+/// receives the message.
 pub(crate) fn run_abandonable(body: impl FnOnce() + 'static, on_abandon: impl FnOnce(String)) {
-    let slot = Arc::new(AtomicUsize::new(0));
-    let inner = slot.clone();
+    let slot = AtomicUsize::new(0);
     let mut coroutine = TaskCoroutine::new(move |yielder: &Yielder<(), ()>, ()| {
-        inner.store(yielder as *const Yielder<(), ()> as usize, Ordering::Release);
+        slot.store(yielder as *const Yielder<(), ()> as usize, Ordering::Release);
+        // SAFETY: held across the whole body, on the job's own locals; `slot`
+        // outlives it and already holds this coroutine's `Yielder`.
+        let _isolated = unsafe { crate::abandon::isolate(std::ptr::from_ref(&slot).cast(), suspend_through_slot) };
         body();
     });
+    let mut locals = Locals::new();
     loop {
-        // SAFETY: `slot` outlives the guard, and `coroutine`, resumed next,
-        // stores its `Yielder`'s address there before running anything else.
-        let isolated = unsafe { crate::abandon::isolate(Arc::as_ptr(&slot).cast(), suspend_through_slot) };
-        let outcome = coroutine.resume(());
-        drop(isolated);
-        match outcome {
+        match crate::locals::run_with(&mut locals, || coroutine.resume(())) {
             CoroutineResult::Return(()) => return,
             CoroutineResult::Yield(()) => {
                 if let Some(message) = crate::abandon::take_abandoned() {
                     // SAFETY: see the same call in `resume`.
                     unsafe { coroutine.force_reset() };
+                    drop(locals);
                     on_abandon(message);
                     return;
                 }
@@ -175,9 +175,7 @@ pub(crate) fn resume(task: &TaskRef, scheduler: &Arc<SchedulerShared>) -> TaskPo
     let mut guard = task.coroutine.lock().expect("task lock is never held across a panic: the task's own is caught");
     let (coroutine, locals) = guard.as_mut().expect("resumed a finished task");
     CURRENT_YIELDER.with(|cell| cell.set(task.yielder.load(Ordering::Acquire) as *const ()));
-    crate::locals::with(|current| std::mem::swap(current, locals));
-    let outcome = catch_unwind(AssertUnwindSafe(|| coroutine.resume(())));
-    crate::locals::with(|current| std::mem::swap(current, locals));
+    let outcome = crate::locals::run_with(locals, || catch_unwind(AssertUnwindSafe(|| coroutine.resume(()))));
 
     CURRENT_TASK.with(|cell| *cell.borrow_mut() = None);
     CURRENT_WAKER.with(|cell| *cell.borrow_mut() = None);
