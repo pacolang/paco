@@ -1,0 +1,32 @@
+use stdlib::io;
+
+fn bracketed(text: string) -> string {
+    let mut out: StringBuf = StringBuf::new();
+    out.push_str("[");
+    out.push_str(text);
+    out.push_str("]");
+    out.to_string()
+}
+
+fn main() {
+    let mut lines = 0;
+    loop {
+        match io::read_line() {
+            Ok(Some(line)) => {
+                lines = lines + 1;
+                print(bracketed(line));
+            }
+            Ok(None) => break,
+            Err(e) => {
+                print(e.message);
+                break;
+            }
+        }
+    }
+    print(lines);
+    match io::read_line() {
+        Ok(Some(line)) => print(bracketed(line)),
+        Ok(None) => print("still at the end"),
+        Err(e) => print(e.message),
+    }
+}

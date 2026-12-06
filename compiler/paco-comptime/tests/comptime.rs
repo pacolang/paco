@@ -35,6 +35,19 @@ fn file_io_inside_comptime_is_rejected() {
 }
 
 #[test]
+fn writing_a_file_or_reading_stdin_inside_comptime_is_rejected() {
+    for (call, what) in [
+        (r#"fs_write_string(&"x", &"y")"#, "file I/O"),
+        ("stdin_read_to_string()", "reading stdin"),
+        ("stdin_read_line()", "reading stdin"),
+    ] {
+        let error = run(&format!("fn main() {{ comptime {{ {call} }}; }}")).unwrap_err();
+        assert!(error.contains(what), "{error}");
+        assert!(error.contains("not allowed inside `comptime`"), "{error}");
+    }
+}
+
+#[test]
 fn ffi_inside_comptime_is_rejected() {
     let error = run(r#"
 extern "C" {

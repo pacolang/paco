@@ -11,6 +11,43 @@ pub fn read_file(path: &string) -> Result<string, IoError> {
     }
 }
 
+/// Writes `contents` to the file at `path`, creating it or replacing what it
+/// held.
+pub fn write_file(path: &string, contents: &string) -> Result<(), IoError> {
+    if fs_write_string(path, contents) {
+        Result::Ok(())
+    } else {
+        Result::Err(IoError { message: "failed to write file" })
+    }
+}
+
+/// The rest of stdin, up to the end of input.
+pub fn read_stdin() -> Result<string, IoError> {
+    match stdin_read_to_string() {
+        Some(content) => Result::Ok(content),
+        None => Result::Err(IoError { message: "failed to read stdin" })
+    }
+}
+
+/// The next line of stdin without its `\n` or `\r\n`, or `None` at the end
+/// of input.
+pub fn read_line() -> Result<Option<string>, IoError> {
+    match stdin_read_line() {
+        Some(line) => Result::Ok(without_newline(line)),
+        None => Result::Err(IoError { message: "failed to read stdin" })
+    }
+}
+
+/// `line` without the one `\n` that `stdin_read_line` ends every line with;
+/// `None` for the empty string it returns at the end of input.
+fn without_newline(line: string) -> Option<string> {
+    let len = string_len_bytes(&line);
+    if len == 0 {
+        return Option::None;
+    }
+    string_slice_utf8(line, 0, len - 1)
+}
+
 pub fn print_err(message: string) {
     stderr_write(message)
 }
