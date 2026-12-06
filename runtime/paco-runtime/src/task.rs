@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use corosensei::{Coroutine, CoroutineResult, Yielder};
 
+use crate::locals::Locals;
 use crate::scheduler::SchedulerShared;
 
 // Thread-local accessors stay out of line: a task can resume on another
@@ -44,7 +45,8 @@ pub(crate) type TaskCoroutine = Coroutine<(), (), (), corosensei::stack::Default
 pub(crate) type OnAbandon = Box<dyn FnOnce(String) + Send>;
 
 pub(crate) struct TaskEntry {
-    coroutine: std::sync::Mutex<Option<TaskCoroutine>>,
+    /// The coroutine and, while it is parked, the task's locals.
+    coroutine: std::sync::Mutex<Option<(TaskCoroutine, Locals)>>,
     yielder: Arc<AtomicUsize>,
     on_abandon: std::sync::Mutex<Option<OnAbandon>>,
 }
@@ -67,11 +69,12 @@ unsafe fn suspend_through_slot(slot: *const ()) {
 // representation (an atomic count, a lock around every access), so they may
 // cross threads; a borrow may not, and paco-borrow rejects only a captured
 // local of reference type, not every borrow a spawn passes (#142). The
-// scheduler's thread-locals are reset around every resumption and read
-// through `#[inline(never)]` accessors, so no thread-local address is cached
-// on the stack when the task resumes on another worker; the generator slot
-// and the isolation stack (#140) and the autodiff recording stack (#141) are
-// not reset yet.
+// scheduler's thread-locals are reset around every resumption, and the
+// task's `Locals` swapped in and out with it, all read through
+// `#[inline(never)]` accessors, so no thread-local address is cached on the
+// stack when the task resumes on another worker. The `Locals` hold only
+// addresses of heap slots, which any thread may read. The autodiff recording
+// stack is still per thread (#141).
 unsafe impl Send for TaskEntry {}
 // SAFETY: a shared `TaskEntry` reaches its coroutine only through the
 // `coroutine` mutex, so at most one worker resumes it at a time.
@@ -119,10 +122,13 @@ where
         let ptr = yielder as *const Yielder<(), ()> as *const ();
         slot.store(ptr as usize, Ordering::Release);
         CURRENT_YIELDER.with(|cell| cell.set(ptr));
+        // SAFETY: held across the whole body, on the task's own locals; `slot`
+        // outlives it and already holds this coroutine's `Yielder`.
+        let _isolated = unsafe { crate::abandon::isolate(Arc::as_ptr(&slot).cast(), suspend_through_slot) };
         body();
     });
     Arc::new(TaskEntry {
-        coroutine: std::sync::Mutex::new(Some(coroutine)),
+        coroutine: std::sync::Mutex::new(Some((coroutine, Locals::new()))),
         yielder,
         on_abandon: std::sync::Mutex::new(Some(on_abandon)),
     })
@@ -163,14 +169,11 @@ pub(crate) fn resume(task: &TaskRef, scheduler: &Arc<SchedulerShared>) -> TaskPo
     CURRENT_WAKER.with(|cell| *cell.borrow_mut() = waker);
 
     let mut guard = task.coroutine.lock().expect("task lock is never held across a panic: the task's own is caught");
-    let coroutine = guard.as_mut().expect("resumed a finished task");
+    let (coroutine, locals) = guard.as_mut().expect("resumed a finished task");
     CURRENT_YIELDER.with(|cell| cell.set(task.yielder.load(Ordering::Acquire) as *const ()));
-    // SAFETY: `task` (and so its `yielder` slot) outlives the guard, and the
-    // task's coroutine, resumed next, stores its `Yielder`'s address there
-    // before running anything else.
-    let isolated = unsafe { crate::abandon::isolate(Arc::as_ptr(&task.yielder).cast(), suspend_through_slot) };
+    crate::locals::with(|current| std::mem::swap(current, locals));
     let outcome = catch_unwind(AssertUnwindSafe(|| coroutine.resume(())));
-    drop(isolated);
+    crate::locals::with(|current| std::mem::swap(current, locals));
 
     CURRENT_TASK.with(|cell| *cell.borrow_mut() = None);
     CURRENT_WAKER.with(|cell| *cell.borrow_mut() = None);

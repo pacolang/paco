@@ -6,6 +6,7 @@ mod channel;
 mod float;
 mod io;
 mod join;
+mod locals;
 mod scheduler;
 pub mod sort;
 mod sync;
@@ -19,5 +20,6 @@ pub use float::{FLOAT_CODE_F32, FLOAT_CODE_F64, float_from_f64, float_to_f64, fo
 pub use io::Interest;
 pub use io::Source;
 pub use join::{JoinHandle, TaskPanic, spawn};
+pub use locals::{current_generator, replace_current_generator};
 pub use scheduler::Runtime;
 pub use task::yield_now;

@@ -339,15 +339,15 @@ unsafe fn suspend_generator(slot: *const ()) {
 impl GeneratorOpaque {
     /// A panic in the generator's body is raised again in its caller.
     fn resume(&self, coroutine: &mut GenCoroutine, cancel: bool) -> std::thread::Result<CoroutineResult<(), ()>> {
-        let outer = CURRENT_YIELDER.with(|cell| cell.replace(self.yielder.load(Ordering::Acquire) as *const ()));
+        let slot: *const () = std::ptr::from_ref(self.yielder.as_ref()).cast();
+        let outer = paco_runtime::replace_current_generator(slot);
         // SAFETY: `self.yielder` is boxed and outlives the guard, and
         // `coroutine`, resumed next, stores its `Yielder`'s address there
         // before running anything else.
-        let isolated =
-            unsafe { paco_runtime::isolate(std::ptr::from_ref(self.yielder.as_ref()).cast(), suspend_generator) };
+        let isolated = unsafe { paco_runtime::isolate(slot, suspend_generator) };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| coroutine.resume(cancel)));
         drop(isolated);
-        CURRENT_YIELDER.with(|cell| cell.set(outer));
+        paco_runtime::replace_current_generator(outer);
         if let Some(message) = paco_runtime::take_abandoned() {
             // SAFETY: `abandon` suspended the generator for good from inside a
             // Paco panic. Its stack holds Paco frames and the closure from
@@ -389,16 +389,16 @@ impl Drop for GeneratorOpaque {
 // SAFETY: the coroutine is the only field that isn't `Send`. Its stack holds
 // the generator body's Paco locals, which may cross threads as a task's may
 // (see `TaskEntry` in paco-runtime, and #142 for the borrows that get
-// through). Every resume sets the resuming thread's `CURRENT_YIELDER` first,
-// so the generator may be resumed from another thread than the last one; a
-// resume during which its task suspends leaves the slot wrong (#140).
+// through). Every resume makes it the current generator of the resuming task
+// (or thread), whose locals travel with a task that suspends inside it, so it
+// may be resumed, and continue after such a suspension, on another thread
+// than the last one.
 unsafe impl Send for GeneratorOpaque {}
 // SAFETY: a shared `GeneratorOpaque` reaches its coroutine only through the
 // `coroutine` mutex, so at most one thread resumes it at a time.
 unsafe impl Sync for GeneratorOpaque {}
 
 thread_local! {
-    static CURRENT_YIELDER: std::cell::Cell<*const ()> = const { std::cell::Cell::new(std::ptr::null()) };
     static CURRENT_YIELD_BUF: std::cell::RefCell<Option<Vec<u8>>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -426,12 +426,10 @@ pub unsafe extern "C" fn paco_rt_generator_new(
     let yielder = Box::new(AtomicUsize::new(0));
     let slot = std::ptr::from_ref(yielder.as_ref()) as usize;
     let coroutine = GenCoroutine::new(move |yielder: &Yielder<bool, ()>, cancel: bool| {
-        let ptr: *const () = std::ptr::from_ref(yielder).cast();
         // SAFETY: `slot` is the address of the boxed `AtomicUsize` the
         // `GeneratorOpaque` below owns next to this coroutine, so it is alive
         // whenever the coroutine runs.
-        unsafe { &*(slot as *const AtomicUsize) }.store(ptr as usize, Ordering::Release);
-        CURRENT_YIELDER.with(|cell| cell.set(ptr));
+        unsafe { &*(slot as *const AtomicUsize) }.store(std::ptr::from_ref(yielder) as usize, Ordering::Release);
         // SAFETY: the caller guarantees `thunk` reads at most `captures_len`
         // bytes from its argument: `captures_addr` is null when that is 0,
         // else the heap buffer of `captures_buf`, which the `GeneratorOpaque`
@@ -465,18 +463,18 @@ pub unsafe extern "C" fn paco_rt_generator_yield(elem: *const u8, elem_len: usiz
         // bytes; they are copied before this call returns.
         unsafe { std::slice::from_raw_parts(elem, elem_len) }.to_vec()
     };
-    let ptr = CURRENT_YIELDER.with(std::cell::Cell::get);
-    assert!(!ptr.is_null(), "paco_rt_generator_yield called outside a running generator");
-    // SAFETY: the caller runs on a generator's coroutine. A non-null
-    // `CURRENT_YIELDER` is that generator's `Yielder` only if no task
-    // suspends, on any worker, between that generator's resume and this
-    // yield: `GeneratorOpaque::resume` sets the slot (and the body, on its
-    // first run) and restores the outer one only when the resume returns, so
-    // a task that suspends inside a generator body leaves its `Yielder` here
-    // for the next task on this worker, and resumes to whatever that task left
-    // here. Paco doesn't prevent that suspension yet (#140). The `Yielder`
-    // lives in the coroutine's initial frame until it returns.
-    let yielder = unsafe { &*ptr.cast::<Yielder<bool, ()>>() };
+    let slot = paco_runtime::current_generator();
+    assert!(!slot.is_null(), "paco_rt_generator_yield called outside a running generator");
+    // SAFETY: a non-null current generator is the boxed slot of the innermost
+    // generator whose resume is open on the running task (or thread), alive
+    // while that resume is: `GeneratorOpaque::resume` sets it on the locals of
+    // the task resuming it and restores the outer one when that resume
+    // returns, and the scheduler carries a task's locals across its
+    // suspensions to whichever worker resumes it. The caller runs on a
+    // generator's coroutine, so on that innermost one, which stored its
+    // `Yielder`'s address in the slot on its first run; the `Yielder` lives in
+    // its initial frame until it returns.
+    let yielder = unsafe { &*((*slot.cast::<AtomicUsize>()).load(Ordering::Acquire) as *const Yielder<bool, ()>) };
     CURRENT_YIELD_BUF.with(|cell| *cell.borrow_mut() = Some(bytes));
     i32::from(yielder.suspend(()))
 }

@@ -3,44 +3,57 @@ use std::cell::RefCell;
 pub type Suspend = unsafe fn(*const ());
 
 thread_local! {
-    static CONTEXTS: RefCell<Vec<(*const (), Suspend)>> = const { RefCell::new(Vec::new()) };
     static ABANDONED: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
-/// Makes the coroutine about to be resumed on this thread the one
-/// [`abandon`] leaves, until the guard drops.
-pub struct Isolated(());
+/// Keeps a coroutine on the isolation stack [`abandon`] reads, until the
+/// guard drops.
+pub struct Isolated(*const ());
 
 impl Drop for Isolated {
     fn drop(&mut self) {
-        CONTEXTS.with(|contexts| contexts.borrow_mut().pop());
+        crate::locals::with(|locals| {
+            let index = locals
+                .isolated
+                .iter()
+                .rposition(|&(context, _)| context == self.0)
+                .expect("an isolated coroutine's entry stays on its task's stack until its guard drops");
+            locals.isolated.remove(index);
+        });
     }
 }
 
+/// Pushes `context` on the isolation stack of the running task (of this
+/// thread outside a task).
+///
 /// # Safety
-/// Until the guard drops, `suspend(context)` must be sound to call from the
-/// coroutine resumed next on this thread, and must suspend it.
+/// While the guard lives and its entry is the innermost, the code running
+/// must be on the coroutine `context` stands for, and `suspend(context)` must
+/// be sound to call from it and suspend it. Taking the guard right before
+/// resuming that coroutine and dropping it once the resume returns, or holding
+/// it across the coroutine's whole body, meets the first part.
 pub unsafe fn isolate(context: *const (), suspend: Suspend) -> Isolated {
-    CONTEXTS.with(|contexts| contexts.borrow_mut().push((context, suspend)));
-    Isolated(())
+    crate::locals::with(|locals| locals.isolated.push((context, suspend)));
+    Isolated(context)
 }
 
-/// Suspends the innermost isolated coroutine for good, leaving `message` for
-/// its resumer ([`take_abandoned`]), which must discard its stack. Returns the
-/// message when no coroutine is isolated on this thread.
+/// Suspends the running task's (or thread's) innermost isolated coroutine
+/// for good, leaving `message` for its resumer ([`take_abandoned`]), which
+/// must discard its stack. Returns the message when none is isolated.
 #[inline(never)]
 pub fn abandon(message: String) -> String {
-    let Some((context, suspend)) = CONTEXTS.with(|contexts| contexts.borrow().last().copied()) else {
+    let Some((context, suspend)) = crate::locals::with(|locals| locals.isolated.last().copied()) else {
         return message;
     };
     ABANDONED.with(|abandoned| *abandoned.borrow_mut() = Some(message));
-    // SAFETY: `isolate`'s caller promised that, while its guard lives,
-    // `suspend(context)` is sound to call from the coroutine it resumes next
-    // and suspends it. The top entry is the coroutine running this code only
-    // if no task suspends, on any worker, inside an isolated resume that is
-    // still open: `Isolated::drop` pops the top entry, not its own, so a task
-    // that suspends inside a generator leaves the stack out of step. Paco
-    // doesn't prevent that suspension yet (#140).
+    // SAFETY: the innermost entry stands for the coroutine running this code,
+    // so `isolate`'s caller promised that `suspend(context)` is sound here and
+    // suspends it. An entry lives on the stack of the task (or thread) that
+    // runs its coroutine, which the scheduler swaps in for every resume and
+    // out when the task suspends, so a task parked inside a generator takes
+    // the generator's entry along; every guard removes its own entry; and an
+    // entry above the running coroutine's would be for a coroutine whose
+    // resume is still open, which leaves the running one blocked in it.
     unsafe { suspend(context) };
     unreachable!("an abandoned coroutine was resumed")
 }
