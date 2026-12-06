@@ -2,6 +2,11 @@
 
 use paco_span::Span;
 
+/// The method a desugared `for x in e` calls on `e` for its iterator: later
+/// passes read `e.$iter()` as `e` itself when `e`'s type has `next`, else as
+/// `e.iter()`. The `$` keeps it out of reach of source code.
+pub const FOR_ITER_METHOD: &str = "$iter";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Module {
     pub name: Option<ModuleDecl>,

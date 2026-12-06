@@ -11,8 +11,8 @@ use paco_resolve::LocalId;
 use paco_span::Span;
 use paco_syntax::ast::UnaryOp as AstUnOp;
 use paco_syntax::ast::{
-    BinaryOp, Block, ClosureParam, EnumDecl, Expr, FnDecl, GenericParam, GenericParamKind, Item, Literal, MatchArm,
-    Module, Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, walk_expr,
+    BinaryOp, Block, ClosureParam, EnumDecl, Expr, FOR_ITER_METHOD, FnDecl, GenericParam, GenericParamKind, Item,
+    Literal, MatchArm, Module, Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, walk_expr,
 };
 use paco_syntax::parse::expr_span;
 use paco_types::{FloatWidth, IntWidth, Type, TypedModule};
@@ -3464,6 +3464,17 @@ impl<'a> Lowerer<'a> {
         borrow_args: bool,
         result_ty: Option<Type>,
     ) -> Operand {
+        if method == FOR_ITER_METHOD {
+            // The same choice the type checker made: an iterator is its own cursor.
+            let receiver_ty = self.type_of(receiver);
+            let has = |method: &str| {
+                type_name_of(&receiver_ty).is_some_and(|name| self.registry.find_method_decl(&name, method).is_some())
+            };
+            if has("next") || !has("iter") {
+                return self.lower_operand(receiver);
+            }
+            return self.lower_method_call_with(receiver, "iter", args, call_expr, borrow_args, result_ty);
+        }
         let receiver_ty = self.type_of(receiver);
         if let Type::Float(_) = receiver_ty
             && let Some(op) = MathOp::from_method(method)

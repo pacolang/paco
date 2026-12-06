@@ -1305,47 +1305,7 @@ fn check_block(block: &Block, program: &Program, state: &mut OwnershipState, rep
             break;
         }
         match statement {
-            Stmt::Let(statement) => {
-                let binding_ty = statement
-                    .ty
-                    .clone()
-                    .or_else(|| statement.value.as_ref().and_then(|expr| expr_ty(expr, program, state)));
-                let typed = statement
-                    .ty
-                    .is_none()
-                    .then(|| statement.value.as_ref().and_then(|value| typed_copy(value, program, state)))
-                    .flatten();
-                let copy = typed.unwrap_or_else(|| {
-                    binding_ty.as_ref().map_or_else(
-                        || statement.value.as_ref().is_some_and(|expr| expr_is_copy(expr, program, state)),
-                        |ty| ty_is_copy(ty, &state.copy_names),
-                    )
-                });
-                let mut escape_reported = false;
-                if let Some(value) = &statement.value {
-                    if copy {
-                        check_expr(value, program, state, reporter);
-                    } else {
-                        consume_expr(value, program, state, reporter);
-                    }
-                    escape_reported = check_block_borrow_escape(value, program, reporter);
-                }
-                let mut borrows =
-                    borrow_bindings(statement.value.as_ref(), &statement.pattern, &last_uses, program, state);
-                if escape_reported {
-                    borrows.retain(|borrow| !borrow.local_escape && !borrow.owner.is_temporary());
-                }
-                define_let_pattern(
-                    &statement.pattern,
-                    matches!(statement.value, Some(Expr::Borrow { .. })),
-                    copy,
-                    binding_ty,
-                    borrows,
-                    program,
-                    state,
-                    reporter,
-                );
-            }
+            Stmt::Let(statement) => check_let(statement, &last_uses, program, state, reporter),
             Stmt::Expr(expr) => check_discarded_expr(expr, program, state, reporter),
             Stmt::Item(_) => {}
         }
@@ -2126,6 +2086,63 @@ fn consume_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, repo
     }
 }
 
+fn check_let(
+    statement: &LetStmt,
+    last_uses: &HashMap<LocalId, usize>,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let value = statement.value.as_ref().map(|value| for_iter_value(value, program, state));
+    let binding_ty = statement.ty.clone().or_else(|| value.and_then(|expr| expr_ty(expr, program, state)));
+    let typed = statement.ty.is_none().then(|| value.and_then(|value| typed_copy(value, program, state))).flatten();
+    let copy = typed.unwrap_or_else(|| {
+        binding_ty.as_ref().map_or_else(
+            || value.is_some_and(|expr| expr_is_copy(expr, program, state)),
+            |ty| ty_is_copy(ty, &state.copy_names),
+        )
+    });
+    let mut escape_reported = false;
+    if let Some(value) = value {
+        if copy {
+            check_expr(value, program, state, reporter);
+        } else {
+            consume_expr(value, program, state, reporter);
+        }
+        escape_reported = check_block_borrow_escape(value, program, reporter);
+    }
+    let mut borrows = borrow_bindings(value, &statement.pattern, last_uses, program, state);
+    if escape_reported {
+        borrows.retain(|borrow| !borrow.local_escape && !borrow.owner.is_temporary());
+    }
+    define_let_pattern(
+        &statement.pattern,
+        matches!(value, Some(Expr::Borrow { .. })),
+        copy,
+        binding_ty,
+        borrows,
+        program,
+        state,
+        reporter,
+    );
+}
+
+/// A desugared `for`'s `e.$iter()` (`ast::FOR_ITER_METHOD`) is `e` itself
+/// when `e` is already an iterator, so it moves `e` like `let it = e`;
+/// otherwise it stays the call `method_signature` reads as `e.iter()`.
+fn for_iter_value<'e>(value: &'e Expr, program: &Program, state: &OwnershipState) -> &'e Expr {
+    match value {
+        Expr::MethodCall { receiver, method, .. }
+            if method == ast::FOR_ITER_METHOD
+                && (method_signature(receiver, "next", program, state).is_some()
+                    || method_signature(receiver, "iter", program, state).is_none()) =>
+        {
+            receiver
+        }
+        _ => value,
+    }
+}
+
 fn consume_block(block: &Block, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
     state.push_scope();
     let last_uses = block_last_uses(block, &program.locals);
@@ -2136,47 +2153,7 @@ fn consume_block(block: &Block, program: &Program, state: &mut OwnershipState, r
             break;
         }
         match statement {
-            Stmt::Let(statement) => {
-                let binding_ty = statement
-                    .ty
-                    .clone()
-                    .or_else(|| statement.value.as_ref().and_then(|expr| expr_ty(expr, program, state)));
-                let typed = statement
-                    .ty
-                    .is_none()
-                    .then(|| statement.value.as_ref().and_then(|value| typed_copy(value, program, state)))
-                    .flatten();
-                let copy = typed.unwrap_or_else(|| {
-                    binding_ty.as_ref().map_or_else(
-                        || statement.value.as_ref().is_some_and(|expr| expr_is_copy(expr, program, state)),
-                        |ty| ty_is_copy(ty, &state.copy_names),
-                    )
-                });
-                let mut escape_reported = false;
-                if let Some(value) = &statement.value {
-                    if copy {
-                        check_expr(value, program, state, reporter);
-                    } else {
-                        consume_expr(value, program, state, reporter);
-                    }
-                    escape_reported = check_block_borrow_escape(value, program, reporter);
-                }
-                let mut borrows =
-                    borrow_bindings(statement.value.as_ref(), &statement.pattern, &last_uses, program, state);
-                if escape_reported {
-                    borrows.retain(|borrow| !borrow.local_escape && !borrow.owner.is_temporary());
-                }
-                define_let_pattern(
-                    &statement.pattern,
-                    matches!(statement.value, Some(Expr::Borrow { .. })),
-                    copy,
-                    binding_ty,
-                    borrows,
-                    program,
-                    state,
-                    reporter,
-                );
-            }
+            Stmt::Let(statement) => check_let(statement, &last_uses, program, state, reporter),
             Stmt::Expr(expr) => check_discarded_expr(expr, program, state, reporter),
             Stmt::Item(_) => {}
         }
@@ -3615,6 +3592,8 @@ fn method_signature<'a>(
     program: &'a Program,
     state: &OwnershipState,
 ) -> Option<&'a FunctionSignature> {
+    // `for_iter_value` has already turned an iterator's `$iter` into the iterator itself.
+    let method = if method == ast::FOR_ITER_METHOD { "iter" } else { method };
     expr_ty(receiver, program, state)
         .as_ref()
         .and_then(type_name)

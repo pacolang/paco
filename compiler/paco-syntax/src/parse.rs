@@ -6,9 +6,9 @@ use paco_span::Span;
 use crate::{
     ast::{
         AssocTypeDecl, Attribute, AttributeArg, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, EnumVariant, Expr,
-        ExternBlock, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt, Literal, MatchArm,
-        MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl,
-        UsePathKind, VariantFields,
+        ExternBlock, FOR_ITER_METHOD, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt,
+        Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt, StructDecl, TraitDecl, Ty,
+        UnaryOp, UseDecl, UsePathKind, VariantFields,
     },
     lex::{Token, TokenKind},
 };
@@ -2283,7 +2283,12 @@ fn for_iter_expr(start: Span, name: (String, Span), iterable: Expr, body: Block)
                 mutable: true,
                 pattern: Pat::Ident(cursor_name, name_span),
                 ty: None,
-                value: Some(iterable),
+                value: Some(Expr::MethodCall {
+                    receiver: Box::new(iterable),
+                    method: FOR_ITER_METHOD.to_string(),
+                    args: Vec::new(),
+                    span: full_span,
+                }),
                 span: full_span,
             }),
             Stmt::Expr(loop_expr),

@@ -4542,6 +4542,13 @@ fn bind_enum_pattern_types(
     reporter: &mut Reporter,
 ) {
     let Type::Enum(enum_name, _) = expected else {
+        if *expected == Type::Error {
+            // The scrutinee's own error is reported; bind the fields so their uses add none.
+            for field in fields {
+                bind_pattern_types(field, &Type::Error, program, context, reporter);
+            }
+            return;
+        }
         reporter.push(Diagnostic::error(
             "PACO-E0302",
             span,
@@ -5231,7 +5238,24 @@ fn infer_method_call(
     if matches!(method, "unwrap" | "expect") {
         named::forward_hint(call, receiver, context);
     }
-    let (receiver_ty, receiver_borrow) = match infer_expr(receiver, program, context, reporter) {
+    let receiver_ty = infer_expr(receiver, program, context, reporter);
+    let method = if method == ast::FOR_ITER_METHOD {
+        match for_iter_method(&receiver_ty, program) {
+            Ok(None) => return receiver_ty,
+            Ok(Some(method)) => method,
+            Err(type_name) => {
+                reporter.push(Diagnostic::error(
+                    "PACO-E0314",
+                    span,
+                    format!("method `next` or `iter` not found for `{type_name}`: `for` needs one of them"),
+                ));
+                return Type::Error;
+            }
+        }
+    } else {
+        method
+    };
+    let (receiver_ty, receiver_borrow) = match receiver_ty {
         Type::Borrow { mutable, ty } => (*ty, Some(mutable)),
         other => (other, None),
     };
@@ -5300,6 +5324,29 @@ fn infer_method_call(
     }
     let result = substitute_generics(&signature.return_ty, &substitutions);
     named::open_existentials(result, method, span, program, context)
+}
+
+/// What `for` iterates over a value of type `ty` (see `ast::FOR_ITER_METHOD`):
+/// `Ok(None)` for the value itself, an iterator with `next`; `Ok(Some("iter"))`
+/// for a collection with `iter`; `Err` with the type's name for neither.
+fn for_iter_method(ty: &Type, program: &Program) -> Result<Option<&'static str>, String> {
+    let ty = match ty {
+        Type::Borrow { ty, .. } => ty.as_ref(),
+        other => other,
+    };
+    // An error is already reported; a generic's `next` comes from its bounds.
+    if matches!(ty, Type::Error | Type::Generic(_)) {
+        return Ok(None);
+    }
+    let Some(name) = target_type_name(ty) else { return Err(ty.name()) };
+    let has = |method: &str| program.methods.contains_key(&(name.clone(), method.to_string()));
+    if has("next") {
+        Ok(None)
+    } else if has("iter") {
+        Ok(Some("iter"))
+    } else {
+        Err(name)
+    }
 }
 
 /// `to_string`, the explicit integer-overflow family, and the float math

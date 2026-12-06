@@ -369,6 +369,19 @@ consistent with the method-placement convention in RFC 0002.
 
 > See RFC 0006 for the full rationale.
 
+### Iterating with `for`
+
+`for x in e` walks a range (`0..n`, `0..=n`); an iterator, any value with
+`next(&mut self) -> Option<T>`, which the loop takes over; or a collection with
+`iter(&self)`, which the loop calls first. `Vec<T>` and `[]T` have `iter`: it
+yields each element as `T`, the value `v[i]` reads, so `v` is still usable
+after the loop.
+
+```paco
+for name in names { print(name) }
+print(names.len());     // `names` was not moved
+```
+
 ### Struct mutability
 
 Mutability is a property of the **binding**, not of the type or its fields.

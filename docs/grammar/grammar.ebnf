@@ -520,6 +520,9 @@ MatchArm = Pattern [ "if" Expr ] "=>" Expr [ "," ] ;
 
 WhileExpr = "while" [ "let" Pattern "=" ] Expr BlockExpr ;
 
+(* `Expr` is a range, an iterator (a value with `next`, which the loop takes
+   over) or a collection with `iter`, which the loop calls first; spec
+   "Iterating with `for`". *)
 ForExpr = "for" Pattern "in" Expr BlockExpr ;
 
 LoopExpr = "loop" BlockExpr ;
