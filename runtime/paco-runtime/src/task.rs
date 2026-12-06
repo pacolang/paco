@@ -222,3 +222,23 @@ pub(crate) enum TaskPoll {
     Suspended,
     Finished,
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::Runtime;
+
+    #[test]
+    fn an_abandoned_task_leaves_no_reference_to_its_yielder_slot() {
+        let runtime = Runtime::new(1);
+        let task = runtime.spawn_raw(
+            || {
+                crate::abandon("mid-task".to_string());
+            },
+            Box::new(|_| {}),
+        );
+        runtime.run_until_idle();
+        assert_eq!(Arc::strong_count(&task.yielder), 1);
+    }
+}
