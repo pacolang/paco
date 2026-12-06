@@ -1,0 +1,134 @@
+# Changelog
+
+Every notable change to paco is recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and paco uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). One version
+covers the compiler, the runtime and the standard library; `paco --version`
+prints it.
+
+## [0.1.0-beta.1] - Unreleased
+
+The first release. The entries below are the changes made for it under the
+[First beta](https://github.com/pacolang/paco/milestone/7) milestone; what the
+language and the toolchain do as a whole is in the README and
+`docs/design/spec.md`.
+
+### Added
+
+- Release archives for Linux (`x86_64`, `aarch64`), macOS (Apple silicon,
+  Intel) and Windows (`x86_64`), with their SHA-256 sums in `SHA256SUMS`
+  ([#152](https://github.com/pacolang/paco/issues/152)).
+- `paco --version` ([#153](https://github.com/pacolang/paco/issues/153)).
+- `paco new <name>` and `paco mod init <module-path>`
+  ([#149](https://github.com/pacolang/paco/issues/149)).
+- `#[bench]` functions, which take a `&mut Bencher`, run by
+  `paco test --bench` ([#150](https://github.com/pacolang/paco/issues/150)).
+- `env::exit(code)`, which flushes stdout and ends the process with that
+  status ([#117](https://github.com/pacolang/paco/issues/117)).
+- `+` on two strings makes a new string
+  ([#165](https://github.com/pacolang/paco/issues/165)).
+- `string::clone()` ([#168](https://github.com/pacolang/paco/issues/168)).
+- The compound assignments `+= -= *= /= %= &= |= ^= <<= >>=`
+  ([#166](https://github.com/pacolang/paco/issues/166)).
+- `for x in v` over a `Vec<T>` or a `[]T`
+  ([#162](https://github.com/pacolang/paco/issues/162)).
+
+### Changed
+
+- A numeric literal takes its type from its context (`x + 1` with `x: i32`),
+  and is `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`
+  ([#182](https://github.com/pacolang/paco/issues/182)).
+- `Map::get`, `Map::contains_key` and `Set::contains` borrow the key:
+  `m.get(&k)` ([#168](https://github.com/pacolang/paco/issues/168)).
+- Calling `rt_wait_fd` requires `unsafe`
+  ([#148](https://github.com/pacolang/paco/issues/148)).
+- `spawn`, `spawn_blocking` and `Sender::send` reject a borrow held in a
+  tuple, struct, enum or generic argument, not only a bare one
+  ([#142](https://github.com/pacolang/paco/issues/142)).
+- A failed allocation aborts instead of returning null, and `slice_of_zeros`
+  with a negative length is a located panic
+  ([#143](https://github.com/pacolang/paco/issues/143)).
+- In a paco built without the LLVM backend, `paco build --release` builds
+  with Cranelift and says so on stderr; an explicit `--backend llvm` still
+  fails. Cranelift release builds are optimized (`opt_level=speed`)
+  ([#157](https://github.com/pacolang/paco/issues/157)).
+- `paco doc` reports that it is not implemented
+  ([#150](https://github.com/pacolang/paco/issues/150)).
+
+### Fixed
+
+- A task that suspends inside an `iter fn` no longer corrupts its worker's
+  generator and panic state
+  ([#140](https://github.com/pacolang/paco/issues/140)).
+- A task that suspends mid-gradient no longer corrupts other tasks' autodiff
+  tapes ([#141](https://github.com/pacolang/paco/issues/141)).
+- A string, `Vec`, struct, tuple or enum returned from a spawned task arrives
+  intact through `join()`
+  ([#183](https://github.com/pacolang/paco/issues/183)).
+- A long-running program's `print` output reaches a file or a pipe while it
+  runs: stdout is flushed whenever the runtime is about to wait
+  ([#188](https://github.com/pacolang/paco/issues/188)).
+- An abandoned task no longer leaks its yielder slot
+  ([#191](https://github.com/pacolang/paco/issues/191)).
+- `string` and `bool` satisfy `Ord`, so a generic `T: Ord` function and
+  `Vec::sort` take them, and strings compare with `<`, `<=`, `>`, `>=`
+  ([#76](https://github.com/pacolang/paco/issues/76)).
+- A `match` covering every variant nested inside `Err(..)` is exhaustive, and
+  a missing nested arm is reported as the whole value
+  ([#177](https://github.com/pacolang/paco/issues/177)).
+- `paco test` honours `#[should_panic]`; on a function without `#[test]` it is
+  `PACO-E1004` ([#197](https://github.com/pacolang/paco/issues/197)).
+
+### Known limitations
+
+Open in the First beta milestone when this release was cut:
+
+- The release archives have no LLVM backend
+  ([#157](https://github.com/pacolang/paco/issues/157)), and CI never
+  compiles it ([#192](https://github.com/pacolang/paco/issues/192)).
+- A directory is not a module: `use util;` reads only `util.paco`
+  ([#175](https://github.com/pacolang/paco/issues/175)).
+- `dyn Trait` is not implemented
+  ([#176](https://github.com/pacolang/paco/issues/176)).
+- `&pat` and `&mut pat` patterns don't parse
+  ([#108](https://github.com/pacolang/paco/issues/108)).
+- A `Map` or a `Set` cannot be iterated, and `for` takes a name where the
+  grammar takes a pattern ([#164](https://github.com/pacolang/paco/issues/164)).
+- A range is only accepted right after `for ... in`
+  ([#167](https://github.com/pacolang/paco/issues/167)).
+- `Option` and `Result` have no combinators such as `unwrap_or`, `map` or
+  `ok_or` ([#169](https://github.com/pacolang/paco/issues/169)).
+- `string` has no methods to split, trim, search or parse text
+  ([#170](https://github.com/pacolang/paco/issues/170)).
+- `Vec` has no `pop`, `remove`, `insert`, `clear`, `contains` or `sort`
+  ([#201](https://github.com/pacolang/paco/issues/201)).
+- A program cannot read stdin or write a file
+  ([#171](https://github.com/pacolang/paco/issues/171)).
+- Only `Display` and `Copy` are derivable; `#[derive(Clone)]` and
+  `#[derive(Eq)]` fail ([#178](https://github.com/pacolang/paco/issues/178)).
+- A `T: Clone` bound, or any prelude trait bound, never provides the trait's
+  method ([#208](https://github.com/pacolang/paco/issues/208)).
+- `let mut v = Vec::new(); v.push(1);` crashes the compiler: a generic type
+  inferred only from later use reaches codegen
+  ([#199](https://github.com/pacolang/paco/issues/199)).
+- A type error in a prelude method is never reported; the program gets an
+  internal compiler error naming a different function
+  ([#209](https://github.com/pacolang/paco/issues/209)).
+- One type error in a `match` scrutinee is reported again for every arm and
+  binding ([#179](https://github.com/pacolang/paco/issues/179)).
+- `match` on a borrowed enum parameter needs `*`, and the error doesn't say so
+  ([#202](https://github.com/pacolang/paco/issues/202)).
+- A `&self` method call moves a local whose type comes from a builtin or a
+  generic call ([#185](https://github.com/pacolang/paco/issues/185)).
+- A local moved on only some branches is rejected
+  ([#200](https://github.com/pacolang/paco/issues/200)).
+- Passing an `Arc` clone to two spawned tasks segfaults the program after
+  `main` finishes ([#205](https://github.com/pacolang/paco/issues/205)).
+- `Mutex` can't update its value atomically: `lock()` returns a copy
+  ([#206](https://github.com/pacolang/paco/issues/206)).
+- A panicking task leaks everything it owns, sockets included
+  ([#144](https://github.com/pacolang/paco/issues/144)).
+- The TCP API can't report an error: a busy port panics with no location
+  ([#189](https://github.com/pacolang/paco/issues/189)).
+
+[0.1.0-beta.1]: https://github.com/pacolang/paco/releases/tag/v0.1.0-beta.1
