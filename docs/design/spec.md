@@ -618,7 +618,9 @@ compiler rather than through a `methods` block in the standard library. `1 + 2`,
 `a == b` and `n.to_string()` work on primitives because the compiler knows they
 do, not because someone wrote `methods i64 { ... }`. A user-defined type
 satisfies the same traits the ordinary way, by having the methods (§6), and
-becomes indistinguishable at the use site.
+becomes indistinguishable at the use site. `string` satisfies `Add`: `a + b` on
+two strings is a new string holding `a`'s bytes followed by `b`'s, and both
+operands are only read, so neither is moved.
 
 An overloaded binary operator `a op b` is the call `a.method(b)`, and its operands
 follow the method's parameters: the left operand is borrowed for a `&self`

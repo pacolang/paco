@@ -1,1 +1,2 @@
-error[PACO-E0334] input.paco:2:13: `string` has no `add` method; this operator requires one
+error[PACO-E0301] input.paco:2:13: type mismatch: `+` joins two strings, found string and i64
+  note: convert the right operand first: `x.to_string()`

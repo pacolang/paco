@@ -1,0 +1,35 @@
+use stdlib::string;
+
+const PREFIX: string = "con" + "st";
+const LABEL: string = PREFIX + ":";
+
+fn greet(name: string) -> string {
+    "hello, " + name + "!"
+}
+
+fn main() {
+    let a = "x";
+    let b = a + "y";
+    print(b);
+    print("n=" + 3.to_string());
+
+    let mid = "b";
+    print("a" + mid + "c");
+    print(mid);
+    print(a + b);
+
+    let accent = "café" + " ☕";
+    print(accent);
+    print(accent.as_bytes().len());
+    print(greet("ü"));
+    print(LABEL);
+    print(comptime { "comp" + "time" });
+
+    let mut acc = "";
+    let mut i: i64 = 0;
+    while i < 1000 {
+        acc = acc + "ab" + i.to_string();
+        i = i + 1;
+    }
+    print(acc.as_bytes().len());
+}

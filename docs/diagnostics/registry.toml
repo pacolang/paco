@@ -181,7 +181,7 @@ An operator or assignment received operands whose types do not agree. Paco has \
 no implicit conversion between numeric types, and none at all between a numeric \
 type and `string`."""
 cause = "One operand's type is not compatible with the other's, and no implicit conversion exists to bridge them."
-fix = "Convert explicitly with `as`, or change one side so the types agree. Even widening needs an explicit `as`."
+fix = "Convert explicitly with `as` (or `.to_string()` to join a value to a `string`), or change one side so the types agree. Even widening needs an explicit `as`."
 spec_ref = "docs/design/spec.md#9-ergonomics--performance-feature-10"
 adr_ref = "docs/design/decisions/0014-reduced-precision-floats.md"
 introduced_in = "phase-2"

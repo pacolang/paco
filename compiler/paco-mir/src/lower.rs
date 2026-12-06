@@ -3946,6 +3946,7 @@ fn fold_binary(op: BinaryOp, left: Constant, right: Constant) -> Constant {
         (BinaryOp::Rem, Constant::Float(l, width), Constant::Float(r, _)) => {
             Constant::Float(width.round(f64::from_bits(l) % f64::from_bits(r)).to_bits(), width)
         }
+        (BinaryOp::Add, Constant::Str(l), Constant::Str(r)) => Constant::Str(l + &r),
         (BinaryOp::And, Constant::Bool(l), Constant::Bool(r)) => Constant::Bool(l && r),
         (BinaryOp::Or, Constant::Bool(l), Constant::Bool(r)) => Constant::Bool(l || r),
         (BinaryOp::Eq, Constant::Bool(l), Constant::Bool(r)) => Constant::Bool(l == r),
