@@ -726,6 +726,10 @@ Any function can be a task. No need to mark it `async`. When `compute` makes a
 blocking call, the scheduler simply runs another task in the meantime. Tasks are
 cheap (stacks that grow on demand), so spawning thousands is normal.
 
+`spawn f(args)` evaluates `args` in the spawning task, as an ordinary call
+would, and the new task runs `f` with their values. `spawn hold(a.clone())`
+hands the task a clone of `a`; `a` itself stays with the spawner.
+
 ### Panic in tasks: isolate, don't crash
 
 **Decision: a panic inside a task brings down only that task, not the whole
