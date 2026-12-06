@@ -1,0 +1,41 @@
+fn main() {
+    let mut numbers: Vec<string> = Vec::new();
+    for i in 0..40 {
+        numbers.push(int_to_string((i * 17) % 40));
+    }
+    numbers.sort();
+    let mut ok = numbers.len() == 40;
+    for i in 1..numbers.len() {
+        if numbers[i - 1] > numbers[i] {
+            ok = false;
+        }
+    }
+    print(ok);
+    print(numbers[0]);
+    print(numbers[1]);
+    print(numbers[2]);
+    print(numbers[13]);
+    print(numbers[39]);
+
+    let mut words: Vec<string> = Vec::new();
+    words.push("pear");
+    words.push("é");
+    words.push("apple");
+    words.push("Apple");
+    words.push("");
+    words.push("fig");
+    words.sort();
+    for i in 0..words.len() {
+        print(words[i]);
+    }
+
+    let mut flags: Vec<bool> = Vec::new();
+    flags.push(true);
+    flags.push(false);
+    flags.push(true);
+    flags.push(false);
+    flags.sort();
+    for i in 0..flags.len() {
+        print(flags[i]);
+    }
+}

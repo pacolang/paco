@@ -103,9 +103,9 @@ doesn't compile or that contradicts the design.
 - **Strings**: always valid UTF-8. `s.len()` counts **bytes**; `s.chars()`
   iterates characters; `s.bytes()` iterates bytes. Byte slicing validates
   character boundaries. `==` on strings compares by **value** (contents), not by
-  pointer. `a + b` on two strings is a new string; neither operand is moved.
-  `s.clone()` is an independent copy. `Map::get`/`contains_key` and
-  `Set::contains` borrow the key: `m.get(&k)`.
+  pointer; `<`/`>` order them byte by byte. `a + b` on two strings is a new
+  string; neither operand is moved. `s.clone()` is an independent copy.
+  `Map::get`/`contains_key` and `Set::contains` borrow the key: `m.get(&k)`.
 - **Doc comments**: `///` above the declaration; examples in fenced ```paco blocks.
 ## 3. Project commands
  

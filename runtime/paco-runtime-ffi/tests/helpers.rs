@@ -189,6 +189,10 @@ fn string_helpers_follow_utf8_boundaries() {
         assert_eq!(out, "é€\nabcd\nx\né\n😀\ntrue\n");
         assert_eq!(paco_string_eq(&str_of(b"ab"), &str_of(b"ab")), 1);
         assert_eq!(paco_string_eq(&str_of(b"ab"), &str_of(b"ac")), 0);
+        assert_eq!(paco_string_cmp(&str_of(b"ab"), &str_of(b"ac")), -1);
+        assert_eq!(paco_string_cmp(&str_of(b"ab"), &str_of(b"ab")), 0);
+        assert_eq!(paco_string_cmp(&str_of(b"b"), &str_of(b"ab")), 1);
+        assert_eq!(paco_string_cmp(&str_of(b"a"), &str_of(b"ab")), -1);
     }
 }
 

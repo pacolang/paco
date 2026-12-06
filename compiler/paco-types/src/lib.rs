@@ -812,7 +812,7 @@ fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&Fu
                 matches!(ty, Type::Int(width) if width.is_signed())
                     || matches!(ty, Type::Float(w) if w.has_arithmetic())
             }
-            "Ord" => arithmetic(ty) || matches!(ty, Type::Char | Type::Bool),
+            "Ord" => arithmetic(ty) || matches!(ty, Type::Char | Type::Bool | Type::String),
             "Hash" => !matches!(ty, Type::Float(_)),
             "Copy" => !matches!(ty, Type::String),
             _ => true,
@@ -6348,7 +6348,7 @@ fn infer_ordering(
     {
         reporter.push(fp8_arithmetic_diagnostic(span, *width));
         Type::Error
-    } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool)
+    } else if (matches!(&left_ty, Type::Int(_) | Type::Char | Type::Float(_) | Type::Bool | Type::String)
         && compatible(&left_ty, &right_ty))
         || (matches!(&left_ty, Type::Generic(_))
             && left_ty == right_ty
