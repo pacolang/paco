@@ -203,7 +203,7 @@ status = "active"
 lint = "use-after-move"
 
 [L0002]
-message_template = "`{name}` is a bare reference; wrap it in `Arc` to share it with a spawned task"
+message_template = "`{name}` is or holds a bare reference; wrap it in `Arc` to share it with another task"
 severity = "error"
 explanation = """
 A `&T` borrow is only valid for the lifetime of its owner's stack frame. A \
@@ -211,7 +211,7 @@ spawned task may run concurrently with, or outlive, the frame that took the \
 borrow, so the borrow checker cannot prove it stays valid on the other side. \
 `Arc<T>` is an owned, reference-counted value — not a borrow — so it crosses \
 the boundary safely."""
-cause = "A bare `&T` (not wrapped in `Arc<T>`) was captured by a `spawn` expression or sent as the value argument to `Sender::send`."
+cause = "A `spawn` argument, a local captured by `spawn` or `spawn_blocking`, or the value passed to `Sender::send` is a bare `&T`, or holds one in a tuple, a slice, a struct or enum field, or a generic argument such as `Option<&T>`."
 fix = "Wrap the value in `Arc::new(...)` before capturing it in `spawn` or sending it over a channel."
 spec_ref = "docs/design/spec.md#8-concurrency-tasks-generators-and-channels-features-3-11-12"
 adr_ref = "docs/design/decisions/0001-memory-model.md"

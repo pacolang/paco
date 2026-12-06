@@ -1582,8 +1582,14 @@ fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut Ownership
         // call (which only borrows it for that one invocation) the
         // task outlives this call and needs to own it.
         for arg in args {
-            check_shared_without_sync_capture(arg, span, state, reporter);
+            match bare_reference(arg, program, state) {
+                Some(direct) => {
+                    report_bare_reference(&paco_syntax::fmt::format_expr(arg), direct, expr_span(arg), reporter);
+                }
+                None => check_shared_without_sync_capture(arg, span, program, state, reporter),
+            }
         }
+        check_shared_without_sync_capture(callee, span, program, state, reporter);
         if matches!(callee.as_ref(), Expr::Ident(..)) && state.get(callee).is_some() {
             consume_expr(callee, program, state, reporter);
         } else {
@@ -1606,7 +1612,7 @@ fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut Ownership
         }
         return;
     }
-    check_shared_without_sync_capture(expr, span, state, reporter);
+    check_shared_without_sync_capture(expr, span, program, state, reporter);
     consume_expr(expr, program, state, reporter);
     let mut uses = HashMap::new();
     collect_expr_uses(expr, &program.locals, &mut uses);
@@ -1704,7 +1710,7 @@ fn check_call(callee: &Expr, args: &[Expr], program: &Program, state: &mut Owner
     } else if name == "spawn_blocking"
         && let [Expr::Closure { body, span, .. }] = args
     {
-        check_shared_without_sync_capture(body, *span, state, reporter);
+        check_shared_without_sync_capture(body, *span, program, state, reporter);
     }
     let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
     if name == "print" || program.test_asserts.contains(name) {
@@ -1789,13 +1795,9 @@ fn check_method_call(
     if method == "send"
         && receiver_ty.as_ref().and_then(type_name).as_deref() == Some("Sender")
         && let Some(value_arg) = args.first()
-        && matches!(expr_ty(value_arg, program, state), Some(Ty::Borrow { .. }))
+        && let Some(direct) = bare_reference(value_arg, program, state)
     {
-        reporter.push(Diagnostic::error(
-            "shared-without-sync",
-            expr_span(value_arg),
-            "cannot send a bare reference over a channel; wrap it in `Arc` to share it with another task",
-        ));
+        report_bare_reference(&paco_syntax::fmt::format_expr(value_arg), direct, expr_span(value_arg), reporter);
     }
     let signature = method_signature(receiver, method, program, state);
     let receiver_is_copy = typed_copy(receiver, program, state)
@@ -2973,22 +2975,96 @@ fn collect_statement_uses(statement: &Stmt, locals: &Locals, uses: &mut HashMap<
 
 /// ADR: a bare `&T` cannot safely cross into a spawned task — its lifetime is
 /// tied to the spawning stack frame, which the task may outlive or run
-/// alongside. `Arc<T>` (an owned value, not a borrow) is the sanctioned
-/// escape hatch, so it never trips this check.
-fn check_shared_without_sync_capture(expr: &Expr, span: Span, state: &OwnershipState, reporter: &mut Reporter) {
-    let mut uses = HashMap::new();
-    collect_expr_uses(expr, &state.locals, &mut uses);
-    let mut captured: Vec<&BindingState> = uses.keys().filter_map(|id| state.binding_by_id(Some(*id))).collect();
-    captured.sort_by(|left, right| left.name.cmp(&right.name));
-    for binding in captured {
-        if matches!(binding.ty, Some(Ty::Borrow { .. })) {
-            reporter.push(Diagnostic::error(
-                "shared-without-sync",
-                span,
-                format!("`{}` is a bare reference; wrap it in `Arc` to share it with a spawned task", binding.name),
-            ));
+/// alongside. That holds for a borrow nested in a tuple, a slice, a generic
+/// argument (`Option<&T>`) or a field as much as for a bare one. `Arc<T>` (an
+/// owned value, not a borrow) is the sanctioned escape hatch, so it never
+/// trips this check.
+fn check_shared_without_sync_capture(
+    expr: &Expr,
+    span: Span,
+    program: &Program,
+    state: &OwnershipState,
+    reporter: &mut Reporter,
+) {
+    struct Captures<'p, 's> {
+        program: &'p Program,
+        state: &'s OwnershipState,
+        found: std::collections::BTreeMap<String, bool>,
+    }
+    impl Visit for Captures<'_, '_> {
+        fn visit_expr(&mut self, expr: &Expr) {
+            if let Some(binding) = self.state.get(expr)
+                && let Some(direct) = bare_reference(expr, self.program, self.state)
+            {
+                self.found.insert(binding.name.clone(), direct);
+            }
+            walk_expr(self, expr);
         }
     }
+    let mut captures = Captures { program, state, found: Default::default() };
+    captures.visit_expr(expr);
+    for (name, direct) in captures.found {
+        report_bare_reference(&name, direct, span, reporter);
+    }
+}
+
+/// A value of `expr`'s type crossing into another task: `Some(true)` when it
+/// is a borrow, `Some(false)` when it holds one, `None` when it holds none.
+fn bare_reference(expr: &Expr, program: &Program, state: &OwnershipState) -> Option<bool> {
+    if let Some(ty) = program.expr_types.get(&(expr as *const Expr)) {
+        return type_holds_borrow(ty, program).then_some(matches!(ty, paco_types::Type::Borrow { .. }));
+    }
+    let ty = expr_ty(expr, program, state)?;
+    ty_holds_borrow(&ty, program, &mut HashSet::new()).then_some(matches!(ty, Ty::Borrow { .. }))
+}
+
+fn type_holds_borrow(ty: &paco_types::Type, program: &Program) -> bool {
+    use paco_types::Type;
+    match ty {
+        Type::Borrow { .. } => true,
+        Type::Tuple(items) => items.iter().any(|item| type_holds_borrow(item, program)),
+        Type::Slice(item) => type_holds_borrow(item, program),
+        Type::Struct(name, args) | Type::Enum(name, args) => {
+            args.iter().any(|arg| type_holds_borrow(arg, program))
+                || named_type_holds_borrow(name, program, &mut HashSet::new())
+        }
+        _ => false,
+    }
+}
+
+fn ty_holds_borrow(ty: &Ty, program: &Program, seen: &mut HashSet<String>) -> bool {
+    match ty {
+        Ty::Borrow { .. } => true,
+        Ty::Tuple(items, _) => items.iter().any(|item| ty_holds_borrow(item, program, seen)),
+        Ty::Slice(item, _) => ty_holds_borrow(item, program, seen),
+        Ty::Path(path, _) => named_type_holds_borrow(&path.join("::"), program, seen),
+        Ty::Generic { path, args, .. } => {
+            args.iter().any(|arg| ty_holds_borrow(arg, program, seen))
+                || named_type_holds_borrow(&path.join("::"), program, seen)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a field of struct `name`, or of a variant of enum `name`, is
+/// declared with a borrow. A type parameter's argument is checked by the
+/// caller; `seen` stops a recursive type.
+fn named_type_holds_borrow(name: &str, program: &Program, seen: &mut HashSet<String>) -> bool {
+    if !seen.insert(name.to_string()) {
+        return false;
+    }
+    let fields = program.fields.iter().filter(|((owner, _), _)| owner == name).map(|(_, ty)| ty);
+    let variants = program.variants.iter().filter(|((owner, _), _)| owner == name).flat_map(|(_, tys)| tys);
+    fields.chain(variants).any(|ty| ty_holds_borrow(ty, program, seen))
+}
+
+fn report_bare_reference(name: &str, direct: bool, span: Span, reporter: &mut Reporter) {
+    let verb = if direct { "is" } else { "holds" };
+    reporter.push(Diagnostic::error(
+        "shared-without-sync",
+        span,
+        format!("`{name}` {verb} a bare reference; wrap it in `Arc` to share it with another task"),
+    ));
 }
 
 fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, usize>) {
