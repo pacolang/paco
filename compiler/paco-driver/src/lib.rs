@@ -604,15 +604,29 @@ struct ModuleContext<'a> {
     drops: paco_borrow::DropPlan<'a>,
 }
 
-fn lower_prelude_module(
-    prelude_module: &Module,
-) -> Option<(paco_types::TypedModule<'_>, paco_borrow::DropPlan<'_>, paco_mir::TypeRegistry<'_>)> {
+/// Type- and borrow-checks the prelude. Its errors go to `reporter`, at
+/// their place in `stdlib/core`, and stop the build: a prelude left out of
+/// lowering would instead fail later, as an internal error naming whichever
+/// prelude method the program needed first. Its warnings are the standard
+/// library's, not the program's to act on, and stay unreported.
+fn check_prelude_module<'a>(
+    prelude_module: &'a Module,
+    reporter: &mut Reporter,
+) -> Result<(paco_types::TypedModule<'a>, paco_borrow::DropPlan<'a>, paco_mir::TypeRegistry<'a>), ()> {
     let mut prelude_reporter = Reporter::new();
-    let prelude_typed = paco_types::infer_module_with_imports(prelude_module, &[], &mut prelude_reporter).ok()?;
-    let prelude_drops =
-        paco_borrow::analyze_typed_module(prelude_module, &[], Some(&prelude_typed), &mut prelude_reporter).ok()?;
-    let prelude_registry = paco_mir::TypeRegistry::from_module_with_imports(prelude_module, &[]);
-    Some((prelude_typed, prelude_drops, prelude_registry))
+    let checked =
+        paco_types::infer_module_with_imports(prelude_module, &[], &mut prelude_reporter).ok().and_then(|typed| {
+            let drops =
+                paco_borrow::analyze_typed_module(prelude_module, &[], Some(&typed), &mut prelude_reporter).ok()?;
+            Some((typed, drops))
+        });
+    for diagnostic in prelude_reporter.diagnostics() {
+        if diagnostic.severity() == Severity::Error {
+            reporter.push(diagnostic.clone());
+        }
+    }
+    let (typed, drops) = checked.ok_or(())?;
+    Ok((typed, drops, paco_mir::TypeRegistry::from_module_with_imports(prelude_module, &[])))
 }
 
 /// A function/method is "generic" (needs `generic-function-codegen`'s
@@ -1773,8 +1787,8 @@ fn module_contexts<'a>(
     }
     if !discovered.iter().any(|discovered_file| discovered_file.qualifier == "core")
         && let Some(prelude_module) = prelude
-        && let Some((typed, drops, registry)) = lower_prelude_module(prelude_module)
     {
+        let (typed, drops, registry) = check_prelude_module(prelude_module, reporter)?;
         contexts.push(ModuleContext { module: prelude_module, qualifier: String::new(), typed, registry, drops });
     }
     Ok(contexts)
@@ -2000,6 +2014,12 @@ fn check_parsed_module(
     }
     let prelude = load_prelude(&mut sources)?;
     let (module, prelude) = if is_prelude_file(file) { (prelude.unwrap_or(module), None) } else { (module, prelude) };
+    if !discovered.iter().any(|discovered_file| discovered_file.qualifier == "core")
+        && let Some(prelude_module) = &prelude
+        && check_prelude_module(prelude_module, &mut reporter).is_err()
+    {
+        return Err(emit(&reporter, &sources));
+    }
     let mut imports = visible_imports(&module, &discovered);
     if let Some(prelude_module) = &prelude {
         imports.push((String::new(), prelude_module));

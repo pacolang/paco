@@ -38,6 +38,7 @@ mod new_command;
 mod numerics;
 mod operator_overloading;
 mod paco_test_command;
+mod prelude_errors;
 mod reduced_floats;
 mod run_cache;
 mod run_command;
