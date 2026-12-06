@@ -1,0 +1,18 @@
+enum E {
+    A,
+    B(i64),
+}
+
+fn show(r: Result<i64, E>) {
+    match r {
+        Ok(n) => print(n),
+        Err(E::A) => print("a"),
+        Err(E::B(c)) => print(c),
+    }
+}
+
+fn main() {
+    show(Ok(1));
+    show(Err(E::A));
+    show(Err(E::B(7)))
+}

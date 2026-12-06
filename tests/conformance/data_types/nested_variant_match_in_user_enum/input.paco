@@ -1,0 +1,23 @@
+enum E {
+    A,
+    B(i64),
+}
+
+enum W {
+    One(E),
+    Two,
+}
+
+fn show(w: W) {
+    match w {
+        W::One(E::A) => print("a"),
+        W::One(E::B(n)) => print(n),
+        W::Two => print("two"),
+    }
+}
+
+fn main() {
+    show(W::One(E::A));
+    show(W::One(E::B(7)));
+    show(W::Two)
+}

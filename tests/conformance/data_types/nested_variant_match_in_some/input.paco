@@ -1,0 +1,18 @@
+enum E {
+    A,
+    B(i64),
+}
+
+fn show(o: Option<E>) {
+    match o {
+        Some(E::A) => print("a"),
+        Some(E::B(n)) => print(n),
+        None => print("none"),
+    }
+}
+
+fn main() {
+    show(Some(E::A));
+    show(Some(E::B(7)));
+    show(None)
+}
