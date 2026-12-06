@@ -529,15 +529,41 @@ fn run_cache() -> cache::Cache {
 /// compile-time output, then the program's, and its exit status (`None`
 /// when a signal ended it).
 pub fn run_program(file: &std::path::Path, args: &[String]) -> Result<(DriverOutput, Option<i32>), String> {
+    run_program_in(file, args, std::path::Path::new("."), &[])
+}
+
+/// [`run_program`] with `dir` as the program's working directory and
+/// `stdin` piped to it.
+pub fn run_program_in(
+    file: &std::path::Path,
+    args: &[String],
+    dir: &std::path::Path,
+    stdin: &[u8],
+) -> Result<(DriverOutput, Option<i32>), String> {
     let cache = run_cache();
     let entry = build_cached(file, &cache, &compiler_identity())?;
-    let output = std::process::Command::new(&entry.binary)
-        .args(args)
-        .output()
+    let output = output_with_stdin(std::process::Command::new(&entry.binary).args(args).current_dir(dir), stdin)
         .map_err(|error| format!("failed to run `{}`: {error}", entry.binary.display()))?;
     let stdout = entry.stdout + &String::from_utf8_lossy(&output.stdout);
     let stderr = entry.stderr + &String::from_utf8_lossy(&output.stderr);
     Ok((DriverOutput { stdout, stderr }, output.status.code()))
+}
+
+/// Runs `command` to completion with `stdin` written to its standard input
+/// through a pipe, capturing its standard output and error.
+pub fn output_with_stdin(command: &mut std::process::Command, stdin: &[u8]) -> std::io::Result<std::process::Output> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let mut pipe = child.stdin.take().expect("stdin was just piped");
+    std::thread::scope(|scope| {
+        // A program may exit without reading all of its input: the write
+        // failing then is not an error.
+        scope.spawn(move || {
+            let _ = pipe.write_all(stdin);
+        });
+        child.wait_with_output()
+    })
 }
 
 /// `paco run` from the command line: builds `file`, then becomes the

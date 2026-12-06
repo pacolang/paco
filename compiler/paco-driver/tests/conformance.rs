@@ -79,7 +79,10 @@ fn conformance_tests() {
 /// `paco run` against the golden output, then every `paco build` leg and,
 /// for a `comptime_differential` case, its all-`comptime` variant.
 fn check_run(test: &GoldenTest) {
-    let (output, status) = match paco_driver::run_program(&test.input, &[]) {
+    let work = work_dir(&test.path, "run");
+    let ran = paco_driver::run_program_in(&test.input, &[], &work, &stdin_of(&test.path));
+    let _ = fs::remove_dir_all(&work);
+    let (output, status) = match ran {
         Err(err) if !crate::llvm_backend() && err.contains(LLVM_MISSING) => {
             println!("Skipping test: {} (needs the LLVM backend)", test.path.display());
             return;
@@ -200,13 +203,7 @@ fn build_and_run(
     link: LinkChoice,
     source: Option<&str>,
 ) -> Option<LegOutput> {
-    let work = std::env::temp_dir().join(format!(
-        "paco-conformance-{}-{}-{leg}",
-        std::process::id(),
-        test_dir.file_name().expect("case directory should have a name").to_string_lossy()
-    ));
-    let _ = fs::remove_dir_all(&work);
-    copy_dir(test_dir, &work);
+    let work = work_dir(test_dir, leg);
     let input = work.join("input.paco");
     if let Some(source) = source {
         fs::write(&input, source).expect("test source should be writable");
@@ -234,13 +231,35 @@ fn build_and_run(
         }
         panic!("`paco build` ({leg}) failed for {}: {err}", test_dir.display());
     }
-    let output = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
-        .output()
-        .expect("compiled binary should run");
+    let output = paco_driver::output_with_stdin(
+        Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).current_dir(&work),
+        &stdin_of(test_dir),
+    )
+    .expect("compiled binary should run");
     let _ = fs::remove_dir_all(&work);
     let text =
         |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
     Some(LegOutput { stdout: text(&output.stdout), stderr: text(&output.stderr), status: output.status.code() })
+}
+
+/// A fresh copy of the case directory for one run, which is also the
+/// program's working directory: the program reads its fixture files by
+/// their own names, and what it writes stays apart from the other runs.
+fn work_dir(test_dir: &Path, leg: &str) -> std::path::PathBuf {
+    let work = std::env::temp_dir().join(format!(
+        "paco-conformance-{}-{}-{leg}",
+        std::process::id(),
+        test_dir.file_name().expect("case directory should have a name").to_string_lossy()
+    ));
+    let _ = fs::remove_dir_all(&work);
+    copy_dir(test_dir, &work);
+    work
+}
+
+/// The case's `input.stdin`, piped to every run of the program; empty when
+/// there is none.
+pub fn stdin_of(test_dir: &Path) -> Vec<u8> {
+    fs::read(test_dir.join("input.stdin")).unwrap_or_default()
 }
 
 fn copy_dir(from: &Path, to: &Path) {

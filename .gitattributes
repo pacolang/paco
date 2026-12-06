@@ -2,3 +2,7 @@
 # compared against are always compared with LF; checking them out with
 # CRLF on Windows breaks that comparison.
 * text=auto eol=lf
+
+# What a conformance program reads on stdin is piped to it byte for byte,
+# line endings included.
+tests/conformance/**/input.stdin -text

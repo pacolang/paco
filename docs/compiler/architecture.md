@@ -1064,10 +1064,14 @@ The compiler ships four test bucket kinds, all run by `cargo test`:
    diffs the actual stderr against the expected one. Tests are pinned to
    diagnostic *codes*, not exact wording, where possible, so that error
    prose can be improved without churn.
-3. **Run-output tests.** A `.paco` program plus a `.out` file with expected
-   stdout. The harness builds and runs the binary; the output must match.
-   These live in `tests/conformance/run_output/` and are meant to grow into a
-   canonical, realistic corpus over time.
+3. **Run-output tests.** A case directory under `tests/conformance/` holds
+   `input.paco`, its `expected.stdout` (and `expected.stderr`, the exit
+   status in `flags.toml`), and any files it reads. The harness builds and
+   runs the binary in a fresh copy of that directory, so the program names
+   its files relative to the case and what it writes stays apart from the
+   other runs, with the case's `input.stdin`, if any, piped to it; the
+   output must match. They are meant to grow into a canonical, realistic
+   corpus over time.
 4. **Differential tests.** Every conformance program runs through Cranelift
    and LLVM, debug and release, statically and dynamically linked, and every
    output must equal the others and the case's hand-reviewed expected output
