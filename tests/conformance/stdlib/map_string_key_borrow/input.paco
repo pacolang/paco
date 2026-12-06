@@ -1,0 +1,37 @@
+fn main() {
+    let mut m: Map<string, i64> = Map::new();
+    let k = "key";
+    m.insert(k.clone(), 1);
+    print(m.contains_key(&k));
+    match m.get(&k) {
+        Some(v) => print(v),
+        None => print("missing"),
+    }
+    print(m.contains_key(&"other"));
+
+    let copy = k.clone();
+    print(copy == k);
+    print(k);
+
+    let mut seen: Set<string> = Set::new();
+    let word = "café";
+    seen.insert(word.clone());
+    print(seen.contains(&word));
+    print(seen.contains(&"cafe"));
+
+    let mut i: i64 = 0;
+    while i < 100 {
+        let key: string = "n" + i.to_string();
+        let count = m.get_or_insert(key.clone(), 0);
+        *count = *count + 1;
+        print_if(i == 99, m.contains_key(&key));
+        i = i + 1;
+    }
+    print(m.len());
+}
+
+fn print_if(cond: bool, value: bool) {
+    if cond {
+        print(value);
+    }
+}

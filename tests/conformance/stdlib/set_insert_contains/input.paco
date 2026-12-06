@@ -4,6 +4,6 @@ fn main() {
     s.insert(7);
     s.insert(5);
     print(s.len());
-    print(s.contains(5));
-    print(s.contains(9))
+    print(s.contains(&5));
+    print(s.contains(&9))
 }
