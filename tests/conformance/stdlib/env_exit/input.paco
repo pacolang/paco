@@ -1,12 +1,12 @@
 use stdlib::env;
 
-fn fail(code: i32) {
-    env::exit(code)
+fn fail() {
+    env::exit(3)
 }
 
 fn check(count: i64) {
     if count == 0 {
-        fail(3 as i32);
+        fail();
     }
 }
 

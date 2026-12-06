@@ -602,6 +602,12 @@ pub(crate) fn set_hint(expr: &Expr, ty: Type, context: &mut FunctionContext<'_>)
             | Expr::Try { .. }
             | Expr::Block(_)
             | Expr::Unsafe(..)
+            | Expr::Literal(Literal::Int(_) | Literal::Float(_), _)
+            | Expr::Unary { op: UnaryOp::Neg, .. }
+            | Expr::Binary { .. }
+            | Expr::If { .. }
+            | Expr::Match { .. }
+            | Expr::Tuple(..)
     );
     if consumes && !matches!(ty, Type::Unknown | Type::Error) {
         context.dims.hints.insert(expr as *const Expr, ty);
@@ -610,6 +616,13 @@ pub(crate) fn set_hint(expr: &Expr, ty: Type, context: &mut FunctionContext<'_>)
 
 pub(crate) fn take_hint(expr: &Expr, context: &mut FunctionContext<'_>) -> Option<Type> {
     context.dims.hints.remove(&(expr as *const Expr))
+}
+
+/// `expr`'s hint, left in place: a numeric literal, or an operator over
+/// literals, is typed from it, and re-checking the same node must type it the
+/// same way.
+pub(crate) fn peek_hint(expr: &Expr, context: &FunctionContext<'_>) -> Option<Type> {
+    context.dims.hints.get(&(expr as *const Expr)).cloned()
 }
 
 /// Passes the target type on to the expression that produces the value.

@@ -1,0 +1,53 @@
+struct Pixel {
+    red: u8,
+    alpha: f32,
+}
+
+fn take(x: i32) -> i32 {
+    x + 1
+}
+
+fn byte(b: u8) -> u8 {
+    b
+}
+
+fn scale(x: f32) -> f32 {
+    x * 2.0
+}
+
+fn clamp(x: f32) -> f32 {
+    x.max(0.0)
+}
+
+fn pick<T>(a: T, b: T) -> T {
+    a
+}
+
+fn limit(is_small: bool) -> u8 {
+    if is_small { 10 } else { 200 }
+}
+
+fn main() {
+    print(take(4));
+    print(byte(7));
+    let mut v: Vec<u8> = Vec::new();
+    v.push(1);
+    v.push(2);
+    print(v.len());
+    print(scale(3.0));
+    print(clamp(-1.5));
+
+    let mut pixel = Pixel { red: 1, alpha: 0.5 };
+    pixel.red = 255;
+    pixel.alpha = pixel.alpha * 3.0;
+    print(pixel.red);
+    print(pixel.alpha);
+
+    let n: i32 = 7;
+    print(n * 3 - 1);
+    print(n > 6);
+    print(pick(n, 0));
+    print(limit(true));
+    print(limit(false));
+    print(-128 + take(0) - 1);
+}

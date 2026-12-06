@@ -49,6 +49,9 @@ doesn't compile or that contradicts the design.
   `f64`, `f8e4m3`, `f8e5m2`. `f16`/`bf16` do arithmetic; **FP8 does not** — it is
   storage only, so widen with `as` to compute. **No implicit conversion between
   float types in either direction** — even widening needs an explicit `as`.
+  A numeric *literal* is not a typed value: it takes the type its context
+  expects (`x + 1` with `x: i32`, `take(4)`, `v.push(1)` on a `Vec<u8>`) and is
+  `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`.
 - **FFI**: `extern "C" { fn ...; }` declares foreign functions, all implicitly
   `unsafe fn`. Call them inside `unsafe { }`, which is an expression block. Raw
   pointers `*const T` / `*mut T` are FFI-only — never an escape hatch for

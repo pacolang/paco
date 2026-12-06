@@ -12,6 +12,7 @@ mod generic_enum_variant_layout_inference;
 mod indexing;
 mod infer_module;
 mod named_dims;
+mod numeric_literals;
 mod operator_overloading;
 mod pattern_matching;
 mod question_mark;
