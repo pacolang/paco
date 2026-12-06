@@ -94,7 +94,9 @@ doesn't compile or that contradicts the design.
 - **Metaprogramming**: `comptime` (compile-time execution, type introspection,
   code generation) + special traits (`Add`, `Index`, `Display`, `Iter`...).
   Derives via attribute: `#[derive(Display, Clone, Eq)]`.
-- **Tests**: `#[test]`, `#[bench]`, `#[should_panic]` above the function.
+- **Tests**: `#[test]`, `#[bench]`, `#[should_panic]` above the function, in a
+  `_test.paco` file. A benchmark takes the `Bencher` the attribute brings into
+  scope: `#[bench] fn bench_parse(b: &mut Bencher) { b.iter(|| parse(input)) }`.
 - **Strings**: always valid UTF-8. `s.len()` counts **bytes**; `s.chars()`
   iterates characters; `s.bytes()` iterates bytes. Byte slicing validates
   character boundaries. `==` on strings compares by **value** (contents), not by
@@ -110,7 +112,7 @@ paco build --release        build (optimizing backend)
 paco build --target=<triple>  cross-compilation
 paco check <file>           parse + types + borrow check, no codegen
 paco test [path]            run #[test] functions
-paco bench [path]           run #[bench] functions
+paco test --bench [path]    run #[bench] functions instead, one at a time
 paco fmt <file> [--write]   canonical formatter (non-negotiable)
 paco doc                    generate documentation
 paco clean [file]           wipe build artifacts

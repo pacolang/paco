@@ -1240,7 +1240,13 @@ fn bench_parse(b: &mut Bencher) {
 }
 ```
 
-`paco test` discovers and runs everything. No external framework in the basic case.
+`paco test` discovers the `_test.paco` files and runs their `#[test]` functions;
+`paco test --bench` runs their `#[bench]` functions instead, one at a time. No
+external framework in the basic case.
+
+`b.iter(f)` calls `f` in batches of 1, 2, 4, ... calls until one batch takes at
+least 100 ms (or reaches 2^30 calls), and `paco test --bench` reports that batch's
+time per call and call count, as `<ns> ns/iter (<n> iterations)`.
 
 ---
 
@@ -1359,7 +1365,7 @@ prelude trait rather than to whatever `Add` currently names. See RFC 0022.
 ### Tooling
 
 - `paco fmt` — canonical formatter (non-negotiable).
-- `paco test` — built-in test/benchmark runner.
+- `paco test` — built-in test runner; `paco test --bench` runs the benchmarks.
 - `paco build` — single binary.
 - `paco run [file] [-- args]` — build (cached) and run; same binary as
   `paco build` (RFC 0027). The cache is `PACO_CACHE`, else
