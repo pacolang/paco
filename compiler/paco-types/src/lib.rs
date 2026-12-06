@@ -7257,7 +7257,8 @@ fn receiver_from_param(param: &Param) -> Option<Receiver> {
     }
 }
 
-fn target_type_name(ty: &Type) -> Option<String> {
+/// The name `ty`'s methods are registered under, if it can have any.
+pub fn target_type_name(ty: &Type) -> Option<String> {
     match ty {
         Type::Struct(name, _) | Type::Enum(name, _) => Some(name.clone()),
         Type::Slice(_) => Some(SLICE_TYPE_NAME.to_string()),
