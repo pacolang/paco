@@ -1,0 +1,79 @@
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    let mut m: Map<i64, i64> = Map::new();
+    m.insert(1, 2);
+    for (k, v) in m {
+        print(k + v);
+    }
+
+    let mut words: Vec<string> = Vec::new();
+    words.push("the");
+    words.push("cat");
+    words.push("the");
+    words.push("hat");
+    words.push("the");
+    words.push("hat");
+    let mut counts: Map<string, i64> = Map::new();
+    for word in words {
+        let n = counts.get_or_insert(word, 0);
+        *n = *n + 1;
+    }
+
+    // A map iterates in no particular order, so only order-free facts are printed.
+    let mut total = 0;
+    let mut the = 0;
+    let mut cat = 0;
+    let mut hat = 0;
+    for (word, count) in counts {
+        total = total + count;
+        if word == "the" {
+            the = count;
+        } else if word == "cat" {
+            cat = count;
+        } else if word == "hat" {
+            hat = count;
+        }
+    }
+    print(total);
+    print(the);
+    print(cat);
+    print(hat);
+    print(counts.len());
+
+    let mut colors: Set<string> = Set::new();
+    colors.insert("red");
+    colors.insert("green");
+    colors.insert("red");
+    colors.insert("blue");
+    let mut seen = 0;
+    let mut green = false;
+    for color in colors {
+        seen = seen + 1;
+        if color == "green" {
+            green = true;
+        }
+    }
+    print(seen);
+    print(green);
+    print(colors.len());
+
+    let mut points: Vec<Point> = Vec::new();
+    points.push(Point { x: 1, y: 2 });
+    points.push(Point { x: 3, y: 4 });
+    let mut dot = 0;
+    for Point { x, y } in points {
+        dot = dot + x * y;
+    }
+    print(dot);
+
+    let empty: Map<string, i64> = Map::new();
+    for (k, v) in empty {
+        print(k);
+        print(v);
+    }
+    print(empty.len());
+}

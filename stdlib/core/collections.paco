@@ -125,7 +125,7 @@ pub struct Vec<T> {
     }
 }
 
-/// The elements of a `Vec` or a slice in order, as `iter` returns them.
+/// What a collection's `iter` returns: a copy of its elements, walked in order.
 pub struct SliceIter<T> {
     data: []T,
     pos: i64,
@@ -162,6 +162,32 @@ pub struct Map<K, V> {
 
     pub fn len(&self) -> i64 {
         self.len
+    }
+
+    /// Each entry as a `(key, value)` pair, in no particular order: what
+    /// `for (k, v) in m` walks, leaving `m` usable after the loop.
+    pub fn iter(&self) -> SliceIter<(K, V)> {
+        let mut entries: [](K, V) = slice_of_zeros<(K, V)>(self.len);
+        let mut n: i64 = 0;
+        for i in 0..self.used.len() {
+            if self.used[i] {
+                entries[n] = (self.keys[i], self.values[i]);
+                n = n + 1;
+            }
+        }
+        SliceIter { data: entries, pos: 0 }
+    }
+
+    fn key_iter(&self) -> SliceIter<K> {
+        let mut keys: []K = slice_of_zeros<K>(self.len);
+        let mut n: i64 = 0;
+        for i in 0..self.used.len() {
+            if self.used[i] {
+                keys[n] = self.keys[i];
+                n = n + 1;
+            }
+        }
+        SliceIter { data: keys, pos: 0 }
     }
 }
 
@@ -261,6 +287,11 @@ pub struct Set<T> {
 
     pub fn len(&self) -> i64 {
         self.items.len()
+    }
+
+    /// Each element, in no particular order (see `Map::iter`).
+    pub fn iter(&self) -> SliceIter<T> {
+        self.items.key_iter()
     }
 }
 

@@ -1934,8 +1934,7 @@ impl Parser<'_, '_> {
 
     fn for_expr(&mut self) -> ParseResult<Expr> {
         let start = self.previous().span;
-        let name = self.consume(TokenKind::Identifier, "expected loop binding name")?;
-        let name = (name.lexeme.clone(), name.span);
+        let pattern = self.pattern()?;
         self.consume(TokenKind::In, "expected `in` after loop binding")?;
         let range_start = self.expr_without_struct_literals()?;
         let inclusive = if self.matches(TokenKind::DotDotEqual) {
@@ -1944,11 +1943,11 @@ impl Parser<'_, '_> {
             false
         } else {
             let body = self.block()?;
-            return Ok(for_iter_expr(start, name, range_start, body));
+            return Ok(for_iter_expr(start, pattern, range_start, body));
         };
         let range_end = self.expr_without_struct_literals()?;
         let body = self.block()?;
-        Ok(for_range_expr(start, name, range_start, range_end, inclusive, body))
+        Ok(for_range_expr(start, pattern, range_start, range_end, inclusive, body))
     }
 
     fn else_branch(&mut self) -> ParseResult<Option<Box<Expr>>> {
@@ -2204,15 +2203,8 @@ fn empty_block_expr(span: Span) -> Expr {
     Expr::Block(Box::new(Block { stmts: Vec::new(), tail: None, span }))
 }
 
-fn for_range_expr(
-    start: Span,
-    name: (String, Span),
-    range_start: Expr,
-    range_end: Expr,
-    inclusive: bool,
-    body: Block,
-) -> Expr {
-    let (name, name_span) = name;
+fn for_range_expr(start: Span, pattern: Pat, range_start: Expr, range_end: Expr, inclusive: bool, body: Block) -> Expr {
+    let name_span = pat_span(&pattern);
     let cursor_name = format!("$paco_for_cursor_{}", start.start());
     let end = body.span.end();
     let condition = Expr::Binary {
@@ -2228,7 +2220,7 @@ fn for_range_expr(
         body,
         Stmt::Let(LetStmt {
             mutable: false,
-            pattern: Pat::Ident(name, name_span),
+            pattern,
             ty: None,
             value: Some(Expr::Ident(cursor_name.clone(), name_span)),
             span: Span::new(start.file_id(), start.start(), end),
@@ -2261,8 +2253,8 @@ fn for_range_expr(
     }))
 }
 
-fn for_iter_expr(start: Span, name: (String, Span), iterable: Expr, body: Block) -> Expr {
-    let (name, name_span) = name;
+fn for_iter_expr(start: Span, pattern: Pat, iterable: Expr, body: Block) -> Expr {
+    let name_span = pat_span(&pattern);
     let cursor_name = format!("$paco_for_iter_{}", start.start());
     let end = body.span.end();
     let full_span = Span::new(start.file_id(), start.start(), end);
@@ -2276,7 +2268,7 @@ fn for_iter_expr(start: Span, name: (String, Span), iterable: Expr, body: Block)
     let some_arm = MatchArm {
         pattern: Pat::Enum {
             path: vec!["Option".to_string(), "Some".to_string()],
-            fields: vec![Pat::Ident(name, name_span)],
+            fields: vec![pattern],
             span: name_span,
         },
         guard: None,
