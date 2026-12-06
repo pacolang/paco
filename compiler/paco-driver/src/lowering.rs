@@ -5,7 +5,7 @@ use std::rc::Rc;
 use paco_diag::{Diagnostic, Reporter};
 use paco_mir::{Body, ComptimeKey, ComptimeSite, ComptimeValue, InstantiationRegistry, Profile};
 use paco_span::{SourceMap, Span};
-use paco_syntax::ast::{BinaryOp, Expr, FnDecl, Item, Module, Visit};
+use paco_syntax::ast::{BinaryOp, Expr, FOR_ITER_METHOD, FnDecl, Item, Module, Visit};
 
 use paco_types::Type;
 
@@ -649,7 +649,9 @@ pub(crate) fn comptime_slice(module: &Module, roots: &HashSet<String>) -> Module
                     self.0.insert(name.clone());
                 }
                 Expr::MethodCall { method, .. } => {
-                    self.0.insert(method.clone());
+                    // A `for` over a collection calls its `iter`.
+                    let method = if method == FOR_ITER_METHOD { "iter" } else { method };
+                    self.0.insert(method.to_string());
                 }
                 Expr::AssociatedCall { function, .. } => {
                     self.0.insert(function.clone());

@@ -1,0 +1,85 @@
+fn sum_of(xs: []i64) -> i64 {
+    let mut total = 0;
+    for x in xs {
+        total = total + x;
+    }
+    total
+}
+
+fn first_above(xs: []i64, limit: i64) -> i64 {
+    for x in xs {
+        if x > limit {
+            return x;
+        }
+    }
+    -1
+}
+
+fn fibs() -> []i64 {
+    let mut xs: []i64 = slice_of_zeros<i64>(4);
+    xs[0] = 5;
+    xs[1] = 8;
+    xs[2] = 13;
+    xs[3] = 21;
+    xs
+}
+
+fn main() {
+    let mut v: Vec<i64> = Vec::new();
+    v.push(1);
+    v.push(2);
+    let mut sum = 0;
+    for x in v {
+        sum = sum + x;
+    }
+    print(sum);
+
+    let mut names: Vec<string> = Vec::new();
+    names.push("ada");
+    names.push("grace");
+    names.push("barbara");
+    for name in names {
+        print(name);
+    }
+    print(names.len());
+    print(names[1]);
+    let mut it = names.iter();
+    match it.next() {
+        Some(first) => print(first),
+        None => print("empty"),
+    }
+
+    print(sum_of(fibs()));
+    print(first_above(fibs(), 10));
+    print(first_above(fibs(), 100));
+
+    let mut pairs = 0;
+    for a in v {
+        for b in v {
+            if a < b {
+                pairs = pairs + 1;
+            }
+        }
+    }
+    print(pairs);
+
+    let xs = fibs();
+    let mut seen = 0;
+    for x in xs {
+        if x > 8 {
+            break;
+        }
+        seen = seen + 1;
+    }
+    print(seen);
+    print(xs[3]);
+
+    let empty: Vec<i64> = Vec::new();
+    for x in empty {
+        print(x);
+    }
+    for x in &v {
+        print(x);
+    }
+    print(v.len());
+}

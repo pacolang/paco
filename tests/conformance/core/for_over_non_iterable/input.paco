@@ -1,0 +1,12 @@
+struct Plain {
+    value: i64,
+}
+
+fn main() {
+    let p = Plain { value: 1 };
+    let mut sum = 0;
+    for x in p {
+        sum = sum + x;
+    }
+    print(sum);
+}

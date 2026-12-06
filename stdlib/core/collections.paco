@@ -46,6 +46,35 @@ pub struct Vec<T> {
     pub fn set(&mut self, i: i64, value: T) {
         self.data[i] = value
     }
+
+    /// Each element in order, read as `v[i]` reads it: what `for x in v`
+    /// walks, leaving `v` usable after the loop.
+    pub fn iter(&self) -> SliceIter<T> {
+        slice_iter(&self.data, self.len)
+    }
+}
+
+/// The elements of a `Vec` or a slice in order, as `iter` returns them.
+pub struct SliceIter<T> {
+    data: []T,
+    pos: i64,
+
+    pub fn next(&mut self) -> Option<T> {
+        if self.pos >= self.data.len() {
+            return Option::None;
+        }
+        self.pos = self.pos + 1;
+        Option::Some(self.data[self.pos - 1])
+    }
+}
+
+fn slice_iter<T>(xs: &[]T, n: i64) -> SliceIter<T> {
+    // shortcut: copies the n elements once per loop; borrow them instead once a struct field can hold a borrow.
+    let mut data: []T = slice_of_zeros<T>(n);
+    for i in 0..n {
+        data[i] = xs[i];
+    }
+    SliceIter { data: data, pos: 0 }
 }
 
 /// A hash table with open addressing and linear probing. The capacity is a
@@ -268,6 +297,12 @@ pub methods<T: Ord> []T {
 }
 
 pub methods<T> []T {
+    /// Each element in order (see `Vec::iter`).
+    pub fn iter(&self) -> SliceIter<T> {
+        let n = self.len();
+        slice_iter(&self, n)
+    }
+
     /// Sorts with `compare` (see `Vec::sort_by`). Stable, O(n log n).
     pub fn sort_by(&mut self, compare: fn(&T, &T) -> i64) {
         let n = self.len();

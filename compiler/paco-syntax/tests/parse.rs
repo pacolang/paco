@@ -719,7 +719,11 @@ fn parser_desugars_for_over_a_non_range_expression_to_a_next_dispatched_loop() {
         panic!("expected generated iterator binding");
     };
     assert!(matches!(&cursor.pattern, Pat::Ident(name, _) if name.starts_with("$paco_for_iter_")));
-    assert!(matches!(&cursor.value, Some(Expr::Ident(name, _)) if name == "items"));
+    let Some(Expr::MethodCall { receiver, method, .. }) = &cursor.value else {
+        panic!("expected the iterable wrapped in the `$iter` marker call");
+    };
+    assert_eq!(method, paco_syntax::ast::FOR_ITER_METHOD);
+    assert!(matches!(receiver.as_ref(), Expr::Ident(name, _) if name == "items"));
 
     let paco_syntax::ast::Stmt::Expr(Expr::Loop { body, .. }) = &block.stmts[1] else {
         panic!("expected loop in for-over-iter block");
