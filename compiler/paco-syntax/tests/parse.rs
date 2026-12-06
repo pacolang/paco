@@ -1411,3 +1411,23 @@ fn hex_octal_and_binary_literals_parse_to_their_decimal_value() {
         .collect();
     assert_eq!(values, vec![255, 15, 10, 31]);
 }
+
+/// `iter` starts a generator only before `fn`; after `fn` and after `.` it is a
+/// name, so a benchmark can call `b.iter(..)` on its `Bencher` (spec §12).
+#[test]
+fn iter_is_a_name_after_fn_and_after_a_dot() {
+    let module = parse_source(
+        "struct Bencher {\n    fn iter(&self) {}\n}\n\ntrait Timer {\n    fn iter(&self);\n}\n\nfn f(b: Bencher) {\n    b.iter()\n}\n",
+    );
+
+    let Item::Struct(bencher) = &module.items[0] else { panic!("expected struct item") };
+    assert_eq!(bencher.methods[0].name, "iter");
+    let Item::Trait(timer) = &module.items[1] else { panic!("expected trait item") };
+    assert_eq!(timer.methods[0].name, "iter");
+    let Item::Fn(function) = &module.items[2] else { panic!("expected function item") };
+    assert!(
+        matches!(function.body.tail.as_deref(), Some(Expr::MethodCall { method, .. }) if method == "iter"),
+        "{:?}",
+        function.body.tail
+    );
+}

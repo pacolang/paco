@@ -123,7 +123,7 @@ impl Parser<'_, '_> {
             self.consume(TokenKind::RightParen, "expected `)` after splice expression")?;
             (String::new(), Some(Box::new(inner)))
         } else {
-            (self.consume_identifier("expected function name")?, None)
+            (self.consume_name("expected function name")?, None)
         };
         let mut generics = self.generic_params()?;
         self.consume(TokenKind::LeftParen, "expected `(` after function name")?;
@@ -559,7 +559,7 @@ impl Parser<'_, '_> {
 
     fn trait_fn_decl(&mut self) -> ParseResult<FnSignature> {
         let start = self.previous().span.start();
-        let name = self.consume_identifier("expected function name")?;
+        let name = self.consume_name("expected function name")?;
         let mut generics = self.generic_params()?;
         self.consume(TokenKind::LeftParen, "expected `(` after function name")?;
         let params = self.parameter_list()?;
@@ -1221,7 +1221,7 @@ impl Parser<'_, '_> {
                     span,
                 };
             } else if self.matches(TokenKind::Dot) {
-                let method_or_field = self.consume_identifier("expected field or method name")?;
+                let method_or_field = self.consume_name("expected field or method name")?;
                 if self.matches(TokenKind::LeftParen) {
                     let args = self.argument_list()?;
                     let right = self.consume(TokenKind::RightParen, "expected `)` after arguments")?;
@@ -1961,6 +1961,16 @@ impl Parser<'_, '_> {
     fn consume_identifier(&mut self, message: &str) -> ParseResult<String> {
         let token = self.consume(TokenKind::Identifier, message)?;
         Ok(token.lexeme.clone())
+    }
+
+    /// A function, method or field name (`grammar.ebnf`'s `Name`): an
+    /// identifier, or `iter`, which only means a generator before `fn`, so
+    /// after `fn` or `.` it can name a method such as `Bencher`'s `b.iter(..)`.
+    fn consume_name(&mut self, message: &str) -> ParseResult<String> {
+        if self.matches(TokenKind::Iter) {
+            return Ok(self.previous().lexeme.clone());
+        }
+        self.consume_identifier(message)
     }
 
     fn consume_generic_parameter(&mut self) -> ParseResult<GenericParam> {
