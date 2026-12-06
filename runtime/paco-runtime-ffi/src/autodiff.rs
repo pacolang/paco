@@ -394,6 +394,58 @@ mod tests {
         assert!(!defer_free(other), "no tape records after the outermost one is freed");
     }
 
+    /// d(x²)/dx, reading `x` back from a block the primal freed mid-gradient,
+    /// as a compiled pullback does. Runs `park` before the free and `then`
+    /// after it.
+    fn square_gradient(x: f64, park: impl FnOnce(), then: impl FnOnce()) -> f64 {
+        let handle = paco_ad_tape_new();
+        let block = crate::helpers::paco_alloc(8).cast::<f64>();
+        // SAFETY: `block` is a fresh 8-byte block, freed once, into the
+        // recording tape, so it stays readable until `handle` is freed last.
+        unsafe {
+            block.write(x);
+            park();
+            crate::helpers::paco_free(block.cast());
+            then();
+            let gradient = 2.0 * block.read();
+            paco_ad_tape_free(handle);
+            gradient
+        }
+    }
+
+    /// On one worker, task A parks mid-gradient while task B records, frees a
+    /// block its pullback reads, and reads it after B's gradient ends.
+    #[test]
+    fn a_task_parked_mid_gradient_defers_its_frees_to_its_own_tape() {
+        use paco_runtime::{Runtime, channel, spawn};
+
+        let runtime = Runtime::new(1);
+        let (to_a, a_inbox) = channel::<()>(&runtime, 1);
+        let (to_b, b_inbox) = channel::<()>(&runtime, 1);
+        let a = spawn(&runtime, move || {
+            let wait = || a_inbox.recv().expect("B wakes A");
+            square_gradient(3.0, wait, || {
+                to_b.send(()).expect("B waits");
+                wait();
+            })
+        });
+        let b = spawn(&runtime, move || {
+            let wake_a = || to_a.send(()).expect("A waits");
+            let gradient = square_gradient(
+                5.0,
+                || {
+                    wake_a();
+                    b_inbox.recv().expect("A wakes B");
+                },
+                || {},
+            );
+            wake_a();
+            gradient
+        });
+        assert_eq!(a.join().expect("A finishes"), 6.0);
+        assert_eq!(b.join().expect("B finishes"), 10.0);
+    }
+
     #[test]
     fn adjoints_have_a_stack_of_their_own() {
         let handle = paco_ad_tape_new();
