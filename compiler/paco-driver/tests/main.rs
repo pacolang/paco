@@ -49,6 +49,7 @@ mod run_semantics;
 mod slice_bounds_check;
 mod slices_differential;
 mod std_test_assertions;
+mod stdout_flush;
 mod struct_return_value_codegen;
 mod test_assertions;
 mod test_attribute_placement;

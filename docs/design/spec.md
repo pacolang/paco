@@ -687,6 +687,13 @@ sequential code; the runtime suspends a task **automatically and invisibly** whe
 it blocks (I/O, channel) and runs another. This is what delivers "low mental
 cost" (feature 4) — no "function color" problem.
 
+`print` writes into a buffer, and the runtime writes that buffer out whenever it
+is about to wait: before a task or `main` blocks on I/O, a timer, a channel or a
+`join`, and before a worker with nothing to run goes idle. It is also written out
+when `main` returns, on `exit` and on a panic. A program that keeps the CPU busy
+prints in batches; a program that waits never leaves output in the buffer, so a
+service's log reaches a file or a pipe as it runs.
+
 ### Lightweight tasks (the goroutine equivalent)
 
 ```paco

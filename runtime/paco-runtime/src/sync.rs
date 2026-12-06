@@ -26,6 +26,7 @@ impl Notify {
     }
 
     pub(crate) fn park(&self) {
+        crate::stdout::flush_before_wait();
         match self {
             Notify::Task(_) => task::suspend_current(),
             Notify::Thread(_) => std::thread::park(),
