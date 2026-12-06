@@ -59,6 +59,7 @@ const PRELUDE_VALUES: &[&str] = &[
     "string_from_bytes",
     "bytes_write_string",
     "string_hash",
+    "string_parse_float",
     "fs_read_to_string",
     "stderr_write",
     "arg_count",

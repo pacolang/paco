@@ -1,0 +1,74 @@
+use stdlib::string;
+
+fn show(label: string, pieces: &Vec<string>) {
+    let mut line = label + " " + pieces.len().to_string() + ":";
+    for i in 0..pieces.len() {
+        line = line + " [" + pieces[i] + "]";
+    }
+    print(line);
+}
+
+fn show_offset(found: Option<i64>) {
+    match found {
+        Some(at) => print(at),
+        None => print("none"),
+    }
+}
+
+fn show_float(parsed: Option<f64>) {
+    match parsed {
+        Some(v) => print(v),
+        None => print("none"),
+    }
+}
+
+fn main() {
+    show("split", &"a,b,,c".split(&","));
+    show("split-multi", &"x::y::".split(&"::"));
+    show("split-utf8", &"café→thé→ok".split(&"→"));
+    show("split-empty-sep", &"abc".split(&""));
+    show("split-absent", &"abc".split(&";"));
+    show("lines", &"one\ntwo\r\n\nthree\n".lines());
+    show("lines-last", &"a\nb".lines());
+    show("lines-empty", &"".lines());
+
+    print("[" + "  \t café \n".trim() + "]");
+    print("[" + "  café ".trim_start() + "]");
+    print("[" + "  café ".trim_end() + "]");
+    print("[" + " \n ".trim() + "]");
+
+    print("naïve café".contains(&"café"));
+    print("naïve".contains(&"ive"));
+    print("über".starts_with(&"ü"));
+    print("über".ends_with(&"ber"));
+    print("über".ends_with(&"überall"));
+    show_offset("naïve café".find(&"café"));
+    show_offset("abc".find(&"z"));
+    show_offset("abc".find(&""));
+
+    print("Hello, ÉCOLE!".to_lower());
+    print("straße é".to_upper());
+
+    show_offset("42".parse_int());
+    show_offset("+7".parse_int());
+    show_offset("-9223372036854775808".parse_int());
+    show_offset("9223372036854775807".parse_int());
+    show_offset("9223372036854775808".parse_int());
+    show_offset(" 7".parse_int());
+    show_offset("-".parse_int());
+    show_offset("4٢".parse_int());
+
+    show_float("3.25".parse_float());
+    show_float("-1.5e3".parse_float());
+    show_float("x1".parse_float());
+    match "0.123456789012345678".parse_float() {
+        Some(v) => print(v == 0.123456789012345678),
+        None => print("none"),
+    }
+    print(comptime {
+        match "2.5".parse_float() {
+            Some(v) => v,
+            None => 0.0,
+        }
+    });
+}

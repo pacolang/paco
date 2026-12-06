@@ -1,0 +1,35 @@
+split 4: [a] [b] [] [c]
+split-multi 3: [x] [y] []
+split-utf8 3: [café] [thé] [ok]
+split-empty-sep 1: [abc]
+split-absent 1: [abc]
+lines 4: [one] [two] [] [three]
+lines-last 2: [a] [b]
+lines-empty 0:
+[café]
+[café ]
+[  café]
+[]
+true
+false
+true
+true
+false
+7
+none
+0
+hello, École!
+STRAßE é
+42
+7
+-9223372036854775808
+9223372036854775807
+none
+none
+none
+none
+3.25
+-1500
+none
+true
+2.5

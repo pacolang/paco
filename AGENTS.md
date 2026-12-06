@@ -108,6 +108,10 @@ doesn't compile or that contradicts the design.
   pointer; `<`/`>` order them byte by byte. `a + b` on two strings is a new
   string; neither operand is moved. `s.clone()` is an independent copy.
   `Map::get`/`contains_key` and `Set::contains` borrow the key: `m.get(&k)`.
+  With `use stdlib::string;`: `split(&sep)`, `lines()`, `trim()`,
+  `contains`/`starts_with`/`ends_with`, `find(&needle)` (a byte offset),
+  `to_lower`/`to_upper` (ASCII only), `parse_int()` and `parse_float()` (both
+  return `Option`).
 - **Doc comments**: `///` above the declaration; examples in fenced ```paco blocks.
 ## 3. Project commands
  

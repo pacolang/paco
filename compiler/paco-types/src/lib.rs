@@ -1546,7 +1546,12 @@ impl Program {
                 vec![Type::Borrow { mutable: true, ty: Box::new(bytes) }, Type::Int(IntWidth::I64), string_ref.clone()],
                 Type::Bool,
             ),
-            ("string_hash", vec![string_ref], Type::Int(IntWidth::U64)),
+            ("string_hash", vec![string_ref.clone()], Type::Int(IntWidth::U64)),
+            (
+                "string_parse_float",
+                vec![string_ref],
+                Type::Enum("Option".to_string(), vec![Type::Float(FloatWidth::F64)]),
+            ),
         ];
         for (name, params, return_ty) in builtins {
             self.functions.insert(

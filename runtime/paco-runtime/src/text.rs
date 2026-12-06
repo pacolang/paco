@@ -80,6 +80,12 @@ pub fn from_utf8_range(bytes: &[u8], start: i64, end: i64) -> Option<&[u8]> {
     std::str::from_utf8(range).is_ok().then_some(range)
 }
 
+/// The correctly rounded `f64` the whole of `bytes` spells, in Rust's
+/// `f64::from_str` syntax (`-1.5e3`, `.5`, `inf`, `NaN`).
+pub fn parse_float(bytes: &[u8]) -> Option<f64> {
+    std::str::from_utf8(bytes).ok()?.parse().ok()
+}
+
 /// 64-bit FNV-1a, the hash `string` keys use.
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))

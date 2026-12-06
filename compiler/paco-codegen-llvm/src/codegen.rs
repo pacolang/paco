@@ -1777,6 +1777,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 | "string_from_bytes"
                 | "bytes_write_string"
                 | "string_hash"
+                | "string_parse_float"
                 | "slice_sort"
                 | "rt_sleep_ns"
                 | "rt_monotonic_ns"
@@ -1816,7 +1817,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     self.call_runtime(&runtime_name, &values, Some(self.context.i32_type().into())).expect("i32");
                 self.write_place(frame, destination(), status);
             }
-            "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes" => {
+            "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes"
+            | "string_parse_float" => {
                 self.option_builtin(frame, &runtime_name, values, destination());
             }
             "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => {
