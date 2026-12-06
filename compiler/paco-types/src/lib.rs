@@ -1638,7 +1638,7 @@ impl Program {
                 body_params: vec![Type::Int(IntWidth::I32), Type::Int(IntWidth::I32)],
                 return_ty: Type::Int(IntWidth::I32),
                 receiver: None,
-                requires_unsafe: false,
+                requires_unsafe: true,
                 requires_comptime: false,
                 extern_abi: None,
             },

@@ -84,6 +84,19 @@ fn calling_an_unsafe_fn_outside_unsafe_is_rejected() {
 }
 
 #[test]
+fn waiting_on_a_file_descriptor_outside_unsafe_is_rejected() {
+    let error =
+        check_source("fn f(fd: i32, interest: i32) -> i32 { rt_wait_fd(fd, interest) }").expect("expected an error");
+    assert!(error.contains("PACO-E0325"), "{error}");
+}
+
+#[test]
+fn waiting_on_a_file_descriptor_inside_unsafe_is_accepted() {
+    let error = check_source("fn f(fd: i32, interest: i32) -> i32 { unsafe { rt_wait_fd(fd, interest) } }");
+    assert!(error.is_none(), "{error:?}");
+}
+
+#[test]
 fn calling_a_plain_function_is_unaffected() {
     let error = check_source("fn risky() { } fn f() { risky() }");
     assert!(error.is_none(), "{error:?}");
