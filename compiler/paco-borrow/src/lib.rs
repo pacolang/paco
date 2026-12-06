@@ -3316,6 +3316,10 @@ fn expr_ty(expr: &Expr, program: &Program, state: &OwnershipState) -> Option<Ty>
                             Ty::Borrow { ty, .. } => *ty,
                             other => other,
                         };
+                        // The receiver's own type arguments: `T` is `i64` in `SliceIter<i64>`'s `next`.
+                        for (param, arg) in type_substitutions(&receiver_ty, program) {
+                            substitutions.entry(param).or_insert(arg);
+                        }
                         substitutions.insert("Self".to_string(), receiver_ty);
                     }
                     substitute_ty(ty, &substitutions)
