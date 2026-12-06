@@ -821,12 +821,21 @@ on 2026-09-24, so no case has a per-target expectation.
 **Distribution layout** (`scripts/dist.sh`):
 
 ```
-bin/paco
+bin/paco, bin/paco-compile
 lib/paco/bin/rust-lld
-lib/paco/lib/libLLVM.so.*        (rust-lld's shared library)
-lib/paco/<arch>-unknown-linux-musl/{crt1.o,crti.o,crtn.o,crtbegin.o,crtend.o,libc.a,libunwind.a,libpaco_runtime.a}
-lib/paco/<arch>-unknown-linux-gnu/libpaco_runtime.a
+lib/paco/lib/libLLVM.so.*        (rust-lld's shared library, Linux)
+lib/paco/stdlib/
+Linux:   lib/paco/<arch>-unknown-linux-musl/{crt1.o,crti.o,crtn.o,crtbegin.o,crtend.o,libc.a,libunwind.a,libpaco_runtime.a}
+         lib/paco/<arch>-unknown-linux-gnu/libpaco_runtime.a
+macOS:   lib/paco/<host>/libpaco_runtime.a
+Windows: lib/paco/<host>/{libpaco_runtime.a,windows.<version>.lib}
 ```
+
+A Linux distribution carries both architectures' runtimes; a macOS or
+Windows one carries only its host's, and links against the platform's own
+SDK: the Xcode command line tools on macOS, the MSVC build tools and
+Windows SDK on Windows. `.github/workflows/release.yml` builds and checks one
+per platform on a `v*` tag.
 
 `paco` finds `lib/paco` next to its own executable. A development checkout
 uses the rustup toolchain's `self-contained/` musl files and
