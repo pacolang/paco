@@ -1385,7 +1385,10 @@ the way a parameter would.
 `Map<K, V>` and `Set<K>` are hash tables: their keys satisfy `Hash + Eq`, which
 every integer type, `bool`, `char` and `string` do natively (floats do not), and a
 user type does by declaring `fn hash(&self) -> u64`. `insert`, `get`,
-`get_or_insert` and `contains_key` take expected constant time. `Vec<T>` and `[]T`
+`get_or_insert` and `contains_key` take expected constant time. The lookups
+`get`, `contains_key` and `Set::contains` borrow the key (`m.get(&k)`), so it
+stays usable; `insert` and `get_or_insert` take it by value because they store
+it, and `k.clone()` keeps a copy when the key is needed again. `Vec<T>` and `[]T`
 have `sort()` for `T: Ord` and `sort_by(compare)`, both stable and O(n log n);
 `sort()` orders floats by the IEEE total order.
 

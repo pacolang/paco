@@ -40,7 +40,7 @@ fn main() {
     index.insert("one", 1);
     index.insert("two", 2);
     index.insert("one", 11);
-    match index.get("one") {
+    match index.get(&"one") {
         Some(n) => print(n),
         None => print(0),
     }

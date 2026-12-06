@@ -28,4 +28,9 @@ pub methods string {
     pub fn display(&self) -> string {
         self
     }
+
+    /// A new string with the same bytes; `self` stays usable.
+    pub fn clone(&self) -> string {
+        string_concat(&self, &"")
+    }
 }

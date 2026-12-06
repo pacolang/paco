@@ -78,7 +78,7 @@ fn main() {
     let mut words: Map<i64, string> = Map::new();
     words.insert(1, "one");
     words.insert(2, "two");
-    match words.get(2) {
+    match words.get(&2) {
         Some(word) => print(word),
         None => print("missing"),
     }

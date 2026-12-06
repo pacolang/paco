@@ -98,11 +98,11 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
         &mut self.values[slot]
     }
 
-    pub fn get(&self, key: K) -> Option<V> {
+    pub fn get(&self, key: &K) -> Option<V> {
         if self.len == 0 {
             return Option::None;
         }
-        let slot = self.slot_of(&key);
+        let slot = self.slot_of(key);
         if self.used[slot] {
             Option::Some(self.values[slot])
         } else {
@@ -110,11 +110,11 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
         }
     }
 
-    pub fn contains_key(&self, key: K) -> bool {
+    pub fn contains_key(&self, key: &K) -> bool {
         if self.len == 0 {
             return false;
         }
-        let slot = self.slot_of(&key);
+        let slot = self.slot_of(key);
         self.used[slot]
     }
 
@@ -169,7 +169,7 @@ pub methods<T: Hash + Eq> Set<T> {
         self.items.insert(value, true)
     }
 
-    pub fn contains(&self, value: T) -> bool {
+    pub fn contains(&self, value: &T) -> bool {
         self.items.contains_key(value)
     }
 }
