@@ -34,14 +34,20 @@ fn a_hundred_sleeping_tasks_on_one_worker_finish_promptly() {
 fn sleeping_tasks_wake_in_deadline_order() {
     let runtime = Arc::new(Runtime::new(1));
     let order = Arc::new(std::sync::Mutex::new(Vec::new()));
+    // Deadlines come from one shared origin, and are far enough apart that all
+    // three tasks are asleep before the first one is due. A deadline taken when
+    // each task first runs would depend on how long the worker kept the CPU
+    // between task starts.
+    let start = Instant::now();
 
-    let handles: Vec<_> = [30u64, 10, 20]
+    let handles: Vec<_> = [300u64, 100, 200]
         .into_iter()
         .map(|millis| {
             let runtime_for_task = runtime.clone();
             let order = order.clone();
+            let deadline = start + Duration::from_millis(millis);
             spawn(&runtime, move || {
-                runtime_for_task.sleep_until(Instant::now() + Duration::from_millis(millis));
+                runtime_for_task.sleep_until(deadline);
                 order.lock().unwrap().push(millis);
             })
         })
@@ -51,5 +57,5 @@ fn sleeping_tasks_wake_in_deadline_order() {
         handle.join().unwrap();
     }
 
-    assert_eq!(*order.lock().unwrap(), vec![10, 20, 30]);
+    assert_eq!(*order.lock().unwrap(), vec![100, 200, 300]);
 }
