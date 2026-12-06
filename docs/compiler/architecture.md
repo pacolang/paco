@@ -848,7 +848,10 @@ A Linux distribution carries both architectures' runtimes; a macOS or
 Windows one carries only its host's, and links against the platform's own
 SDK: the Xcode command line tools on macOS, the MSVC build tools and
 Windows SDK on Windows. `.github/workflows/release.yml` builds and checks one
-per platform on a `v*` tag.
+per platform on a `v*` tag, and refuses a tag other than `v` followed by the
+version in `compiler/Cargo.toml` and `runtime/Cargo.toml`. That one version
+covers the compiler, the runtime and the stdlib; `paco --version` prints it,
+and `CHANGELOG.md` records what each one changed.
 
 `paco` finds `lib/paco` next to its own executable. A development checkout
 uses the rustup toolchain's `self-contained/` musl files and

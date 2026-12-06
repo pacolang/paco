@@ -20,6 +20,13 @@ fn usage_names_paco_whatever_binary_parses_the_arguments() {
 }
 
 #[test]
+fn version_prints_the_workspace_version_through_the_launcher() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_paco")).arg("--version").output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), format!("paco {}\n", env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
 fn run_subcommand_accepts_project_default_without_file_argument() {
     let cli = Cli::try_parse_from(["paco", "run"]).unwrap();
 

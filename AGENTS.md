@@ -127,6 +127,7 @@ paco test --bench [path]    run #[bench] functions instead, one at a time
 paco fmt <file> [--write]   canonical formatter (non-negotiable)
 paco clean [file]           wipe build artifacts
 paco clean --cache          empty the build cache
+paco --version              print the version (compiler, runtime and stdlib share it)
 ```
 
 `paco doc` (documentation from `///` comments) is planned, not in the first
