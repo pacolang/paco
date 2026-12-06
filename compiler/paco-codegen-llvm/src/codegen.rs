@@ -1767,6 +1767,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 | "rt_monotonic_ns"
                 | "rt_wall_ns"
                 | "rt_wait_fd"
+                | "rt_exit"
         ) {
             return false;
         }
@@ -1803,7 +1804,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes" => {
                 self.option_builtin(frame, &runtime_name, values, destination());
             }
-            "stderr_write" | "slice_sort" | "rt_sleep_ns" => {
+            "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => {
                 self.call_runtime(&runtime_name, &values, None);
             }
             _ => {
