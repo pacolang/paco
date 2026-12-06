@@ -1,5 +1,5 @@
-//! `rt_wait_fd` is a safe Paco builtin, so its entry point gets whatever
-//! integer a program passes and must turn away a negative one itself.
+//! `rt_wait_fd` requires `unsafe` in Paco, but the descriptor is still a bare
+//! integer, so its entry point turns away a negative one itself.
 #![cfg(unix)]
 
 #[test]
