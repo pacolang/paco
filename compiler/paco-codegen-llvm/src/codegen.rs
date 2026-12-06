@@ -186,7 +186,8 @@ struct DebugInfo<'ctx> {
 
 type Location<'ctx> = (Option<PointerValue<'ctx>>, u32, u32);
 
-const PANIC_MESSAGES: [&str; 9] = [
+const PANIC_MESSAGES: [&str; 10] = [
+    "negative slice length",
     "division by zero",
     "remainder by zero",
     "attempt to divide with overflow",
@@ -1967,6 +1968,10 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         let elem_ty = slice_elem_of(&self.place_ty(frame, destination));
         let size = element_size(&elem_ty, self.layouts);
         let len = self.coerce(self.operand(frame, &args[0]), self.i64().into());
+        // `paco_calloc` would read a negative length as a huge unsigned count.
+        let negative =
+            self.builder.build_int_compare(IntPredicate::SLT, len.into_int_value(), self.int(0), "").expect("icmp");
+        self.panic_if(frame.function, negative, "negative slice length");
         let data = self
             .call_runtime("paco_calloc", &[len, self.int(size as i64).into()], Some(self.i64().into()))
             .expect("paco_calloc");

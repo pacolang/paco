@@ -543,7 +543,8 @@ pub fn compile_function<M: Module>(
 /// `TrapCode::user` rejects fails the build instead of a compile.
 const PACO_TRAP: TrapCode = TrapCode::unwrap_user(1);
 
-const PANIC_MESSAGES: [&str; 9] = [
+const PANIC_MESSAGES: [&str; 10] = [
+    "negative slice length",
     "division by zero",
     "remainder by zero",
     "attempt to divide with overflow",
@@ -2371,6 +2372,9 @@ fn compile_slice_of_zeros_call<M: Module>(
     let elem_ty = slice_elem_of(&place_ty(destination, cx));
     let elem_size = element_size(&elem_ty, cx);
     let len = compile_operand(builder, &args[0], cx);
+    // `paco_calloc` would read a negative length as a huge unsigned count.
+    let negative = builder.ins().icmp_imm_s(IntCC::SignedLessThan, len, 0);
+    cx.panics.check(builder, negative, "negative slice length");
     let elem_size_value = builder.ins().iconst(types::I64, elem_size as i64);
 
     let mut sig = module.make_signature();
