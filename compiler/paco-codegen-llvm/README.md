@@ -18,7 +18,8 @@ install prefix.
 
 The backend is behind this crate's `llvm` feature, which `paco-driver`
 enables by default; building the driver with `--no-default-features` drops
-the LLVM dependency and makes `paco build --release` report an error.
+the LLVM dependency: `paco build --release` then builds with Cranelift
+(`opt_level=speed`) and says so on stderr, and `--backend llvm` fails.
 
 Cross-compiling (`--target`) additionally needs the target's Rust standard
 library (`rustup target add <triple>`) to build the runtime, and a C cross

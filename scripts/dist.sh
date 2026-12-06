@@ -13,7 +13,7 @@
 #   Windows: lib/paco/<host>/libpaco_runtime.a and windows-sys' import library
 #            (linking takes the CRT and SDK libraries from the MSVC build tools)
 # PACO_NO_LLVM=1 builds paco without the LLVM backend (`paco build --release`
-# then reports that it is not built in).
+# then builds with Cranelift and says so).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

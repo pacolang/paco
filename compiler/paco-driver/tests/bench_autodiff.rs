@@ -38,9 +38,10 @@ fn gradient_time_and_tape_size_against_the_primal() {
         scalar.replace("    let (v, d) = autodiff::grad(f, 0.5);", "    let v = simulate(0.5);\n    let d = 0.0;");
     let example = std::fs::read_to_string(root.join("tests/conformance/autodiff/projectile_fit/input.paco")).unwrap();
     for (name, source) in [("scalar-gradient", scalar), ("scalar-primal", primal), ("projectile-fit", example)] {
-        for (backend, flags) in
-            [("llvm-release", &["--release"][..]), ("cranelift-release", &["--release", "--backend", "cranelift"][..])]
-        {
+        for (backend, flags) in [
+            ("llvm-release", &["--release", "--backend", "llvm"][..]),
+            ("cranelift-release", &["--release", "--backend", "cranelift"][..]),
+        ] {
             let input = dir.path().join(format!("{name}-{backend}.paco"));
             std::fs::write(&input, &source).unwrap();
             build(&input, flags);
