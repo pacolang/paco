@@ -165,7 +165,7 @@ fn a_prelude_injected_function_resolves_and_runs_with_no_use() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "99\n");
 }
 
-fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     fs::create_dir_all(to).expect("copy destination should be creatable");
     for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
         let entry = entry.expect("directory entry should be readable");
