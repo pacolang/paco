@@ -2012,7 +2012,8 @@ impl Program {
             unresolved_closure_params: Vec::new(),
             dims: Default::default(),
         };
-        let actual_ty = infer_literal_against_expected(&decl.value, Some(&declared_ty), self, &mut context, reporter);
+        named::set_hint(&decl.value, declared_ty.clone(), &mut context);
+        let actual_ty = infer_expr(&decl.value, self, &mut context, reporter);
         if !compatible(&actual_ty, &declared_ty) {
             reporter.push(mismatch_diagnostic(decl.span, "", &declared_ty, &actual_ty));
         }
@@ -3788,63 +3789,55 @@ fn infer_block(block: &Block, program: &Program, context: &mut FunctionContext<'
     named::end_scope(result, program, context)
 }
 
-/// A bare integer literal has no width of its own (`infer_expr` defaults it
-/// to `i64`) — when the caller already knows the expected type, this checks
-/// the literal's value against that width's range and reports it typed as
-/// that width instead, rather than defaulting to `i64` and then reporting
-/// an opaque width mismatch. Scoped deliberately narrow (design.md): only a
-/// direct `let` initializer that is itself a bare integer literal goes
-/// through this path — not a general bidirectional-inference pass over
-/// every expression position.
-fn infer_literal_against_expected(
-    value: &Expr,
-    expected: Option<&Type>,
-    program: &Program,
-    context: &mut FunctionContext<'_>,
+/// A numeric literal has no width of its own: it takes the one the context
+/// expects (a `let` annotation, an argument, a field, an operand, a return
+/// type, ...), and is `i64` when nothing does. An integer that does not fit
+/// the width it gets is an error.
+fn infer_int_literal(
+    expr: &Expr,
+    value: i64,
+    span: Span,
+    context: &FunctionContext<'_>,
     reporter: &mut Reporter,
 ) -> Type {
-    if let (Expr::Literal(Literal::Int(n), span), Some(Type::Int(width))) = (value, expected) {
-        check_int_literal_range(*n, *width, *span, reporter);
-        let ty = Type::Int(*width);
-        // `infer_expr` caches every expression it types (by pointer, for
-        // `paco-mir`'s `TypedModule::type_of` to consult later); this early
-        // return bypasses `infer_expr`, so it must cache the same way or a
-        // narrow-width `let` initializer's literal is left untyped and MIR
-        // lowering panics on it.
-        program.types.borrow_mut().insert(value as *const Expr, ty.clone());
-        return ty;
+    match named::peek_hint(expr, context) {
+        Some(Type::Int(width)) => {
+            check_int_literal_range(value, width, span, reporter);
+            Type::Int(width)
+        }
+        _ => Type::Int(IntWidth::I64),
     }
-    if let (Expr::Unary { op: UnaryOp::Neg, expr: inner, span }, Some(Type::Int(width))) = (value, expected)
-        && width.is_signed()
-        && let Expr::Literal(Literal::Int(n), _) = inner.as_ref()
+}
+
+/// A float literal is `f64` unless the context expects another float width.
+fn infer_float_literal(expr: &Expr, context: &FunctionContext<'_>) -> Type {
+    match named::peek_hint(expr, context) {
+        Some(Type::Float(width)) => Type::Float(width),
+        _ => Type::Float(FloatWidth::F64),
+    }
+}
+
+/// Passes a tuple's expected element types on to its elements.
+fn forward_tuple_hints(tuple: &Expr, items: &[Expr], context: &mut FunctionContext<'_>) {
+    if let Some(Type::Tuple(expected)) = named::peek_hint(tuple, context)
+        && expected.len() == items.len()
     {
-        check_int_literal_range(n.wrapping_neg(), *width, *span, reporter);
-        let ty = Type::Int(*width);
-        program.types.borrow_mut().insert(inner.as_ref() as *const Expr, ty.clone());
-        program.types.borrow_mut().insert(value as *const Expr, ty.clone());
-        return ty;
+        for (item, ty) in items.iter().zip(expected) {
+            named::set_hint(item, ty, context);
+        }
     }
-    if let (Expr::Literal(Literal::Float(_), _), Some(Type::Float(width))) = (value, expected) {
-        let ty = Type::Float(*width);
-        program.types.borrow_mut().insert(value as *const Expr, ty.clone());
-        return ty;
+}
+
+/// Passes the type an `if` is expected to have on to both branches.
+fn forward_if_hints(expr: &Expr, then_branch: &Block, else_branch: Option<&Expr>, context: &mut FunctionContext<'_>) {
+    if let Some(hint) = named::peek_hint(expr, context) {
+        if let Some(tail) = &then_branch.tail {
+            named::set_hint(tail, hint.clone(), context);
+        }
+        if let Some(else_branch) = else_branch {
+            named::set_hint(else_branch, hint, context);
+        }
     }
-    if let (Expr::Tuple(items, _), Some(Type::Tuple(expected_items))) = (value, expected)
-        && items.len() == expected_items.len()
-    {
-        let ty = Type::Tuple(
-            items
-                .iter()
-                .zip(expected_items)
-                .map(|(item, expected)| {
-                    infer_literal_against_expected(item, Some(expected), program, context, reporter)
-                })
-                .collect(),
-        );
-        program.types.borrow_mut().insert(value as *const Expr, ty.clone());
-        return ty;
-    }
-    infer_expr(value, program, context, reporter)
 }
 
 fn check_int_literal_range(value: i64, width: IntWidth, span: Span, reporter: &mut Reporter) {
@@ -3870,7 +3863,7 @@ fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionConte
         if let Some(declared_ty) = &declared_ty {
             named::set_hint(value, declared_ty.clone(), context);
         }
-        infer_literal_against_expected(value, declared_ty.as_ref(), program, context, reporter)
+        infer_expr(value, program, context, reporter)
     });
 
     if let Some(ref declared_ty) = declared_ty {
@@ -3963,10 +3956,11 @@ fn infer_expr_uncached(
     match expr {
         Expr::Tuple(items, _) if items.is_empty() => Type::Unit,
         Expr::Tuple(items, _) => {
+            forward_tuple_hints(expr, items, context);
             Type::Tuple(items.iter().map(|item| infer_expr(item, program, context, reporter)).collect())
         }
-        Expr::Literal(Literal::Int(_), _) => Type::Int(IntWidth::I64),
-        Expr::Literal(Literal::Float(_), _) => Type::Float(FloatWidth::F64),
+        Expr::Literal(Literal::Int(value), span) => infer_int_literal(expr, *value, *span, context, reporter),
+        Expr::Literal(Literal::Float(_), _) => infer_float_literal(expr, context),
         Expr::Literal(Literal::Bool(_), _) => Type::Bool,
         Expr::Literal(Literal::String(_), _) => Type::String,
         Expr::Literal(Literal::Char(_), _) => Type::Char,
@@ -3979,6 +3973,7 @@ fn infer_expr_uncached(
         }
         Expr::Unsafe(block, _) => infer_unsafe(expr, block, program, context, reporter),
         Expr::If { condition, then_branch, else_branch, span } => {
+            forward_if_hints(expr, then_branch, else_branch.as_deref(), context);
             infer_if(condition, then_branch, else_branch.as_deref(), *span, program, context, reporter)
         }
         Expr::Loop { body, .. } => {
@@ -4237,6 +4232,7 @@ fn infer_yield(
         reporter.push(Diagnostic::error("PACO-E0326", span, "`yield` is only allowed inside an `iter fn` body"));
         return Type::Error;
     }
+    named::set_hint(expr, context.expected_return.clone(), context);
     let yielded_ty = infer_expr(expr, program, context, reporter);
     if !compatible(&yielded_ty, context.expected_return) {
         reporter.push(mismatch_diagnostic(span, "", context.expected_return, &yielded_ty));
@@ -5605,6 +5601,10 @@ fn infer_struct_literal(
             continue;
         };
         seed_closure_params(value, Some(expected_ty), context);
+        let expected_now = substitute_generics(expected_ty, &substitutions);
+        if !type_has_foreign_generic(&expected_now, &context.generics) {
+            named::set_hint(value, expected_now, context);
+        }
         let actual_ty = infer_expr(value, program, context, reporter);
         take_unproved();
         if !unify_type(expected_ty, &actual_ty, &mut substitutions) {
@@ -5971,7 +5971,6 @@ fn infer_assign(
     context: &mut FunctionContext<'_>,
     reporter: &mut Reporter,
 ) -> Type {
-    let value_ty = infer_expr(value, program, context, reporter);
     let target_ty = match target {
         Expr::Ident(name, _) => {
             let binding = lookup(program, &context.scopes, target);
@@ -6038,6 +6037,9 @@ fn infer_assign(
             reporter,
         ),
     };
+    // The assigned value is typed from the place it goes to (`x = 1`).
+    named::set_hint(value, target_ty.clone(), context);
+    let value_ty = infer_expr(value, program, context, reporter);
     if let Some(diagnostic) = named::outlives(target, &value_ty, span, program, context) {
         reporter.push(diagnostic);
     } else if !named::decays_to(&value_ty, &target_ty) {
@@ -6062,8 +6064,7 @@ fn infer_binary(
     context: &mut FunctionContext<'_>,
     reporter: &mut Reporter,
 ) -> Type {
-    let left_ty = infer_expr(left, program, context, reporter);
-    let right_ty = infer_expr(right, program, context, reporter);
+    let (left_ty, right_ty) = infer_operands(call, op, left, right, program, context, reporter);
     // An operand that already failed to type-check (e.g. an unresolved
     // identifier) must not cascade into a second, misleading diagnostic here
     // — `compatible` treats `Error`/`Unknown` as a wildcard, but the arms
@@ -6160,6 +6161,80 @@ fn infer_binary(
         }
         BinaryOp::And | BinaryOp::Or => infer_logical(left_ty, right_ty, span, reporter),
     }
+}
+
+/// Whether `expr` is a numeric literal, or arithmetic over them, and so has
+/// no type of its own until its context gives it one.
+fn is_untyped_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(Literal::Int(_) | Literal::Float(_), _) => true,
+        Expr::Unary { op: UnaryOp::Neg, expr, .. } => is_untyped_literal(expr),
+        Expr::Binary { op, left, right, .. } => {
+            matches!(
+                op,
+                BinaryOp::Add
+                    | BinaryOp::Sub
+                    | BinaryOp::Mul
+                    | BinaryOp::Div
+                    | BinaryOp::Rem
+                    | BinaryOp::BitAnd
+                    | BinaryOp::BitOr
+                    | BinaryOp::BitXor
+            ) && is_untyped_literal(left)
+                && is_untyped_literal(right)
+        }
+        _ => false,
+    }
+}
+
+/// Infers a binary operator's operands. The operands of an arithmetic,
+/// bitwise or comparison operator share a type, so an untyped literal on one
+/// side takes the type of the other (`x + 1` with `x: i32`); when both are
+/// untyped, they take the type the whole expression is expected to have. A
+/// shift's result has its left operand's type, and its right operand is
+/// independent.
+fn infer_operands(
+    call: &Expr,
+    op: BinaryOp,
+    left: &Expr,
+    right: &Expr,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> (Type, Type) {
+    let numeric = |ty: Type| matches!(ty, Type::Int(_) | Type::Float(_)).then_some(ty);
+    let hint = |expr: &Expr, ty: Option<Type>, context: &mut FunctionContext<'_>| {
+        if let Some(ty) = ty {
+            named::set_hint(expr, ty, context);
+        }
+    };
+    let expected = named::peek_hint(call, context).and_then(numeric);
+    match op {
+        BinaryOp::Shl | BinaryOp::Shr => hint(left, expected, context),
+        BinaryOp::And | BinaryOp::Or => {}
+        _ => {
+            let result_is_operand =
+                !matches!(op, BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge);
+            let expected = expected.filter(|_| result_is_operand);
+            let (left_untyped, right_untyped) = (is_untyped_literal(left), is_untyped_literal(right));
+            if left_untyped && !right_untyped {
+                let right_ty = infer_expr(right, program, context, reporter);
+                hint(left, numeric(right_ty.clone()).or(expected), context);
+                let left_ty = infer_expr(left, program, context, reporter);
+                return (left_ty, right_ty);
+            }
+            if left_untyped {
+                hint(left, expected.clone(), context);
+            }
+            let left_ty = infer_expr(left, program, context, reporter);
+            if right_untyped {
+                hint(right, numeric(left_ty.clone()).or(expected), context);
+            }
+            let right_ty = infer_expr(right, program, context, reporter);
+            return (left_ty, right_ty);
+        }
+    }
+    (infer_expr(left, program, context, reporter), infer_expr(right, program, context, reporter))
 }
 
 fn infer_bitwise(op: BinaryOp, left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
@@ -6322,6 +6397,21 @@ fn infer_unary(
     context: &mut FunctionContext<'_>,
     reporter: &mut Reporter,
 ) -> Type {
+    if matches!(op, UnaryOp::Neg) {
+        match named::peek_hint(call, context) {
+            // `-128` is the one `i8` literal whose magnitude does not fit.
+            Some(Type::Int(width)) if width.is_signed() => {
+                if let Expr::Literal(Literal::Int(value), _) = expr {
+                    check_int_literal_range(value.wrapping_neg(), width, span, reporter);
+                    program.types.borrow_mut().insert(expr as *const Expr, Type::Int(width));
+                    return Type::Int(width);
+                }
+                named::set_hint(expr, Type::Int(width), context);
+            }
+            Some(hint @ Type::Float(_)) => named::set_hint(expr, hint, context),
+            _ => {}
+        }
+    }
     let ty = infer_expr(expr, program, context, reporter);
     match op {
         UnaryOp::Not if compatible(&ty, &Type::Bool) => Type::Bool,
@@ -6397,8 +6487,11 @@ fn check_args(
             format!("expected {} arguments, found {}", expected.len(), args.len()),
         ));
     }
-    let (closures, others): (Vec<_>, Vec<_>) =
+    let (closures, mut others): (Vec<_>, Vec<_>) =
         args.iter().zip(expected).partition(|(arg, _)| matches!(arg, Expr::Closure { .. }));
+    // An untyped literal goes last, so a generic parameter (`max(x, 0)`) is
+    // already bound by the typed arguments when the literal needs its type.
+    others.sort_by_key(|(arg, _)| is_untyped_literal(arg));
     let mut deferred = Vec::new();
     for (arg, expected) in others.into_iter().chain(closures) {
         let actual = if let (Type::TypeValue(_), Expr::Ident(name, ident_span)) = (expected, arg) {

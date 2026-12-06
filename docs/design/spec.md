@@ -1090,6 +1090,25 @@ trait Index<Idx> {
 `type Output;` is an **associated type**: declared by the trait, supplied by the
 type that satisfies it. Indexing is not valid on strings (§10, RFC 0010).
 
+### Numeric literals
+
+A numeric literal has no type of its own. It takes the type its context
+expects: a `let` annotation, a parameter, the other operand of a binary
+operator, a field, an assignment's target, a return type or an element of a
+typed collection. With no context it is `i64` (integer) or `f64` (float).
+
+```paco
+fn scale(x: f32) -> f32 { x * 2.0 }   // 2.0 is an f32
+let mut v: Vec<u8> = Vec::new();
+v.push(1);                             // 1 is a u8
+let n = 5;                             // no context: i64
+```
+
+An integer literal that does not fit the type it gets is a compile-time error
+(`PACO-E0329`: `300` as a `u8`), and an integer literal never becomes a float,
+nor a float literal an integer. This is not an implicit conversion — the
+literal never had another type — so a *typed* value still needs `as`, below.
+
 ### Reduced-precision floating point
 
 AI workloads do not run on `f32` and `f64` alone, so Paco makes the formats they
