@@ -23,6 +23,7 @@ mod helpers;
 mod math;
 mod net;
 mod panic;
+mod stdin;
 mod time;
 mod trace;
 #[cfg(unix)]
@@ -30,6 +31,7 @@ pub use fd::*;
 pub use helpers::*;
 pub use net::*;
 pub use panic::*;
+pub use stdin::*;
 pub use time::*;
 
 static RUNTIME: OnceLock<paco_runtime::Runtime> = OnceLock::new();

@@ -401,6 +401,19 @@ pub unsafe extern "C" fn paco_fs_read_to_string(path: *const PacoStr, out: *mut 
     }
 }
 
+/// Writes `contents` to the file at `path`, creating it or replacing what it
+/// held. Returns 1, or 0 when the path isn't valid or the write fails.
+///
+/// # Safety
+/// `path` and `contents` must point to valid `PacoStr`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_fs_write_string(path: *const PacoStr, contents: *const PacoStr) -> u8 {
+    // SAFETY: the caller guarantees both point to valid `PacoStr`s.
+    let (path, contents) = unsafe { ((*path).bytes(), (*contents).bytes()) };
+    let Ok(path) = std::str::from_utf8(path) else { return 0 };
+    u8::from(!path.contains('\0') && std::fs::write(path, contents).is_ok())
+}
+
 /// # Safety
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
