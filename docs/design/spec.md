@@ -359,6 +359,11 @@ m.insert("host", "localhost");
 let squares = (1..=5).map(|n| n * n).collect<Vec<i64>>();
 ```
 
+`Vec::new()` does not say what the vector holds: an unannotated binding takes
+its element type from the first use that determines it (`v.push(1)` above, an
+argument, a struct field). When nothing does, the binding needs an annotation
+(`let v: Vec<i64> = Vec::new();`); without one it is error `PACO-E0360`.
+
 There is no shorthand literal syntax for constructing collections. This keeps the
 grammar uniform: every type, whether from the standard library or user-defined,
 follows the same `Type::new(...)` pattern. Heap allocation is always a visible

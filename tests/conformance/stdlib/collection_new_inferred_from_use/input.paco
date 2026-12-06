@@ -1,0 +1,21 @@
+// Spec §3's own construction: the element types are fixed by the first use
+// that determines them, not by an annotation.
+fn main() {
+    let mut v = Vec::new();
+    v.push(1);
+    v.push(2);
+
+    let mut m = Map::new();
+    m.insert("host", "localhost");
+
+    print(v.len());
+    print(m.len());
+    match v.get(0) {
+        Some(x) => print(x + 1),
+        None => print(0),
+    }
+    match m.get(&"host") {
+        Some(host) => print(host),
+        None => print("missing"),
+    }
+}

@@ -1,0 +1,5 @@
+// Nothing in the function fixes the element type: an annotation is needed.
+fn main() {
+    let v = Vec::new();
+    print(v.len());
+}

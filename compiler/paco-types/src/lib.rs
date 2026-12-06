@@ -1966,6 +1966,7 @@ impl Program {
             bounds: HashMap::new(),
             closure_params: HashMap::new(),
             unresolved_closure_params: Vec::new(),
+            open_lets: OpenLets::default(),
             dims: Default::default(),
         };
         named::set_hint(&decl.value, declared_ty.clone(), &mut context);
@@ -3047,7 +3048,20 @@ struct FunctionContext<'a> {
     bounds: HashMap<String, Vec<String>>,
     closure_params: HashMap<*const Expr, Vec<Type>>,
     unresolved_closure_params: Vec<Span>,
+    open_lets: OpenLets,
     dims: named::DimState,
+}
+
+/// Unannotated `let`s whose value leaves a callee's generic parameter open
+/// (`let v = Vec::new();`). A first pass binds each with that parameter as
+/// an open variable that later uses solve (`v.push(1)`); the second pass
+/// checks the function again with the solved type as the `let`'s annotation.
+#[derive(Default)]
+struct OpenLets {
+    /// This pass's open `let`s: the binding's type over open variables.
+    open: Vec<(*const LetStmt, Type, Span)>,
+    /// The previous pass's solutions, read as annotations.
+    solved: HashMap<*const LetStmt, Type>,
 }
 
 fn check_attached_function(
@@ -3596,7 +3610,7 @@ fn check_function(
         const_value_types(owner_params).chain(const_value_types(&function.generics)).collect();
     let mut first_pass = Reporter::new();
     let recorded = program.instantiations.borrow().len();
-    let closure_params = check_function_body(
+    let (closure_params, solved_lets) = check_function_body(
         function,
         owner_params,
         item,
@@ -3604,10 +3618,11 @@ fn check_function(
         &generics,
         &const_values,
         HashMap::new(),
+        HashMap::new(),
         program,
         &mut first_pass,
     );
-    if closure_params.is_empty() {
+    if closure_params.is_empty() && solved_lets.is_empty() {
         for diagnostic in first_pass.diagnostics() {
             reporter.push(diagnostic.clone());
         }
@@ -3621,6 +3636,7 @@ fn check_function(
             &generics,
             &const_values,
             closure_params,
+            solved_lets,
             program,
             reporter,
         );
@@ -3637,9 +3653,12 @@ fn check_function_body(
     generics: &HashMap<String, Type>,
     const_values: &HashMap<String, Type>,
     closure_params: HashMap<*const Expr, Vec<Type>>,
+    solved_lets: HashMap<*const LetStmt, Type>,
     program: &Program,
     reporter: &mut Reporter,
-) -> HashMap<*const Expr, Vec<Type>> {
+) -> (HashMap<*const Expr, Vec<Type>>, HashMap<*const LetStmt, Type>) {
+    let second_pass = !closure_params.is_empty() || !solved_lets.is_empty();
+    take_open_solutions();
     let placeholder = Type::Unit;
     let mut context = FunctionContext {
         scopes: vec![HashMap::new()],
@@ -3659,6 +3678,7 @@ fn check_function_body(
         bounds: param_bounds(owner_params.iter().chain(&function.generics)).into_iter().collect(),
         closure_params,
         unresolved_closure_params: Vec::new(),
+        open_lets: OpenLets { open: Vec::new(), solved: solved_lets },
         dims: Default::default(),
     };
     let dim_params = named::open_dim_params(owner_params.iter().chain(&function.generics), program, &mut context);
@@ -3695,17 +3715,137 @@ fn check_function_body(
     // what the body evaluates to when it falls off the end (which just
     // means the generator is exhausted) — so it is checked per-`yield`
     // above, not against the body's own trailing type here.
-    if function.is_iter {
-        report_unresolved_closure_params(&context, reporter);
-        return context.closure_params;
+    if !function.is_iter {
+        let actual = resolve_against_expected(&return_ty, actual, &context);
+        if let Some(tail) = &function.body.tail {
+            recache(program, tail, &actual);
+        }
+        named::check_return(
+            function.span,
+            function.body.tail.as_deref(),
+            &return_ty,
+            &actual,
+            program,
+            &context,
+            reporter,
+        );
     }
-    let actual = resolve_against_expected(&return_ty, actual, &context);
-    if let Some(tail) = &function.body.tail {
-        recache(program, tail, &actual);
-    }
-    named::check_return(function.span, function.body.tail.as_deref(), &return_ty, &actual, program, &context, reporter);
     report_unresolved_closure_params(&context, reporter);
-    context.closure_params
+    let solved = solve_open_lets(&context, second_pass, program, reporter);
+    (context.closure_params, solved)
+}
+
+thread_local! {
+    /// What `unify_type` bound each open `let` variable to, in order.
+    static OPEN_SOLUTIONS: RefCell<Vec<(String, Type)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// An open `let` variable: a generic parameter a callee left unbound.
+fn is_open_var(name: &str) -> bool {
+    name.starts_with('$')
+}
+
+fn note_open_solution(name: &str, ty: &Type) {
+    if is_open_var(name) && !matches!(ty, Type::Unknown | Type::Error) && *ty != Type::Generic(name.to_string()) {
+        OPEN_SOLUTIONS.with(|solutions| solutions.borrow_mut().push((name.to_string(), ty.clone())));
+    }
+}
+
+fn take_open_solutions() -> Vec<(String, Type)> {
+    OPEN_SOLUTIONS.with(|solutions| std::mem::take(&mut *solutions.borrow_mut()))
+}
+
+/// The binding type of an unannotated `let` whose value is `ty`, with each
+/// generic parameter a callee left unbound (`Vec::new()`'s `T`) renamed to a
+/// fresh open variable for this function's uses to solve.
+fn open_let(statement: &LetStmt, ty: &Type, program: &Program, context: &mut FunctionContext<'_>) -> Type {
+    let mut names = Vec::new();
+    unbound_generics(ty, &context.generics, program, &mut names);
+    names.retain(|name| !is_open_var(name));
+    if names.is_empty() {
+        return ty.clone();
+    }
+    let first = context.open_lets.open.len();
+    let vars: HashMap<String, Type> = names
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| (name, Type::Generic(format!("${}_{index}", first))))
+        .collect();
+    let opened = substitute_generics(ty, &vars);
+    context.open_lets.open.push((statement as *const LetStmt, opened.clone(), statement.span));
+    opened
+}
+
+/// Type parameters in `ty` that are not `known`, open variables included,
+/// leaving out a variant's own parameter (marked `#`, refined by its
+/// branches) and a dimension or const argument, which has its own inference.
+fn unbound_generics(ty: &Type, known: &HashMap<String, Type>, program: &Program, out: &mut Vec<String>) {
+    match ty {
+        Type::Generic(name) if type_has_foreign_generic(ty, known) && !name.contains('#') && !out.contains(name) => {
+            out.push(name.clone())
+        }
+        Type::Struct(name, args) | Type::Enum(name, args) => {
+            let kinds = program.structs.get(name).map(|info| &info.kinds);
+            let kinds = kinds.or_else(|| program.enums.get(name).map(|info| &info.kinds));
+            for (index, arg) in args.iter().enumerate() {
+                if kinds.and_then(|kinds| kinds.get(index)).is_none_or(|kind| *kind == ParamKind::Type) {
+                    unbound_generics(arg, known, program, out);
+                }
+            }
+        }
+        Type::Tuple(items) => items.iter().for_each(|item| unbound_generics(item, known, program, out)),
+        Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) => {
+            unbound_generics(ty, known, program, out)
+        }
+        _ => {}
+    }
+}
+
+/// Each open `let`'s type with its variables replaced by the first type a
+/// use bound them to. One still open — or only opened on the second pass,
+/// too late for its solution to reach the value — needs an annotation.
+fn solve_open_lets(
+    context: &FunctionContext<'_>,
+    second_pass: bool,
+    program: &Program,
+    reporter: &mut Reporter,
+) -> HashMap<*const LetStmt, Type> {
+    let unbound = |ty: &Type, known: &HashMap<String, Type>| {
+        let mut names = Vec::new();
+        unbound_generics(ty, known, program, &mut names);
+        names
+    };
+    // A solution may name another open variable, solved in turn below.
+    let mut known = context.generics.clone();
+    for (_, ty, _) in &context.open_lets.open {
+        let vars = unbound(ty, &context.generics).into_iter().filter(|name| is_open_var(name));
+        known.extend(vars.map(|name| (name, Type::Unknown)));
+    }
+    let mut bound: HashMap<String, Type> = HashMap::new();
+    for (var, ty) in take_open_solutions() {
+        if unbound(&ty, &known).is_empty() {
+            bound.entry(var).or_insert(ty);
+        }
+    }
+    let mut solved = HashMap::new();
+    for (statement, ty, span) in &context.open_lets.open {
+        let ty = substitute_generics(ty, &bound);
+        let unknown = unbound(&ty, &context.generics);
+        if !second_pass && unknown.is_empty() {
+            solved.insert(*statement, ty);
+            continue;
+        }
+        let blanks = unknown.into_iter().map(|name| (name, Type::Generic("_".to_string())));
+        reporter.push(Diagnostic::error(
+            "PACO-E0360",
+            *span,
+            format!(
+                "cannot infer the type of this binding (`{}`); add a type annotation",
+                substitute_generics(&ty, &blanks.collect()).name()
+            ),
+        ));
+    }
+    solved
 }
 
 fn report_unresolved_closure_params(context: &FunctionContext<'_>, reporter: &mut Reporter) {
@@ -3813,7 +3953,10 @@ fn is_numeric_primitive(ty: &Type) -> bool {
 }
 
 fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionContext<'_>, reporter: &mut Reporter) {
-    let declared_ty = statement.ty.as_ref().map(|ty| program.ty_from_ast(ty, &context.generics, reporter));
+    let declared_ty = match &statement.ty {
+        Some(ty) => Some(program.ty_from_ast(ty, &context.generics, reporter)),
+        None => context.open_lets.solved.get(&(statement as *const LetStmt)).cloned(),
+    };
     let mut value_ty = statement.value.as_ref().map_or(Type::Unknown, |value| {
         seed_closure_params(value, declared_ty.as_ref(), context);
         if let Some(declared_ty) = &declared_ty {
@@ -3829,7 +3972,7 @@ fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionConte
         }
     }
 
-    let binding_ty = declared_ty.clone().unwrap_or_else(|| value_ty.clone());
+    let binding_ty = declared_ty.clone().unwrap_or_else(|| open_let(statement, &value_ty, program, context));
     if let Some(declared_ty) = declared_ty
         && !named::decays_to(&value_ty, &declared_ty)
     {
@@ -3948,7 +4091,9 @@ fn infer_expr_uncached(
         Expr::AssociatedCall { ty, function, args, span } => {
             infer_associated_call(expr, ty, function, args, *span, program, context, reporter)
         }
-        Expr::StructLiteral { ty, fields, span } => infer_struct_literal(ty, fields, *span, program, context, reporter),
+        Expr::StructLiteral { ty, fields, span } => {
+            infer_struct_literal(expr, ty, fields, *span, program, context, reporter)
+        }
         Expr::Field { base, field, span } => infer_field(base, field, *span, program, context, reporter),
         Expr::Binary { op, left, right, span } => {
             infer_binary(expr, *op, left, right, *span, program, context, reporter)
@@ -4907,6 +5052,7 @@ fn infer_closure(
         bounds: context.bounds.clone(),
         closure_params: std::mem::take(&mut context.closure_params),
         unresolved_closure_params: std::mem::take(&mut context.unresolved_closure_params),
+        open_lets: std::mem::take(&mut context.open_lets),
         dims: Default::default(),
     };
     inner.scopes.push(HashMap::new());
@@ -4932,6 +5078,7 @@ fn infer_closure(
     let ret = infer_expr(body, program, &mut inner, reporter);
     context.closure_params = inner.closure_params;
     context.unresolved_closure_params = inner.unresolved_closure_params;
+    context.open_lets = inner.open_lets;
     Type::Fn(param_types, Box::new(ret), None, false)
 }
 
@@ -5552,6 +5699,7 @@ fn infer_associated_call(
 }
 
 fn infer_struct_literal(
+    expr: &Expr,
     ty: &Ty,
     fields: &[(String, Expr)],
     span: Span,
@@ -5579,6 +5727,13 @@ fn infer_struct_literal(
         return Type::Error;
     };
     let mut substitutions = HashMap::new();
+    // The type the context expects fixes what no field value does
+    // (`let b: Box2<i64> = Box2 { items: Vec::new() }`).
+    if let Some(hint) = named::peek_hint(expr, context)
+        && !type_has_foreign_generic(&hint, &context.generics)
+    {
+        unify_type(&struct_ty, &hint, &mut substitutions);
+    }
     let mut provided = HashSet::new();
     for (field_name, value) in fields {
         if !provided.insert(field_name.clone()) {
@@ -5592,7 +5747,7 @@ fn infer_struct_literal(
         seed_closure_params(value, Some(expected_ty), context);
         let expected_now = substitute_generics(expected_ty, &substitutions);
         if !type_has_foreign_generic(&expected_now, &context.generics) {
-            named::set_hint(value, expected_now, context);
+            named::set_hint(value, expected_now.clone(), context);
         }
         let actual_ty = infer_expr(value, program, context, reporter);
         take_unproved();
@@ -5617,7 +5772,11 @@ fn infer_struct_literal(
         // does for its own value expression, lets the field value's own
         // generic — however deep — pick up `K`/`V` from the field's
         // declared type instead of staying an unrelated bare `Generic`.
-        let resolved_ty = resolve_against_expected(expected_ty, actual_ty, context);
+        // The field's type is read through what the literal fixed before
+        // this value (its hint, earlier fields): the struct's own `T` and
+        // `Vec`'s `T` share a name, and unifying with `actual_ty` would
+        // rebind the struct's `T` to the callee's.
+        let resolved_ty = resolve_against_expected(&expected_now, actual_ty, context);
         recache(program, value, &resolved_ty);
     }
     for field_name in expected_fields.keys() {
@@ -6948,10 +7107,11 @@ fn type_has_foreign_generic(ty: &Type, known: &HashMap<String, Type>) -> bool {
     }
 }
 
-/// A parameter already bound to a rigid dimension name must agree with it.
+/// A parameter already bound to a rigid dimension name must agree with it;
+/// one bound to an open `let` variable passes what it meets on to it.
 fn is_bound(name: &str, existing: &Type) -> bool {
     match existing {
-        Type::Generic(other) => other != name && is_atom(other),
+        Type::Generic(other) => other != name && (is_atom(other) || is_open_var(other)),
         _ => true,
     }
 }
@@ -6999,6 +7159,7 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
                 agreed
             }
             _ => {
+                note_open_solution(name, actual);
                 substitutions.insert(name.clone(), actual.clone());
                 true
             }
@@ -7009,6 +7170,7 @@ fn unify_type(expected: &Type, actual: &Type, substitutions: &mut HashMap<String
                 rebinding_agrees(name, &existing, expected, substitutions)
             }
             _ => {
+                note_open_solution(name, expected);
                 substitutions.insert(name.clone(), expected.clone());
                 true
             }

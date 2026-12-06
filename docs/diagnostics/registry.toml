@@ -104,6 +104,21 @@ introduced_in = "reference-patterns"
 status = "active"
 lint = false
 
+[E0360]
+message_template = "cannot infer the type of this binding (`{type}`); add a type annotation"
+severity = "error"
+explanation = """
+A call like `Vec::new()` or `Map::new()` does not say what its collection holds. An unannotated `let` \
+bound to it takes that type from the first later use that determines it: `v.push(1)`, an argument \
+of a known type, a struct field. When nothing in the function determines it, the binding's type is \
+left incomplete, shown with `_` in the message, and the compiler cannot lay the value out."""
+cause = "An unannotated `let` holds a value whose generic parameter no later use determines."
+fix = "Annotate the binding (`let v: Vec<i64> = Vec::new();`), or use it in a way that fixes the type."
+spec_ref = "docs/design/spec.md#collection-construction"
+introduced_in = "first-beta"
+status = "active"
+lint = false
+
 [E0353]
 message_template = "cannot derive `{trait_name}`: no `#[derivable(..)]` registration found"
 severity = "error"
