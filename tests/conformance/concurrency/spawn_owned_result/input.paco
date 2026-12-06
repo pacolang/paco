@@ -1,0 +1,93 @@
+struct Person {
+    name: string,
+    tags: Vec<string>,
+}
+
+fn greeting() -> string {
+    "hello"
+}
+
+fn numbered(count: i64) -> Vec<string> {
+    let mut names: Vec<string> = Vec::new();
+    let mut i: i64 = 0;
+    while i < count {
+        names.push(string_concat(&"n", &i.display()));
+        i = i + 1;
+    }
+    names
+}
+
+fn person(name: string) -> Person {
+    let mut tags: Vec<string> = Vec::new();
+    tags.push("admin");
+    tags.push(string_concat(&"team-", &name));
+    Person { name: name, tags: tags }
+}
+
+fn pair() -> (string, i64) {
+    (string_concat(&"left", &"-side"), 7)
+}
+
+fn maybe(found: bool) -> Option<string> {
+    if found { Option::Some(string_concat(&"fou", &"nd")) } else { Option::None }
+}
+
+fn show_names(names: Vec<string>) {
+    print(names.len());
+    print(names[2]);
+}
+
+fn show_person(p: Person) {
+    print(p.name);
+    print(p.tags[0]);
+    print(p.tags[1]);
+}
+
+fn main() {
+    match (spawn greeting()).join() {
+        Ok(text) => print(text),
+        Err(e) => print(e.message),
+    }
+
+    let owner = string_concat(&"ad", &"a");
+    match (spawn { string_concat(&owner, &" lovelace") }).join() {
+        Ok(text) => print(text),
+        Err(e) => print(e.message),
+    }
+
+    match (spawn numbered(3)).join() {
+        Ok(names) => show_names(names),
+        Err(e) => print(e.message),
+    }
+
+    match (spawn person("grace")).join() {
+        Ok(p) => show_person(p),
+        Err(e) => print(e.message),
+    }
+
+    match (spawn pair()).join() {
+        Ok(both) => {
+            let (word, n) = both;
+            print(word);
+            print(n);
+        }
+        Err(e) => print(e.message),
+    }
+
+    match (spawn maybe(true)).join() {
+        Ok(Some(text)) => print(text),
+        Ok(None) => print("none"),
+        Err(e) => print(e.message),
+    }
+    match (spawn maybe(false)).join() {
+        Ok(Some(text)) => print(text),
+        Ok(None) => print("none"),
+        Err(e) => print(e.message),
+    }
+
+    let blocking = spawn_blocking(|| { string_concat(&"off ", &"pool") });
+    match blocking.join() {
+        Ok(text) => print(text),
+        Err(e) => print(e.message),
+    }
+}
