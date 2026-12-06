@@ -1413,7 +1413,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         }
         Expr::Unary { expr, .. } => check_expr(expr, program, state, reporter),
         Expr::Cast { expr, .. } => check_expr(expr, program, state, reporter),
-        Expr::Assign { target, value, span } => check_assign(target, value, *span, program, state, reporter),
+        Expr::Assign { target, value, span, .. } => check_assign(target, value, *span, program, state, reporter),
         Expr::Field { base, .. } => check_expr(base, program, state, reporter),
         Expr::Index { base, index, .. } => {
             check_expr(base, program, state, reporter);

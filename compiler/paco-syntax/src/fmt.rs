@@ -796,10 +796,20 @@ impl<'a> Formatter<'a> {
                 self.write(unary_op_str(op));
                 self.format_expr_with_precedence(expr, 11);
             }
-            Expr::Assign { target, value, .. } => {
+            Expr::Assign { target, value, op, .. } => {
                 let prec = 1;
                 self.format_expr_with_precedence(target, prec + 1);
-                self.write(" = ");
+                // A compound assignment's value is `target op rhs`; print the `rhs`.
+                let value = match (op, value.as_ref()) {
+                    (Some(op), Expr::Binary { right, .. }) => {
+                        self.write(&format!(" {}= ", bin_op_str(op)));
+                        right
+                    }
+                    _ => {
+                        self.write(" = ");
+                        value
+                    }
+                };
                 self.format_expr_with_precedence(value, prec);
             }
             Expr::Field { base, field, .. } => {

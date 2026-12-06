@@ -1,0 +1,112 @@
+struct Counter {
+    hits: i32,
+    total: f64,
+}
+
+struct Money {
+    cents: i64,
+
+    fn add(&self, other: &Money) -> Money {
+        Money { cents: self.cents + other.cents }
+    }
+}
+
+struct Wallet {
+    balance: Money,
+}
+
+fn bump(calls: &mut i32, at: i64) -> i64 {
+    *calls += 1;
+    at
+}
+
+fn step(index: &mut i64) -> i32 {
+    *index += 1;
+    100
+}
+
+fn main() {
+    let mut a: i8 = 100;
+    a += 20;
+    a -= 3;
+    print(a);
+
+    let mut b: u16 = 1000;
+    b *= 3;
+    b /= 7;
+    b %= 100;
+    print(b);
+
+    let mut c: i32 = 5;
+    c += 1;
+    c <<= 4;
+    c >>= 1;
+    print(c);
+
+    let mut d: u64 = 240;
+    d &= 60;
+    d |= 1;
+    d ^= 255;
+    print(d);
+
+    let mut e: i64 = -7;
+    e %= 4;
+    e -= 10;
+    print(e);
+
+    let mut f: f64 = 1.5;
+    f += 2.25;
+    f *= 2.0;
+    f -= 0.25;
+    f /= 2.0;
+    print(f);
+
+    let mut g: f32 = 0.5;
+    g += 0.25;
+    print(g);
+
+    let mut s = "com";
+    s += "pound";
+    let suffix = " assignment";
+    s += suffix;
+    print(s);
+    print(suffix);
+
+    let mut counter = Counter { hits: 0, total: 0.0 };
+    counter.hits += 2;
+    counter.total += 0.5;
+    counter.total *= 3.0;
+    print(counter.hits);
+    print(counter.total);
+
+    let mut price = Money { cents: 150 };
+    price += Money { cents: 275 };
+    print(price.cents);
+    let mut wallet = Wallet { balance: Money { cents: 1000 } };
+    wallet.balance += price;
+    print(wallet.balance.cents);
+
+    let mut v: Vec<i32> = Vec::new();
+    v.push(10);
+    v.push(20);
+    let i = 1;
+    v[i] += 1;
+    v[0] -= 5;
+    print(v[0]);
+    print(v[1]);
+
+    let mut calls: i32 = 0;
+    v[bump(&mut calls, 1)] *= 2;
+    print(v[1]);
+    print(calls);
+
+    let mut j = 0;
+    v[j] += step(&mut j);
+    print(v[0]);
+    print(j);
+
+    let mut zeros: []i64 = slice_of_zeros<i64>(2);
+    zeros[1] += 9;
+    zeros[1] <<= 1;
+    print(zeros[1]);
+}

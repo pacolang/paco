@@ -642,6 +642,10 @@ struct Lowerer<'a> {
     /// `Span` — empty for every lowering path that never populates it
     /// (`paco-driver` is the only caller that does).
     source_text: &'a HashMap<Span, String>,
+    /// The place a compound assignment's target already evaluated to, keyed
+    /// by the copy of the target that reads it, so `v[next()] += 1` calls
+    /// `next` once.
+    evaluated_places: HashMap<*const Expr, Place>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -681,6 +685,7 @@ impl<'a> Lowerer<'a> {
             in_comptime: false,
             atom_values: HashMap::new(),
             source_text,
+            evaluated_places: HashMap::new(),
         }
     }
 
@@ -2883,7 +2888,48 @@ impl<'a> Lowerer<'a> {
         self.at(expr_span(expr), |this| this.lower_place_at(expr))
     }
 
+    /// `target op= rhs`: the place first and once, then `value` (`target op
+    /// rhs`), which reads the place through its `left` copy of `target`.
+    fn lower_compound_assign(&mut self, target: &Expr, value: &Expr) -> (Place, Rvalue) {
+        let Expr::Binary { left, .. } = value else { panic!("a compound assignment's value is `target op rhs`") };
+        let place = self.lower_place(target);
+        let place = self.pin_index_operands(place);
+        let key = left.as_ref() as *const Expr;
+        self.evaluated_places.insert(key, place.clone());
+        let rvalue = self.lower_rvalue(value);
+        self.evaluated_places.remove(&key);
+        (place, rvalue)
+    }
+
+    /// Copies each index that names a local into a temporary, so a compound
+    /// assignment reads and writes the same element even when its right-hand
+    /// side changes that local (`v[i] += step(&mut i)`).
+    fn pin_index_operands(&mut self, place: Place) -> Place {
+        match place {
+            Place::Index { base, index } => {
+                let index = match *index {
+                    Operand::Copy(Place::Local(local)) => {
+                        let ty = self.locals[local.0 as usize].ty.clone();
+                        let temp = self.declare_local(None, ty, false);
+                        self.push(Statement::Assign(
+                            Place::Local(temp),
+                            Rvalue::Use(Operand::Copy(Place::Local(local))),
+                        ));
+                        Operand::Copy(Place::Local(temp))
+                    }
+                    other => other,
+                };
+                Place::Index { base: Box::new(self.pin_index_operands(*base)), index: Box::new(index) }
+            }
+            Place::Field { base, field } => Place::Field { base: Box::new(self.pin_index_operands(*base)), field },
+            other => other,
+        }
+    }
+
     fn lower_place_at(&mut self, expr: &Expr) -> Place {
+        if let Some(place) = self.evaluated_places.get(&(expr as *const Expr)) {
+            return place.clone();
+        }
         match expr {
             Expr::Ident(name, _) => match self.try_resolve(expr) {
                 Some(local) => Place::Local(local),
@@ -3024,9 +3070,13 @@ impl<'a> Lowerer<'a> {
             Expr::AssociatedCall { ty, function, args, .. } => self.lower_associated_call(ty, function, args, expr),
             Expr::MethodCall { receiver, method, args, .. } => self.lower_method_call(receiver, method, args, expr),
             Expr::Try { expr: operand, .. } => self.lower_try(operand),
-            Expr::Assign { target, value, .. } => {
-                let rvalue = self.lower_rvalue(value);
-                let place = self.lower_place(target);
+            Expr::Assign { target, value, op, .. } => {
+                let (place, rvalue) = if op.is_some() {
+                    self.lower_compound_assign(target, value)
+                } else {
+                    let rvalue = self.lower_rvalue(value);
+                    (self.lower_place(target), rvalue)
+                };
                 let span = if matches!(place, Place::Index { .. }) { expr_span(target) } else { expr_span(value) };
                 self.at(span, |this| this.push(Statement::Assign(place, rvalue)));
                 Operand::Constant(Constant::Unit)
