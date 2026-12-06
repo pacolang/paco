@@ -34,6 +34,7 @@ mod iterator_protocol_compiled;
 mod leak_check;
 mod matrix_shapes;
 mod module_fetch;
+mod new_command;
 mod numerics;
 mod operator_overloading;
 mod paco_test_command;

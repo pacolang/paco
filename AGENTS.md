@@ -103,7 +103,7 @@ doesn't compile or that contradicts the design.
 ## 3. Project commands
  
 ```
-paco new <name>             create a project
+paco new <name>             create <name>/ with paco.mod and main.paco
 paco run [file] [-- args]   build (cached) + run; same binary as `paco build`
 paco build                  build (dev backend) -> single binary
 paco build --release        build (optimizing backend)
@@ -130,7 +130,7 @@ its source repository and pinned to a version-control tag (semantic versioning).
 The manifest is `paco.mod`; a lock file pins exact resolved versions.
  
 ```
-paco mod init <module-path>   create paco.mod
+paco mod init <module-path>   create paco.mod in the current directory
 paco get <url>[@version]      add and fetch a dependency by its source URL
 paco mod tidy                 sync paco.mod with the imports used in code
 ```

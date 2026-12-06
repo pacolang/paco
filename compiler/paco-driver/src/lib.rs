@@ -28,6 +28,11 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// Creates `<name>/` holding a `paco.mod` for module `<name>` and a
+    /// `main.paco` that `paco run` builds and runs.
+    New {
+        name: String,
+    },
     Build {
         path: Option<PathBuf>,
         #[arg(long)]
@@ -125,6 +130,8 @@ pub enum Commands {
 
 #[derive(Debug, Subcommand)]
 pub enum ModCommands {
+    /// Writes `paco.mod` for `module_path` in the current directory.
+    Init { module_path: String },
     /// Reports every `paco.mod` dependency no source file `use`s, and every
     /// domain-shaped `use` path with no matching `paco.mod` entry.
     Tidy {
@@ -366,6 +373,8 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
         Commands::Doc => not_implemented("doc"),
         Commands::Clean { path, cache } => clean(path, cache),
         Commands::Get { path } => run_get(path),
+        Commands::New { name } => run_new(&name),
+        Commands::Mod { command: ModCommands::Init { module_path } } => run_mod_init(&module_path),
         Commands::Mod { command: ModCommands::Tidy { path } } => run_mod_tidy(path),
         Commands::Fix { path } => run_fix(path),
     }
@@ -2273,6 +2282,70 @@ fn run_get(path: Option<PathBuf>) -> Result<DriverOutput, String> {
     }
     manifest::Lockfile { packages }.write(&lock_path)?;
     Ok(DriverOutput { stdout, stderr: String::new() })
+}
+
+/// `paco new`: `<name>/` with the `paco.mod` `paco mod init <name>` writes
+/// and a `main.paco` declaring `module <name>` (AGENTS.md's file layout).
+fn run_new(name: &str) -> Result<DriverOutput, String> {
+    if !is_identifier(name) {
+        return Err(format!(
+            "`{name}` is not a valid module name: it names the project directory and its `module` declaration, \
+             so it must be an identifier such as `hello` or `my_app`"
+        ));
+    }
+    let dir = PathBuf::from(name);
+    fs::create_dir(&dir).map_err(|error| match error.kind() {
+        std::io::ErrorKind::AlreadyExists => {
+            format!("`{name}` already exists; `paco new` only creates a new directory")
+        }
+        _ => format!("failed to create `{name}`: {error}"),
+    })?;
+    create_manifest(&dir, name)?;
+    let main_path = dir.join("main.paco");
+    fs::write(&main_path, format!("module {name};\n\nfn main() {{\n    print(\"Hello, world!\")\n}}\n"))
+        .map_err(|error| format!("failed to write `{}`: {error}", main_path.display()))?;
+    Ok(DriverOutput {
+        stdout: format!("created `{name}`; run it with `cd {name}` and `paco run`\n"),
+        stderr: String::new(),
+    })
+}
+
+/// `paco mod init`: `paco.mod` in the current directory, never over an existing one.
+fn run_mod_init(module_path: &str) -> Result<DriverOutput, String> {
+    if !module_path.split(['.', '/']).all(is_identifier) {
+        return Err(format!(
+            "`{module_path}` is not a valid module path: it must be identifiers separated by `.` and `/`, \
+             such as `hello` or `example.com/team/hello`"
+        ));
+    }
+    create_manifest(std::path::Path::new("."), module_path)?;
+    Ok(DriverOutput { stdout: format!("created paco.mod for module `{module_path}`\n"), stderr: String::new() })
+}
+
+/// Writes `dir/paco.mod` naming `module` (already checked to need no TOML escaping).
+fn create_manifest(dir: &std::path::Path, module: &str) -> Result<(), String> {
+    use std::io::Write;
+    let path = dir.join("paco.mod");
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .and_then(|mut file| file.write_all(format!("module = \"{module}\"\n").as_bytes()))
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::AlreadyExists => format!("`{}` already exists; not overwriting it", path.display()),
+            _ => format!("failed to write `{}`: {error}", path.display()),
+        })
+}
+
+/// Whether `text` lexes as exactly one identifier: not empty, not a keyword, nothing else around it.
+fn is_identifier(text: &str) -> bool {
+    let mut sources = SourceMap::new();
+    let mut reporter = Reporter::new();
+    let file_id = sources.add_file(String::new(), text.to_string());
+    let tokens = lex(text, file_id, &mut reporter);
+    !reporter.has_errors()
+        && matches!(tokens.as_slice(), [token, end]
+            if token.kind == TokenKind::Identifier && token.lexeme == text && end.kind == TokenKind::Eof)
 }
 
 /// `paco mod tidy`: cross-references `paco.mod`'s declared dependencies

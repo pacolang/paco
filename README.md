@@ -77,7 +77,8 @@ cargo build --release
 ## Usage
 
 ```bash
-paco new hello               # create a project
+paco new hello               # create hello/ with paco.mod and main.paco
+cd hello
 paco run                     # build (cached) + run
 paco build --release         # optimizing backend, single binary
 paco test                    # run #[test] functions
