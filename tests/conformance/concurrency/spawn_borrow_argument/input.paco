@@ -1,0 +1,15 @@
+fn work(r: &i64) -> i64 {
+    *r
+}
+
+fn start() -> JoinHandle<i64> {
+    let x = 41;
+    spawn work(&x)
+}
+
+fn main() {
+    match start().join() {
+        Result::Ok(value) => print(value),
+        Result::Err(e) => print(-1),
+    }
+}

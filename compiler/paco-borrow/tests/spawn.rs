@@ -73,3 +73,107 @@ fn spawning_a_local_closure_by_name_still_moves_its_captures() {
     assert!(error.contains("use-after-move"), "{error}");
     assert!(error.contains("`s`"), "{error}");
 }
+
+fn assert_shared_without_sync(source: &str, expected: &str) {
+    let error = check_source(source).expect("expected a shared-without-sync error");
+    assert!(error.contains("shared-without-sync"), "{error}");
+    assert!(error.contains(expected), "{error}");
+}
+
+#[test]
+fn spawning_a_call_with_a_borrowed_argument_is_rejected() {
+    let source = r#"
+    fn work(r: &i64) -> i64 { *r }
+    fn main() {
+        let x = 41;
+        let h = spawn work(&x);
+    }
+    "#;
+    assert_shared_without_sync(source, "`&x` is a bare reference");
+}
+
+#[test]
+fn spawning_a_call_with_a_borrow_inside_a_tuple_argument_is_rejected() {
+    let source = r#"
+    fn work(pair: (&i64, i64)) -> i64 { 0 }
+    fn main() {
+        let x = 41;
+        let h = spawn work((&x, 1));
+    }
+    "#;
+    assert_shared_without_sync(source, "`(&x, 1)` holds a bare reference");
+}
+
+#[test]
+fn spawning_a_call_with_a_struct_holding_a_borrow_is_rejected() {
+    let source = r#"
+    struct Holder { r: &i64 }
+    fn work(h: Holder) -> i64 { *h.r }
+    fn main() {
+        let x = 41;
+        let h = spawn work(Holder { r: &x });
+    }
+    "#;
+    assert_shared_without_sync(source, "holds a bare reference");
+}
+
+#[test]
+fn spawning_a_closure_that_captures_a_borrow_is_rejected() {
+    let source = r#"
+    fn work(r: &i64) -> i64 { *r }
+    fn main() {
+        let x = 41;
+        let r = &x;
+        let h = spawn (|| work(r))();
+    }
+    "#;
+    assert_shared_without_sync(source, "`r` is a bare reference");
+}
+
+#[test]
+fn spawn_blocking_capturing_a_tuple_that_holds_a_borrow_is_rejected() {
+    let source = r#"
+    fn work(pair: (&i64, i64)) -> i64 { 0 }
+    fn main() {
+        let x = 41;
+        let p = (&x, 1);
+        let h = spawn_blocking(|| work(p));
+    }
+    "#;
+    assert_shared_without_sync(source, "`p` holds a bare reference");
+}
+
+#[test]
+fn sending_a_tuple_that_holds_a_borrow_is_rejected() {
+    let source = r#"
+    fn main() {
+        let (tx, rx) = channel<(&i64, i64)>(capacity: 1);
+        let x = 41;
+        tx.send((&x, 1));
+    }
+    "#;
+    assert_shared_without_sync(source, "`(&x, 1)` holds a bare reference");
+}
+
+#[test]
+fn spawning_with_owned_and_shared_ownership_values_is_accepted() {
+    let source = r#"
+    struct Point { x: i64, y: i64 }
+    fn sum(p: Point) -> i64 { p.x + p.y }
+    fn read(a: Arc<Mutex<i64>>) -> i64 { a.get().lock() }
+    fn bump(c: Rc<RefCell<i64>>) { }
+    fn tick(c: Rc<Cell<i64>>) { }
+    fn main() {
+        let p = Point { x: 1, y: 2 };
+        let a = Arc::new(Mutex::new(0));
+        let c = Rc::new(RefCell::new(0));
+        let t = Rc::new(Cell::new(0));
+        let h1 = spawn sum(p);
+        let h2 = spawn read(a.clone());
+        let h3 = spawn bump(c.clone());
+        let h4 = spawn tick(t.clone());
+        let h5 = spawn_blocking(|| read(a));
+    }
+    "#;
+    assert_eq!(check_source(source), None);
+}

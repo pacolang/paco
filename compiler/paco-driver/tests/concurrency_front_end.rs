@@ -241,6 +241,25 @@ fn main() {
 }
 
 #[test]
+fn check_rejects_spawn_passing_an_option_of_a_borrow() {
+    let source = r#"
+fn work(o: Option<&i64>) -> i64 { 0 }
+
+fn main() {
+    let x = 41;
+    let h = spawn work(Some(&x));
+}
+"#;
+    let file = write_temp_paco("spawn_option_of_borrow", source);
+    let cli = paco_driver::Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap();
+
+    let error = run(cli).unwrap_err();
+
+    assert!(error.contains("shared-without-sync"), "{error}");
+    assert!(error.contains("`Some(&x)` holds a bare reference"), "{error}");
+}
+
+#[test]
 fn check_warns_but_still_succeeds_on_a_direct_extern_call_inside_spawn() {
     let source = r#"
 extern "C" {

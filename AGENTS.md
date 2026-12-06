@@ -195,7 +195,9 @@ without a justification in a comment — the lint usually points at a real bug.
 - `needless-move-self` — a `self` (move) receiver where `&self` would suffice.
 - `non-exhaustive-match` — a `match` that doesn't cover every case (a hard error
   in practice).
-- `shared-without-sync` — sending non-`Arc` shared data across tasks.
+- `shared-without-sync` — a borrow, bare or held in a tuple, struct, enum or
+  generic argument, crossing into a task through `spawn`, `spawn_blocking` or
+  `Sender::send`. Share it through `Arc`.
 - `unclosed-channel` — a channel without `close()` on some path leaves receivers
   parked forever on `recv()`.
 - `string-byte-boundary` — slicing a string at an offset that falls in the middle

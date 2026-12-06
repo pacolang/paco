@@ -1,0 +1,1 @@
+error[shared-without-sync] input.paco:7:16: `&x` is a bare reference; wrap it in `Arc` to share it with another task

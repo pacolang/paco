@@ -283,7 +283,11 @@ it borrows from:
   `outer = &t` — when that place is used after `t`'s scope ends, or lives
   outside the loop whose body declares `t`;
 - storing it through a reference parameter (`fn fill(v: &mut Vec<&i64>)`),
-  which always outlives the function's own locals.
+  which always outlives the function's own locals;
+- handing it to another task — as a `spawn` argument, a local a `spawn` or
+  `spawn_blocking` closure captures, or the value of `Sender::send` — since
+  the task may outlive the frame it borrows from (`shared-without-sync`;
+  share through `Arc` instead).
 
 ```paco
 struct View { r: &i64 }
