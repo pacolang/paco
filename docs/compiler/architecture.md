@@ -752,9 +752,10 @@ so both backends emit glue for exactly the same types.
 ### 15.1 Cranelift (dev)
 
 Cranelift consumes one function at a time. The lowering is straightforward
-because MIR is already CFG-shaped. The dev backend skips optimization passes by
-design — compile speed is the goal. Single-binary output is produced via
-`cranelift-object`.
+because MIR is already CFG-shaped. Debug builds skip Cranelift's optimization
+passes (`opt_level=none`) by design — compile speed is the goal; release
+builds through Cranelift use `opt_level=speed`. Single-binary output is
+produced via `cranelift-object`.
 
 ### 15.2 LLVM (release)
 

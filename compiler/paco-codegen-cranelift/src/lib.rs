@@ -30,12 +30,13 @@ pub fn host_isa() -> Result<Arc<dyn TargetIsa>, String> {
 
 /// The ISA for `triple`, or for the host when `triple` is `None`.
 pub fn target_isa(triple: Option<&str>) -> Result<Arc<dyn TargetIsa>, String> {
-    target_isa_with(triple, false)
+    target_isa_with(triple, false, "none")
 }
 
-fn target_isa_with(triple: Option<&str>, frame_pointers: bool) -> Result<Arc<dyn TargetIsa>, String> {
+fn target_isa_with(triple: Option<&str>, frame_pointers: bool, opt_level: &str) -> Result<Arc<dyn TargetIsa>, String> {
     let mut flag_builder = settings::builder();
     flag_builder.set("is_pic", "true").map_err(|error| error.to_string())?;
+    flag_builder.set("opt_level", opt_level).map_err(|error| error.to_string())?;
     if frame_pointers {
         flag_builder.set("preserve_frame_pointers", "true").map_err(|error| error.to_string())?;
     }
@@ -85,7 +86,7 @@ impl paco_mir::Backend for CraneliftBackend<'_> {
 
     fn finish(self, target: &paco_mir::Target) -> Result<paco_mir::ObjectFile, String> {
         let debug = target.profile == Profile::Debug;
-        let isa = target_isa_with(target.triple.as_deref(), debug)?;
+        let isa = target_isa_with(target.triple.as_deref(), debug, if debug { "none" } else { "speed" })?;
         let builder = cranelift_object::ObjectBuilder::new(isa, "paco", cranelift_module::default_libcall_names())
             .map_err(|error| error.to_string())?;
         let mut module = cranelift_object::ObjectModule::new(builder);
