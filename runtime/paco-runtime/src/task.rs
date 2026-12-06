@@ -117,14 +117,18 @@ where
     F: FnOnce() + Send + 'static,
 {
     let yielder = Arc::new(AtomicUsize::new(0));
-    let slot = yielder.clone();
+    // An address, not an `Arc`: an abandoned task's stack is discarded without
+    // dropping what is on it.
+    let slot = Arc::as_ptr(&yielder) as usize;
     let coroutine = TaskCoroutine::new(move |yielder: &Yielder<(), ()>, ()| {
         let ptr = yielder as *const Yielder<(), ()> as *const ();
-        slot.store(ptr as usize, Ordering::Release);
+        // SAFETY: `slot` is the `AtomicUsize` the `TaskEntry` below owns next
+        // to this coroutine, so it is alive whenever the coroutine runs.
+        unsafe { &*(slot as *const AtomicUsize) }.store(ptr as usize, Ordering::Release);
         CURRENT_YIELDER.with(|cell| cell.set(ptr));
         // SAFETY: held across the whole body, on the task's own locals; `slot`
         // outlives it and already holds this coroutine's `Yielder`.
-        let _isolated = unsafe { crate::abandon::isolate(Arc::as_ptr(&slot).cast(), suspend_through_slot) };
+        let _isolated = unsafe { crate::abandon::isolate(slot as *const (), suspend_through_slot) };
         body();
     });
     Arc::new(TaskEntry {
@@ -217,4 +221,24 @@ pub(crate) fn resume(task: &TaskRef, scheduler: &Arc<SchedulerShared>) -> TaskPo
 pub(crate) enum TaskPoll {
     Suspended,
     Finished,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use crate::Runtime;
+
+    #[test]
+    fn an_abandoned_task_leaves_no_reference_to_its_yielder_slot() {
+        let runtime = Runtime::new(1);
+        let task = runtime.spawn_raw(
+            || {
+                crate::abandon("mid-task".to_string());
+            },
+            Box::new(|_| {}),
+        );
+        runtime.run_until_idle();
+        assert_eq!(Arc::strong_count(&task.yielder), 1);
+    }
 }
