@@ -80,6 +80,9 @@ pub enum Commands {
         /// synthesized test binaries.
         #[arg(long, value_enum)]
         backend: Option<BackendChoice>,
+        /// Runs the `#[bench]` functions instead of the `#[test]` ones.
+        #[arg(long)]
+        bench: bool,
     },
     Fmt {
         file: PathBuf,
@@ -367,8 +370,8 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             explain_in(REGISTRY, &code).map(|stdout| DriverOutput { stdout, stderr: String::new() })
         }
         Commands::Shapes { file, format } => shapes_file(file, format.unwrap_or_default()),
-        Commands::Test { path, filter, backend } => {
-            test_command(path, filter, backend.unwrap_or(BackendChoice::Cranelift))
+        Commands::Test { path, filter, backend, bench } => {
+            test_command(path, filter, backend.unwrap_or(BackendChoice::Cranelift), bench)
         }
         Commands::Fmt { file, write } => format_file(file, write),
         Commands::Doc => not_implemented("doc"),
@@ -995,11 +998,16 @@ fn parse_source(
     if reporter.has_errors() {
         return Err(reporter.emit_to_string(sources));
     }
-    let module = parse_module(&tokens, reporter).map_err(|_| reporter.emit_to_string(sources))?;
+    let mut module = parse_module(&tokens, reporter).map_err(|_| reporter.emit_to_string(sources))?;
     if reporter.has_errors() {
         return Err(reporter.emit_to_string(sources));
     }
     let heads = qualified_heads(&tokens, &module);
+    if module.items.iter().any(|item| matches!(item, Item::Fn(function) if has_attribute(function, "bench"))) {
+        let (bencher, _) =
+            parse_source(std::path::Path::new("<paco bench>"), BENCHER_SOURCE.to_string(), sources, reporter)?;
+        module.items.extend(bencher.items);
+    }
     Ok((module, heads))
 }
 
@@ -1292,25 +1300,29 @@ fn is_test_file(path: &std::path::Path) -> bool {
     path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with("_test.paco"))
 }
 
-/// `#[test]` only makes sense inside a `_test.paco` file (`is_test_file`);
-/// tagging a function anywhere else is `PACO-E1002`. `DiscoveredFile` carries
-/// no path of its own, so a function's file is recovered from its own span
-/// the same way `shapes_file` recovers a span's file.
+/// `#[test]` and `#[bench]` only make sense inside a `_test.paco` file
+/// (`is_test_file`); tagging a function anywhere else is `PACO-E1002` or
+/// `PACO-E1003`. `DiscoveredFile` carries no path of its own, so a
+/// function's file is recovered from its own span the same way
+/// `shapes_file` recovers a span's file.
 fn validate_test_attribute_placement(module: &Module, sources: &SourceMap, reporter: &mut Reporter) {
     for item in &module.items {
         let Item::Fn(function) = item else { continue };
-        if !function.attrs.iter().any(|attr| attr.name == "test") {
+        let Some((attribute, code)) = [("test", "PACO-E1002"), ("bench", "PACO-E1003")]
+            .into_iter()
+            .find(|(name, _)| has_attribute(function, name))
+        else {
             continue;
-        }
+        };
         let Ok(location) = sources.location(function.span) else { continue };
         if is_test_file(std::path::Path::new(&location.file_name)) {
             continue;
         }
         reporter.push(Diagnostic::error(
-            "PACO-E1002",
+            code,
             function.span,
             format!(
-                "function `{}` is tagged `#[test]` but `{}` is not a `_test.paco` file",
+                "function `{}` is tagged `#[{attribute}]` but `{}` is not a `_test.paco` file",
                 function.name, location.file_name
             ),
         ));
@@ -2708,13 +2720,15 @@ fn locate_method_name(source: &str, receiver_end: usize, call_end: usize, method
     None
 }
 
-/// A discovered `_test.paco` file's own `#[test]`-marked test case, once
-/// its compiled binary has run: `message` is `None` for a pass, and the
-/// panic message (`TaskPanic.message`, already isolated per spawned task
-/// by the runtime) for a failure.
+/// A discovered `_test.paco` file's own `#[test]`- (or `#[bench]`-) marked
+/// case, once its compiled binary has run: `message` is `None` for a pass,
+/// and the panic message (`TaskPanic.message`, already isolated per spawned
+/// task by the runtime) for a failure. `detail` is what a passing benchmark
+/// measured, empty for a test.
 struct TestCaseReport {
     name: String,
     message: Option<String>,
+    detail: String,
 }
 
 /// `paco test [path] [filter]`: discovers every `_test.paco` file under
@@ -2743,7 +2757,15 @@ struct TestCaseReport {
 /// shown" exactly, but not the "and any output it produced" half of that
 /// same sentence for incidental `print()`s — a real, correctly-scoped gap,
 /// not a workaround claiming full compliance.
-fn test_command(path: Option<PathBuf>, filter: Option<String>, backend: BackendChoice) -> Result<DriverOutput, String> {
+///
+/// `bench` (`paco test --bench`) runs the `#[bench]` functions instead, one
+/// at a time so they don't compete for the CPU (`synthesize_bench_main`).
+fn test_command(
+    path: Option<PathBuf>,
+    filter: Option<String>,
+    backend: BackendChoice,
+    bench: bool,
+) -> Result<DriverOutput, String> {
     let project_dir = test_project_dir(path);
     let mut test_files = Vec::new();
     collect_test_files(&project_dir, &mut test_files)?;
@@ -2754,12 +2776,12 @@ fn test_command(path: Option<PathBuf>, filter: Option<String>, backend: BackendC
     for test_file in &test_files {
         let scratch = cache.scratch()?;
         let output = scratch.join("paco_test").with_extension(std::env::consts::EXE_EXTENSION);
-        let outcome = run_one_test_file(test_file, &project_dir, filter.as_deref(), backend, &output);
+        let outcome = run_one_test_file(test_file, &project_dir, filter.as_deref(), backend, bench, &output);
         let _ = fs::remove_dir_all(&scratch);
         cases.extend(outcome?);
     }
 
-    report_test_cases(cases)
+    report_test_cases(cases, bench)
 }
 
 /// `path`'s project directory: `path` itself when it is already a
@@ -2816,19 +2838,63 @@ fn sibling_production_file(test_file: &std::path::Path) -> PathBuf {
     test_file.with_file_name(format!("{base}.paco"))
 }
 
-/// Every `#[test]`-tagged function's own name in `module`'s own items —
-/// task 5.2's collection step. `validate_test_attribute_placement`
-/// (Section 2) already guarantees every `#[test]` this can see is inside a
-/// real test file, so no re-check is needed here.
-fn test_function_names(module: &Module) -> Vec<String> {
+/// Every function tagged `#[<attribute>]` (`test` or `bench`) in `module`'s
+/// own items — task 5.2's collection step. `validate_test_attribute_placement`
+/// (Section 2) already guarantees every such function this can see is
+/// inside a real test file, so no re-check is needed here.
+fn test_function_names(module: &Module, attribute: &str) -> Vec<String> {
     module
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Fn(function) if function.attrs.iter().any(|attr| attr.name == "test") => Some(function.name.clone()),
+            Item::Fn(function) if has_attribute(function, attribute) => Some(function.name.clone()),
             _ => None,
         })
         .collect()
+}
+
+fn has_attribute(function: &FnDecl, name: &str) -> bool {
+    function.attrs.iter().any(|attr| attr.name == name)
+}
+
+/// `Bencher`, appended to every module that has a `#[bench]` function
+/// (spec §13: the attribute brings it into scope).
+const BENCHER_SOURCE: &str = include_str!("bencher.paco");
+
+/// `synthesize_test_main` for `paco test --bench`: one wrapper per benchmark
+/// hands it a fresh `Bencher` and prints `PACO_TEST <name> PASS
+/// <measurement>` from inside its task, and `main` joins each wrapper's task
+/// before spawning the next, so no two benchmarks run at once.
+fn synthesize_bench_main(names: &[String]) -> String {
+    if names.is_empty() {
+        return "fn main() -> i64 { 0 }\n".to_string();
+    }
+    let mut source = String::new();
+    for (index, name) in names.iter().enumerate() {
+        // The task prints its own pass line: a `string` it returned would come back empty from `join()` (#183).
+        source.push_str(&format!(
+            "fn paco_bench_{index}() {{\n    \
+                 let mut b = Bencher {{ iterations: 0 as u64, nanos: 0 as u64 }};\n    \
+                 {name}(&mut b);\n    \
+                 print(string_concat(&\"PACO_TEST {name} PASS \", &b.report()));\n\
+             }}\n\n"
+        ));
+    }
+    source.push_str("fn main() -> i64 {\n    let mut failures: i64 = 0;\n");
+    for (index, name) in names.iter().enumerate() {
+        source.push_str(&format!(
+            "    let h{index} = spawn paco_bench_{index}();\n    \
+             match h{index}.join() {{\n        \
+                 Result::Ok(_) => {{}},\n        \
+                 Result::Err(e) => {{\n            \
+                     print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message));\n            \
+                     failures = failures + 1;\n        \
+                 }},\n    \
+             }}\n"
+        ));
+    }
+    source.push_str("    if failures > 0 { 1 } else { 0 }\n}\n");
+    source
 }
 
 /// The synthesized `fn main` a discovered test file's compiled binary
@@ -2876,17 +2942,20 @@ fn synthesize_test_main(names: &[String]) -> String {
 /// link pipeline `paco build` uses, through the same `backend` selection
 /// (task 5.5). Returns the selected test names actually built into
 /// `main`, for `execute_test_binary` to look for in the binary's output.
+/// With `bench`, the same holds for `#[bench]` functions and
+/// `synthesize_bench_main`.
 fn compile_test_binary(
     test_file: &std::path::Path,
     project_dir: &std::path::Path,
     filter: Option<&str>,
     backend: BackendChoice,
+    bench: bool,
     output: &std::path::Path,
 ) -> Result<Vec<String>, String> {
     let mut sources = SourceMap::new();
     let mut reporter = Reporter::new();
     let (test_module, mut heads) = parse_file(test_file, &mut sources, &mut reporter)?;
-    let selected: Vec<String> = test_function_names(&test_module)
+    let selected: Vec<String> = test_function_names(&test_module, if bench { "bench" } else { "test" })
         .into_iter()
         .filter(|name| filter.is_none_or(|substring| name.contains(substring)))
         .collect();
@@ -2906,7 +2975,7 @@ fn compile_test_binary(
 
     let (main_module, main_heads) = parse_source(
         std::path::Path::new("<paco test main>"),
-        synthesize_test_main(&selected),
+        if bench { synthesize_bench_main(&selected) } else { synthesize_test_main(&selected) },
         &mut sources,
         &mut reporter,
     )?;
@@ -2942,10 +3011,19 @@ fn execute_test_binary(binary: &std::path::Path, expected: &[String]) -> Result<
     for name in expected {
         let pass_line = format!("PACO_TEST {name} PASS");
         let fail_prefix = format!("PACO_TEST {name} FAIL ");
-        if lines.iter().any(|line| *line == pass_line) {
-            reports.push(TestCaseReport { name: name.clone(), message: None });
+        // A benchmark's pass line carries its measurement after one more space.
+        let passed = lines.iter().find_map(|line| match line.strip_prefix(&pass_line)? {
+            "" => Some(""),
+            rest => rest.strip_prefix(' '),
+        });
+        if let Some(detail) = passed {
+            reports.push(TestCaseReport { name: name.clone(), message: None, detail: detail.to_string() });
         } else if let Some(line) = lines.iter().find(|line| line.starts_with(&fail_prefix)) {
-            reports.push(TestCaseReport { name: name.clone(), message: Some(line[fail_prefix.len()..].to_string()) });
+            reports.push(TestCaseReport {
+                name: name.clone(),
+                message: Some(line[fail_prefix.len()..].to_string()),
+                detail: String::new(),
+            });
         } else {
             let status = run.status.code().map_or("a signal".to_string(), |code| format!("exit status {code}"));
             let stderr = String::from_utf8_lossy(&run.stderr);
@@ -2955,6 +3033,7 @@ fn execute_test_binary(binary: &std::path::Path, expected: &[String]) -> Result<
                     "the test binary ended ({status}) before reporting this test; stderr: {}",
                     stderr.trim()
                 )),
+                detail: String::new(),
             });
         }
     }
@@ -2972,9 +3051,10 @@ fn run_one_test_file(
     project_dir: &std::path::Path,
     filter: Option<&str>,
     backend: BackendChoice,
+    bench: bool,
     output: &std::path::Path,
 ) -> Result<Vec<TestCaseReport>, String> {
-    let selected = compile_test_binary(test_file, project_dir, filter, backend, output)?;
+    let selected = compile_test_binary(test_file, project_dir, filter, backend, bench, output)?;
     if selected.is_empty() {
         return Ok(Vec::new());
     }
@@ -2990,15 +3070,22 @@ fn run_one_test_file(
 /// message shown (a passing case's is not — there is none to show, by
 /// construction), overall counts, and a non-zero process exit when any
 /// case failed — via `Err`, the same convention `Commands::Run` already
-/// uses for a nonzero program exit (`main.rs` exits 1 on any `Err`).
-fn report_test_cases(cases: Vec<TestCaseReport>) -> Result<DriverOutput, String> {
+/// uses for a nonzero program exit (`main.rs` exits 1 on any `Err`). A
+/// passing benchmark's line shows its measurement instead of `ok`.
+fn report_test_cases(cases: Vec<TestCaseReport>, bench: bool) -> Result<DriverOutput, String> {
     let total = cases.len();
     let passed = cases.iter().filter(|case| case.message.is_none()).count();
     let failed = total - passed;
+    let (word, noun) = if bench { ("bench", "benchmark") } else { ("test", "test") };
 
-    let mut summary = format!("running {total} test{}\n", if total == 1 { "" } else { "s" });
+    let mut summary = format!("running {total} {noun}{}\n", if total == 1 { "" } else { "s" });
     for case in &cases {
-        summary.push_str(&format!("test {} ... {}\n", case.name, if case.message.is_none() { "ok" } else { "FAILED" }));
+        let outcome = match &case.message {
+            Some(_) => "FAILED",
+            None if case.detail.is_empty() => "ok",
+            None => &case.detail,
+        };
+        summary.push_str(&format!("{word} {} ... {outcome}\n", case.name));
     }
     if failed > 0 {
         summary.push_str("\nfailures:\n");

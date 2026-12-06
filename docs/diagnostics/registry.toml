@@ -719,6 +719,21 @@ introduced_in = "unit-testing"
 status = "active"
 lint = false
 
+[E1003]
+message_template = "function `{name}` is tagged `#[bench]` but `{file}` is not a `_test.paco` file"
+severity = "error"
+explanation = """
+`#[bench]` marks a function as a benchmark, run by `paco test --bench` with a \
+`Bencher` the attribute brings into scope. Like a `#[test]` case (`E1002`), a \
+benchmark only makes sense inside a file the compiler already excludes from a \
+normal `paco build`/`paco run` — a file whose name ends in `_test.paco`."""
+cause = "A function tagged `#[bench]` is declared in a file whose name does not end in `_test.paco`."
+fix = "Move the function into a `_test.paco` file, or remove the `#[bench]` attribute if it is not meant to be a benchmark."
+spec_ref = "docs/design/spec.md#12-tests-with-decorators-feature-15"
+introduced_in = "bench-runner"
+status = "active"
+lint = false
+
 [E0001]
 message_template = "main function was not found"
 severity = "error"

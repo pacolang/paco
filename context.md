@@ -42,3 +42,4 @@
 | 1 | **Immutable `static`** for large tables needing a stable address. | — | Deferred until the first real table that needs it exists |
 | 2 | **Backend parity testing** — the conformance suite must run under both backends *and* both overflow modes. | The optimizing backend work | Open — uncontentious, just unwritten |
 | 3 | **Is Paco actually easy for a model to write?** No measurement exists. | Every ergonomic claim | A benchmark for this is planned tooling work |
+| 4 | **`paco doc`** — what it generates from `///` comments, and in what format. | — | Planned, not in the first beta; the subcommand reports that it is not implemented |

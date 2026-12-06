@@ -124,7 +124,7 @@ an ABI string: `pub extern "C" fn paco_kernel(...) { ... }` (ADR 0017).
 ```ebnf
 (* Covers: fn, iter fn, comptime fn, unsafe fn, extern "C" fn *)
 FunctionDecl = [ "comptime" | "iter" ] [ "unsafe" ] [ "extern" StringLiteral ]
-               "fn" Identifier [ GenericParams ] Signature BlockExpr ;
+               "fn" Name [ GenericParams ] Signature BlockExpr ;
 
 (* The body is mandatory. Paco has no forward declarations: a function without a
    body is only meaningful inside an `extern` block (ExternFnDecl) or a trait
@@ -198,7 +198,7 @@ TraitMember = { OuterAttribute } ( TraitFunctionDecl | ConstDecl | AssocTypeDecl
 AssocTypeDecl = "type" Identifier [ ":" TraitBoundList ] [ "=" Type ] ";" ;
 
 (* Trait methods may omit the body (abstract) or include a default body *)
-TraitFunctionDecl = "fn" Identifier [ GenericParams ] Signature
+TraitFunctionDecl = "fn" Name [ GenericParams ] Signature
                     ( BlockExpr | ";" ) ;
 
 (* Extend a type defined in another module (ADR 0002).
@@ -414,11 +414,11 @@ PostfixExpr = AtomExpr { PostfixOp } ;
 PostfixOp =
     (* Generic method call: expr.collect<Vec<int>>()
        Note: parser disambiguates "<" from less-than by lookahead. *)
-    "." Identifier "<" TypeList ">" "(" [ ArgList ] ")"
+    "." Name "<" TypeList ">" "(" [ ArgList ] ")"
     (* Plain method call: expr.push(x) *)
-  | "." Identifier "(" [ ArgList ] ")"
+  | "." Name "(" [ ArgList ] ")"
     (* Field access: point.x *)
-  | "." Identifier
+  | "." Name
     (* Index. One expression or several: a[i], a[i, j], a[i, j, k].
        Desugars to the Index trait: a[i] is Index<int>, a[i, j] is
        Index<(int, int)>. NOT valid on strings (ADR 0010). *)
@@ -630,6 +630,10 @@ summarizes them for cross-reference only.
 
 ```ebnf
 Identifier = (* [A-Za-z_][A-Za-z0-9_]*  — not a keyword *) ;
+
+(* A function, method or field name. `iter` starts a generator only before
+   `fn`, so after `fn` or `.` it is a name: `b.iter(|| work())` (spec §12). *)
+Name       = Identifier | "iter" ;
 
 Lifetime   = (* "'" Identifier  — e.g. 'a  'static *) ;
 

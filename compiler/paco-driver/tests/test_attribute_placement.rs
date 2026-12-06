@@ -57,3 +57,18 @@ fn check_it() {
 
     assert!(output.stderr.is_empty(), "{}", output.stderr);
 }
+
+/// `#[bench]`, like `#[test]`, belongs in a `_test.paco` file; anywhere else
+/// it is `PACO-E1003`, naming the function and its file.
+#[test]
+fn bench_attribute_outside_a_test_file_is_paco_e1003() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("amount.paco");
+    std::fs::write(&input, "#[bench]\nfn time_it(b: &mut Bencher) {\n    b.iter(|| 1)\n}\n").unwrap();
+
+    let error = run(Cli::try_parse_from(["paco", "check", input.to_str().unwrap()]).unwrap()).unwrap_err();
+
+    assert!(error.contains("PACO-E1003"), "{error}");
+    assert!(error.contains("time_it"), "{error}");
+    assert!(error.contains("amount.paco"), "{error}");
+}

@@ -258,3 +258,84 @@ fn a_project_using_a_src_directory_resolves_tests_use_paths_through_it() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+const BENCH_AND_TEST: &str = r#"fn work() -> i64 {
+    6 * 7
+}
+
+#[test]
+fn a_test() {
+    if work() != 42 {
+        panic("bad");
+    }
+}
+
+#[bench]
+fn a_bench(b: &mut Bencher) {
+    b.iter(|| work())
+}
+"#;
+
+/// `paco test --bench` runs only the `#[bench]` functions, each reported
+/// with its time per iteration; plain `paco test` runs only the `#[test]`
+/// ones, and still compiles the benchmark with `Bencher` in scope.
+#[test]
+fn bench_flag_runs_only_benchmarks_and_plain_test_only_tests() {
+    let dir = temp_dir("bench_and_test");
+    fs::write(dir.join("work_test.paco"), BENCH_AND_TEST).unwrap();
+
+    let cli = Cli::try_parse_from(["paco", "test", "--bench", dir.to_str().unwrap()]).unwrap();
+    let benched = run(cli).unwrap_or_else(|error| panic!("expected the benchmark to pass: {error}"));
+    assert!(benched.stdout.starts_with("running 1 benchmark\n"), "{}", benched.stdout);
+    let line = benched.stdout.lines().find(|line| line.starts_with("bench work_test.paco::a_bench ... ")).unwrap();
+    let measured = line.trim_start_matches("bench work_test.paco::a_bench ... ");
+    let (per_iteration, iterations) = measured.split_once(" ns/iter (").expect(line);
+    assert!(per_iteration.parse::<u64>().is_ok(), "{line}");
+    assert!(iterations.trim_end_matches(" iterations)").parse::<u64>().is_ok_and(|n| n >= 1), "{line}");
+    assert!(!benched.stdout.contains("a_test"), "{}", benched.stdout);
+
+    let cli = Cli::try_parse_from(["paco", "test", dir.to_str().unwrap()]).unwrap();
+    let tested = run(cli).unwrap_or_else(|error| panic!("expected the test to pass: {error}"));
+    assert!(tested.stdout.contains("test work_test.paco::a_test ... ok"), "{}", tested.stdout);
+    assert!(tested.stdout.contains("1 passed; 0 failed"), "{}", tested.stdout);
+    assert!(!tested.stdout.contains("a_bench"), "{}", tested.stdout);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A benchmark that panics, or never calls `b.iter`, is reported as a
+/// failure without stopping the benchmarks after it.
+#[test]
+fn a_failing_benchmark_does_not_stop_the_next_one() {
+    let dir = temp_dir("bench_failures");
+    fs::write(
+        dir.join("benches_test.paco"),
+        r#"#[bench]
+fn a_panics(b: &mut Bencher) {
+    panic("boom");
+}
+
+#[bench]
+fn b_never_iterates(b: &mut Bencher) {
+}
+
+#[bench]
+fn c_measures(b: &mut Bencher) {
+    b.iter(|| 1 + 1)
+}
+"#,
+    )
+    .unwrap();
+
+    let cli = Cli::try_parse_from(["paco", "test", "--bench", dir.to_str().unwrap()]).unwrap();
+    let error = run(cli).unwrap_err();
+
+    assert!(error.contains("a_panics ... FAILED"), "{error}");
+    assert!(error.contains("boom"), "{error}");
+    assert!(error.contains("b_never_iterates ... FAILED"), "{error}");
+    assert!(error.contains("the benchmark never called `b.iter`"), "{error}");
+    assert!(error.contains("c_measures ... ") && error.contains(" ns/iter ("), "{error}");
+    assert!(error.contains("1 passed; 2 failed"), "{error}");
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -1,0 +1,38 @@
+/// The timer a `#[bench]` function receives under `paco test --bench`.
+struct Bencher {
+    iterations: u64,
+    nanos: u64,
+
+    /// Calls `f` in batches of 1, 2, 4, ... calls until one batch takes at
+    /// least 100 ms or reaches 2^30 calls, and keeps that batch's call
+    /// count and time. A later `iter` call replaces an earlier one's.
+    fn iter<T>(&mut self, f: fn() -> T) {
+        let mut n: u64 = 1 as u64;
+        let mut elapsed: u64 = 0 as u64;
+        loop {
+            let start = rt_monotonic_ns();
+            let mut i: u64 = 0 as u64;
+            while i < n {
+                let _ = f();
+                i = i + 1 as u64;
+            }
+            elapsed = rt_monotonic_ns() - start;
+            if elapsed >= 100000000 as u64 || n >= 1073741824 as u64 {
+                break;
+            }
+            n = n * 2 as u64;
+        }
+        self.iterations = n;
+        self.nanos = elapsed;
+    }
+
+    /// `<ns> ns/iter (<n> iterations)`, the line `paco test --bench` prints.
+    fn report(&self) -> string {
+        if self.iterations == 0 as u64 {
+            panic("the benchmark never called `b.iter`")
+        }
+        let per_iteration = string_concat(&uint_to_string(self.nanos / self.iterations), &" ns/iter (");
+        let count = string_concat(&uint_to_string(self.iterations), &" iterations)");
+        string_concat(&per_iteration, &count)
+    }
+}

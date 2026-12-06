@@ -17,6 +17,10 @@ type      unsafe    use       where     while     yield
 `self` is a keyword, not an identifier: it appears only as a method receiver
 (`self`, `&self`, `&mut self`) and as the receiver expression inside a method body.
 
+`iter` is a keyword only where it starts a generator (`iter fn`). After `fn` and
+after `.` it is a function, method or field name (`grammar.ebnf`'s `Name`), so a
+type can have an `iter` method, like the `Bencher` in `b.iter(|| work())`.
+
 ## Primitive types (reserved identifiers)
 
 ```
