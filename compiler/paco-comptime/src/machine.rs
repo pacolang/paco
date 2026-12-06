@@ -900,6 +900,10 @@ impl<'p, 'b> Machine<'p, 'b> {
                     return match op {
                         BinOp::Eq => Ok(vec![u8::from(left == right)]),
                         BinOp::Ne => Ok(vec![u8::from(left != right)]),
+                        BinOp::Lt => Ok(vec![u8::from(left < right)]),
+                        BinOp::Le => Ok(vec![u8::from(left <= right)]),
+                        BinOp::Gt => Ok(vec![u8::from(left > right)]),
+                        BinOp::Ge => Ok(vec![u8::from(left >= right)]),
                         BinOp::Add => self.new_string(&[left, right].concat()),
                         other => self.fail(format!("operator `{other:?}` is not supported over strings")),
                     };
@@ -1099,6 +1103,10 @@ impl<'p, 'b> Machine<'p, 'b> {
                     BinOp::Or => flag(left || right),
                     BinOp::Eq => flag(left == right),
                     BinOp::Ne => flag(left != right),
+                    BinOp::Lt => flag(!left & right),
+                    BinOp::Le => flag(left <= right),
+                    BinOp::Gt => flag(left & !right),
+                    BinOp::Ge => flag(left >= right),
                     other => self.fail(format!("operator `{other:?}` is not valid over bool operands")),
                 }
             }

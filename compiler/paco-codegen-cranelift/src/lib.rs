@@ -2010,6 +2010,16 @@ fn compile_string_binary<M: Module>(
             let equal = call_returning(module, builder, "paco_string_eq", types::I8, &[left, right]);
             builder.ins().icmp_imm_s(IntCC::Equal, equal, 0)
         }
+        BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+            let order = call_returning(module, builder, "paco_string_cmp", types::I8, &[left, right]);
+            let condition = match op {
+                BinOp::Lt => IntCC::SignedLessThan,
+                BinOp::Le => IntCC::SignedLessThanOrEqual,
+                BinOp::Gt => IntCC::SignedGreaterThan,
+                _ => IntCC::SignedGreaterThanOrEqual,
+            };
+            builder.ins().icmp_imm_s(condition, order, 0)
+        }
         BinOp::Add => {
             let out = allocate_stack_slot(builder, 16, 8);
             call_void(module, builder, "paco_string_concat", &[left, right, out]);

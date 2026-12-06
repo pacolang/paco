@@ -222,6 +222,17 @@ pub unsafe extern "C" fn paco_string_eq(a: *const PacoStr, b: *const PacoStr) ->
     unsafe { ((*a).bytes() == (*b).bytes()) as i8 }
 }
 
+/// `-1`, `0` or `1` as `a` orders before, equal to or after `b`, comparing
+/// their bytes lexicographically.
+///
+/// # Safety
+/// Both arguments must point to valid `PacoStr`s.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_string_cmp(a: *const PacoStr, b: *const PacoStr) -> i8 {
+    // SAFETY: the caller guarantees both point to valid `PacoStr`s.
+    unsafe { (*a).bytes().cmp((*b).bytes()) as i8 }
+}
+
 /// # Safety
 /// `a` and `b` must point to valid `PacoStr`s and `out` to writable memory.
 #[unsafe(no_mangle)]

@@ -641,7 +641,8 @@ receiver, the right operand is moved when the parameter is `Self` by value and t
 type is not `Copy`, and borrowed when the parameter is `&Self` (the form above). The
 ordering operators `<`, `<=`, `>`, `>=` on a type with `fn cmp(&self, other) -> i64`
 evaluate `a.cmp(b)` against `0`, as `Ord` requires; a type without `cmp` cannot be
-ordered.
+ordered. Of the primitives, the integers, the floats except FP8, `char`, `bool`
+(`false < true`) and `string` (byte by byte) satisfy `Ord`.
 
 The bitwise operators `&`, `|`, `^`, `<<`, `>>` and prefix `~` work on every integer
 type and are not overloadable. `&`, `|` and `^` take two operands of the same type;
@@ -1231,6 +1232,8 @@ let slice = raw[0..3];   // []byte, always valid
 ```
 
 - `==` on strings compares by **value** (contents), not by pointer.
+- `<`, `<=`, `>`, `>=` order strings byte by byte: `"Z" < "a"`, and a prefix
+  orders before the longer string.
 - `s.as_bytes()` copies the bytes into a new `[]byte` in one operation, and
   `string_from_bytes(&bytes, start, end)` turns a byte range back into
   `Some(string)` only when it is valid UTF-8. `StringBuf` appends in amortized

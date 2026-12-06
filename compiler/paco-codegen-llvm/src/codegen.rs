@@ -1704,6 +1704,20 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     self.builder.build_int_compare(IntPredicate::EQ, equal, self.i8().const_zero(), "").expect("icmp");
                 self.bool_value(bit)
             }
+            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                let order = self
+                    .call_runtime("paco_string_cmp", &[left, right], Some(self.i8().into()))
+                    .expect("i8")
+                    .into_int_value();
+                let predicate = match op {
+                    BinOp::Lt => IntPredicate::SLT,
+                    BinOp::Le => IntPredicate::SLE,
+                    BinOp::Gt => IntPredicate::SGT,
+                    _ => IntPredicate::SGE,
+                };
+                let bit = self.builder.build_int_compare(predicate, order, self.i8().const_zero(), "").expect("icmp");
+                self.bool_value(bit)
+            }
             BinOp::Add => {
                 let out = self.entry_alloca(frame.entry, 16, 8);
                 self.call_runtime("paco_string_concat", &[left, right, out.into()], None);

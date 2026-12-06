@@ -1,0 +1,27 @@
+fn max<T: Ord>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+fn min<T: Ord>(a: T, b: T) -> T {
+    if a <= b { a } else { b }
+}
+
+fn same<T: Eq>(a: T, b: T) -> bool {
+    a == b
+}
+
+fn main() {
+    print(max("apple", "banana"));
+    print(max("b", "ab"));
+    print(min("ab", "a"));
+    print(min("same", "same"));
+    print(max(true, false));
+    print(min(true, false));
+    print("apple" < "apples");
+    print("é" > "z");
+    print("Z" < "a");
+    print("b" >= "c");
+    print(same("x", "x"));
+    print(same("x", "y"));
+    print(same(true, false));
+}
