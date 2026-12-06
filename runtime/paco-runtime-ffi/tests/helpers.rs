@@ -235,6 +235,26 @@ fn allocation_functions_allocate_grow_and_free() {
     }
 }
 
+/// The abort ends the process, so the test re-runs itself as a child (the
+/// pattern `exit.rs` uses) and checks how the child ended.
+#[test]
+fn calloc_aborts_instead_of_returning_null_when_count_times_size_overflows() {
+    let name = "calloc_aborts_instead_of_returning_null_when_count_times_size_overflows";
+    if std::env::var_os("PACO_ALLOC_ABORT_CHILD").is_some() {
+        let block = paco_calloc(usize::MAX, 2);
+        println!("paco_calloc returned {block:?}");
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture", "--test-threads=1"])
+        .env("PACO_ALLOC_ABORT_CHILD", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "the child returned: {}", String::from_utf8_lossy(&output.stdout));
+    assert!(stderr.contains("memory allocation of 9223372036854775807 bytes failed"), "{stderr}");
+}
+
 #[test]
 fn concat_copies_every_length_exactly() {
     let source: Vec<u8> = (0..80u8).map(|byte| b'a' + byte % 26).collect();

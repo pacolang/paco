@@ -24,15 +24,17 @@ impl PacoStr {
     }
 }
 
-/// `ptr`, a `paco_*` allocation of `size` bytes, after aborting the way a
-/// failed Rust allocation does if the allocator returned null.
-fn or_abort(ptr: *mut c_void, size: usize) -> *mut u8 {
+/// `ptr`, an allocation of `size` bytes, after aborting the way a failed
+/// Rust allocation does if the allocator returned null.
+fn or_abort(ptr: *mut c_void, size: usize) -> *mut c_void {
     if ptr.is_null() {
+        // A request past `isize::MAX` bytes has no `Layout`: report the largest one.
+        let size = size.min(isize::MAX.unsigned_abs());
         std::alloc::handle_alloc_error(
             std::alloc::Layout::from_size_align(size, 1).unwrap_or(std::alloc::Layout::new::<u8>()),
         );
     }
-    ptr.cast()
+    ptr
 }
 
 #[cfg(not(feature = "system-alloc"))]
@@ -63,27 +65,37 @@ unsafe extern "C" {
     fn raw_free(ptr: *mut c_void);
 }
 
+/// A fresh block of `size` bytes, never null: the process aborts when the
+/// allocator has no memory to give.
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_alloc(size: usize) -> *mut c_void {
     // SAFETY: `malloc` takes any size and returns null or a fresh block.
-    unsafe { raw_malloc(size) }
+    or_abort(unsafe { raw_malloc(size) }, size)
 }
 
+/// A fresh, zeroed block of `count * size` bytes, never null: the process
+/// aborts when the allocator has no memory to give or `count * size`
+/// overflows.
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_calloc(count: usize, size: usize) -> *mut c_void {
     // SAFETY: `calloc` takes any sizes and returns null or a fresh, zeroed
     // block (null when `count * size` overflows).
-    unsafe { raw_calloc(count, size) }
+    or_abort(unsafe { raw_calloc(count, size) }, count.saturating_mul(size))
 }
 
+/// `ptr`'s block resized to `size` bytes, never null: the process aborts
+/// when the allocator has no memory to give.
+///
 /// # Safety
 /// `ptr` must be null or come from a `paco_*` allocation function and not
 /// have been freed yet.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
+    // At least one byte: glibc's `realloc` frees the block and returns null
+    // for size 0.
     // SAFETY: the caller guarantees `ptr` is null or a live block from a
     // `paco_*` function, and those all use the allocator `raw_realloc` is from.
-    unsafe { raw_realloc(ptr, size) }
+    or_abort(unsafe { raw_realloc(ptr, size.max(1)) }, size)
 }
 
 /// # Safety
@@ -161,7 +173,7 @@ unsafe fn copy_bytes(src: &[u8], dst: *mut u8) {
 
 pub(crate) fn write_str(out: &mut PacoStr, bytes: &[u8]) {
     let size = bytes.len().max(1);
-    let copy = or_abort(paco_alloc(size), size);
+    let copy = paco_alloc(size).cast::<u8>();
     // SAFETY: `copy` is a fresh allocation of at least `bytes.len()` bytes,
     // so it is writable and doesn't overlap `bytes`.
     unsafe { copy_bytes(bytes, copy) };
@@ -229,7 +241,7 @@ pub unsafe extern "C" fn paco_string_concat(a: *const PacoStr, b: *const PacoStr
     // SAFETY: the caller guarantees `a` and `b` point to valid `PacoStr`s.
     let (a, b) = unsafe { ((*a).bytes(), (*b).bytes()) };
     let size = a.len() + b.len() + 1;
-    let copy = or_abort(paco_alloc(size), size);
+    let copy = paco_alloc(size).cast::<u8>();
     // SAFETY: `copy` is a fresh allocation of `a.len() + b.len() + 1` bytes,
     // so both copies land inside it and can't overlap their sources; the
     // caller guarantees `out` is writable.
@@ -291,7 +303,7 @@ pub unsafe extern "C" fn paco_string_to_bytes(s: *const PacoStr, out: *mut PacoS
     // SAFETY: the caller guarantees `s` points to a valid `PacoStr`.
     let bytes = unsafe { (*s).bytes() };
     let size = bytes.len().max(1);
-    let copy = or_abort(paco_calloc(size, 1), size);
+    let copy = paco_calloc(size, 1).cast::<u8>();
     // SAFETY: `copy` is a fresh allocation of at least `bytes.len()` bytes,
     // so it is writable and doesn't overlap `bytes`; the caller guarantees
     // `out` is writable.
