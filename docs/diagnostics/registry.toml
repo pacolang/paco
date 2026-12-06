@@ -734,6 +734,21 @@ introduced_in = "bench-runner"
 status = "active"
 lint = false
 
+[E1004]
+message_template = "function `{name}` is tagged `#[should_panic]` but not `#[test]`"
+severity = "error"
+explanation = """
+`#[should_panic]` changes how a `#[test]` case passes: `paco test` counts it \
+as passing when its task panics and failing when it returns. On a function \
+that is not a `#[test]` case, nothing runs it under that rule, so the \
+attribute would be silently ignored."""
+cause = "A function tagged `#[should_panic]` is not also tagged `#[test]`."
+fix = "Add `#[test]` to the function (in a `_test.paco` file), or remove `#[should_panic]`."
+spec_ref = "docs/design/spec.md#12-tests-with-decorators-feature-15"
+introduced_in = "should-panic"
+status = "active"
+lint = false
+
 [E0001]
 message_template = "main function was not found"
 severity = "error"

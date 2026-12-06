@@ -339,3 +339,78 @@ fn c_measures(b: &mut Bencher) {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `#[should_panic]` inverts a test's outcome: it passes when its task
+/// panics and fails, saying so, when it returns.
+#[test]
+fn a_should_panic_test_passes_only_when_it_panics() {
+    let dir = temp_dir("should_panic");
+    fs::write(
+        dir.join("div_test.paco"),
+        r#"fn divide(a: i64, b: i64) -> i64 {
+    a / b
+}
+
+#[test]
+#[should_panic]
+fn panics_as_expected() {
+    let _ = divide(1, 0);
+}
+
+#[test]
+#[should_panic]
+fn never_panics() {
+    let _ = divide(4, 2);
+}
+"#,
+    )
+    .unwrap();
+
+    let cli = Cli::try_parse_from(["paco", "test", dir.to_str().unwrap()]).unwrap();
+    let error = run(cli).unwrap_err();
+
+    assert!(error.contains("panics_as_expected ... ok"), "{error}");
+    assert!(error.contains("never_panics ... FAILED"), "{error}");
+    assert!(error.contains("returned without panicking, but it is tagged `#[should_panic]`"), "{error}");
+    assert!(error.contains("1 passed; 1 failed"), "{error}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Spec §12's example, as written there, passes.
+#[test]
+fn the_spec_test_example_passes() {
+    let dir = temp_dir("spec_example");
+    fs::write(
+        dir.join("math_test.paco"),
+        r#"use stdlib::test;
+
+fn add(a: i64, b: i64) -> i64 {
+    a + b
+}
+
+fn divide(a: i64, b: i64) -> i64 {
+    a / b
+}
+
+#[test]
+fn tests_add() {
+    test::assert_eq(add(2, 3), 5)
+}
+
+#[test]
+#[should_panic]
+fn tests_divide_by_zero() {
+    let _ = divide(1, 0);
+}
+"#,
+    )
+    .unwrap();
+
+    let cli = Cli::try_parse_from(["paco", "test", dir.to_str().unwrap()]).unwrap();
+    let output = run(cli).unwrap_or_else(|error| panic!("expected both tests to pass: {error}"));
+
+    assert!(output.stdout.contains("test result: ok. 2 passed; 0 failed"), "{}", output.stdout);
+
+    let _ = fs::remove_dir_all(&dir);
+}

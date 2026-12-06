@@ -100,6 +100,8 @@ doesn't compile or that contradicts the design.
 - **Tests**: `#[test]`, `#[bench]`, `#[should_panic]` above the function, in a
   `_test.paco` file. A benchmark takes the `Bencher` the attribute brings into
   scope: `#[bench] fn bench_parse(b: &mut Bencher) { b.iter(|| parse(input)) }`.
+  A `#[test] #[should_panic]` function passes only if it panics. Assertions come
+  from `use stdlib::test;`: `test::assert_eq(add(2, 3), 5)`.
 - **Strings**: always valid UTF-8. `s.len()` counts **bytes**; `s.chars()`
   iterates characters; `s.bytes()` iterates bytes. Byte slicing validates
   character boundaries. `==` on strings compares by **value** (contents), not by

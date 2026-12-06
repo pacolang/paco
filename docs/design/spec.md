@@ -1275,15 +1275,17 @@ target system's libraries, given as a directory with `--sysroot <dir>` (or
 Tests live alongside the code, marked by an attribute.
 
 ```paco
+use stdlib::test;
+
 #[test]
 fn tests_add() {
-    assert_eq(add(2, 3), 5)
+    test::assert_eq(add(2, 3), 5)
 }
 
 #[test]
 #[should_panic]
 fn tests_divide_by_zero() {
-    divide(1, 0)
+    let _ = divide(1, 0);
 }
 
 // Benchmarks
@@ -1295,7 +1297,11 @@ fn bench_parse(b: &mut Bencher) {
 
 `paco test` discovers the `_test.paco` files and runs their `#[test]` functions;
 `paco test --bench` runs their `#[bench]` functions instead, one at a time. No
-external framework in the basic case.
+external framework in the basic case. The assertions (`assert`, `assert_eq`, ...)
+live in `stdlib::test`.
+
+A `#[test]` function also tagged `#[should_panic]` passes when it panics and fails
+when it returns. `#[should_panic]` without `#[test]` is an error (`PACO-E1004`).
 
 `b.iter(f)` calls `f` in batches of 1, 2, 4, ... calls until one batch takes at
 least 100 ms (or reaches 2^30 calls), and `paco test --bench` reports that batch's
