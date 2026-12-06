@@ -1238,6 +1238,13 @@ let slice = raw[0..3];   // []byte, always valid
   `string_from_bytes(&bytes, start, end)` turns a byte range back into
   `Some(string)` only when it is valid UTF-8. `StringBuf` appends in amortized
   constant time (`push_str`, `push(c)`), and `to_string()` copies the result out.
+- `stdlib::string` reads text without a hand-written scanner: `split(&sep)` and
+  `lines()` return a `Vec<string>`; `trim`, `trim_start` and `trim_end` strip
+  ASCII whitespace; `contains`, `starts_with` and `ends_with` test, and
+  `find(&needle)` returns the match's byte offset, always a character boundary;
+  `to_lower` and `to_upper` change ASCII letters only; `parse_int()` and
+  `parse_float()` return `Option<i64>` and `Option<f64>` for a string that is
+  exactly one number, with `parse_float` correctly rounded.
 - Separate types keep the cost visible: you always know whether you're dealing
   with bytes, code points, or graphemes (the latter via a library).
 

@@ -2085,6 +2085,7 @@ fn compile_builtin_call<M: Module>(
         | "string_from_bytes"
         | "bytes_write_string"
         | "string_hash"
+        | "string_parse_float"
         | "slice_sort"
         | "rt_sleep_ns"
         | "rt_monotonic_ns"
@@ -2120,7 +2121,8 @@ fn compile_builtin_call<M: Module>(
             let status = call_returning(module, builder, &runtime_name, types::I32, &values);
             write_place(builder, destination.expect("returns a value"), status, cx);
         }
-        "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes" => {
+        "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes"
+        | "string_parse_float" => {
             compile_option_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
         }
         "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => call_void(module, builder, &runtime_name, &values),

@@ -1344,6 +1344,7 @@ impl<'p, 'b> Machine<'p, 'b> {
                 Some(self.new_string(&text)?)
             }
             "string_from_bytes" => self.string_from_bytes(args, dest_ty.as_ref())?,
+            "string_parse_float" => self.string_parse_float(args, dest_ty.as_ref())?,
             "bytes_write_string" => self.bytes_write_string(args)?,
             "slice_sort" => self.slice_sort(args)?,
             "string_hash" => {
@@ -1445,6 +1446,11 @@ impl<'p, 'b> Machine<'p, 'b> {
             Some(text) => Some(self.new_string(text)?),
             None => None,
         };
+        Ok(Some(self.option(dest_ty.expect("returns an Option"), payload)?))
+    }
+
+    fn string_parse_float(&mut self, args: &[Operand], dest_ty: Option<&Type>) -> Result<Option<Vec<u8>>, Error> {
+        let payload = paco_runtime::text::parse_float(&self.string(&args[0])?).map(|v| v.to_le_bytes().to_vec());
         Ok(Some(self.option(dest_ty.expect("returns an Option"), payload)?))
     }
 
