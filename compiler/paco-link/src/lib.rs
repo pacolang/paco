@@ -427,8 +427,17 @@ fn link_coff(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<(), Str
         })?;
         command.arg(found);
     }
-    for dir in env!("PACO_WINDOWS_LIB_DIRS").split(';').filter(|dir| !dir.is_empty()) {
-        command.arg(format!("/libpath:{dir}"));
+    // A distribution ships the crate-owned import libraries next to the runtime; the cargo registry
+    // `PACO_WINDOWS_LIB_DIRS` names exists only on the machine that built paco.
+    match &toolchain.distribution {
+        Some(dir) => {
+            command.arg(format!("/libpath:{}", dir.join(request.target).display()));
+        }
+        None => {
+            for dir in env!("PACO_WINDOWS_LIB_DIRS").split(';').filter(|dir| !dir.is_empty()) {
+                command.arg(format!("/libpath:{dir}"));
+            }
+        }
     }
     command.args(windows_system_libs().iter().map(|lib| format!("{lib}.lib")));
     command.arg(format!("/out:{}", request.output.display()));
