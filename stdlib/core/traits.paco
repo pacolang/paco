@@ -37,6 +37,8 @@ pub trait Hash {
     fn hash(&self) -> u64;
 }
 
+/// Satisfied natively by every arithmetic type and by `string`, whose
+/// `a + b` is a new string holding `a`'s bytes followed by `b`'s.
 pub trait Add {
     fn add(&self, other: Self) -> Self;
 }

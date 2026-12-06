@@ -806,7 +806,8 @@ fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&Fu
         Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::String => match trait_name {
             "Numeric" => matches!(ty, Type::Int(_) | Type::Float(_)),
             "Float" | "Differentiable" => matches!(ty, Type::Float(width) if width.has_arithmetic()),
-            "Add" | "Sub" | "Mul" | "Div" | "Rem" => arithmetic(ty),
+            "Add" => arithmetic(ty) || matches!(ty, Type::String),
+            "Sub" | "Mul" | "Div" | "Rem" => arithmetic(ty),
             "Neg" => {
                 matches!(ty, Type::Int(width) if width.is_signed())
                     || matches!(ty, Type::Float(w) if w.has_arithmetic())
@@ -6080,6 +6081,7 @@ fn infer_binary(
                 reporter.push(fp8_arithmetic_diagnostic(span, *width));
                 Type::Error
             } else if (matches!(&left_ty, Type::Int(_) | Type::Float(_)) && compatible(&left_ty, &right_ty))
+                || (op == BinaryOp::Add && left_ty == Type::String && right_ty == Type::String)
                 || (matches!(&left_ty, Type::Generic(_))
                     && left_ty == right_ty
                     && satisfies(&left_ty, operator_trait_name(op), program, Some(context)))
@@ -6097,6 +6099,16 @@ fn infer_binary(
                         right_ty.name()
                     ),
                 ));
+                Type::Error
+            } else if op == BinaryOp::Add && left_ty == Type::String {
+                reporter.push(
+                    Diagnostic::error(
+                        "PACO-E0301",
+                        span,
+                        format!("type mismatch: `+` joins two strings, found string and {}", right_ty.name()),
+                    )
+                    .with_note("convert the right operand first: `x.to_string()`"),
+                );
                 Type::Error
             } else if let Some(result) = {
                 let before = reporter.diagnostics().len();
