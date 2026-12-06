@@ -1295,6 +1295,7 @@ impl<'p, 'b> Machine<'p, 'b> {
                 return Err(not_allowed("reading the clock or sleeping"));
             }
             "rt_wait_fd" => return Err(not_allowed("waiting on a file descriptor")),
+            "rt_exit" => return Err(not_allowed("ending the process")),
             "tcp_listen" | "TcpListener::accept" | "TcpStream::read" | "TcpStream::write" => {
                 return Err(not_allowed("network I/O"));
             }

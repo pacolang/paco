@@ -2078,7 +2078,8 @@ fn compile_builtin_call<M: Module>(
         | "rt_sleep_ns"
         | "rt_monotonic_ns"
         | "rt_wall_ns"
-        | "rt_wait_fd" => format!("paco_{name}"),
+        | "rt_wait_fd"
+        | "rt_exit" => format!("paco_{name}"),
         _ => return false,
     };
     let mut values: Vec<Value> = Vec::with_capacity(args.len() + 1);
@@ -2111,7 +2112,7 @@ fn compile_builtin_call<M: Module>(
         "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes" => {
             compile_option_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
         }
-        "stderr_write" | "slice_sort" | "rt_sleep_ns" => call_void(module, builder, &runtime_name, &values),
+        "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => call_void(module, builder, &runtime_name, &values),
         _ => {
             let out = allocate_stack_slot(builder, 16, 8);
             values.push(out);

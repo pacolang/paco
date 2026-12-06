@@ -67,6 +67,7 @@ const PRELUDE_VALUES: &[&str] = &[
     "rt_monotonic_ns",
     "rt_wall_ns",
     "rt_wait_fd",
+    "rt_exit",
 ];
 
 pub fn resolve_module(module: &Module, reporter: &mut Reporter) -> Result<(), ResolveError> {
