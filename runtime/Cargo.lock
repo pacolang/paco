@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "paco-runtime"
-version = "0.0.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "corosensei",
  "crossbeam-deque",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "paco-runtime-ffi"
-version = "0.0.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "corosensei",
  "gimli",
