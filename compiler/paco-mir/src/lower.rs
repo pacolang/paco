@@ -33,6 +33,10 @@ pub const TRY_TEMP: &str = "$try";
 /// call's source location.
 pub const PANIC_SYMBOL: &str = "paco_rt_panic";
 
+/// Bytes a spawned task's result takes between the thunk and `join()`: one
+/// `Statement::Store` slot, which holds an aggregate's heap box, not its bytes.
+const RESULT_SLOT_LEN: i64 = 8;
+
 fn is_copy(ty: &Type) -> bool {
     matches!(
         ty,
@@ -1190,14 +1194,15 @@ impl<'a> Lowerer<'a> {
         };
         let value_ty = type_args[0].clone();
         let unit = matches!(value_ty, Type::Unit | Type::Never);
-        let value_len = if unit { 0 } else { self.layouts.size_of(&value_ty) };
+        let value_len = if unit { 0 } else { RESULT_SLOT_LEN };
 
-        let value_local = self.declare_local(None, value_ty, false);
+        // The thunk `Store`d its result in one slot, an aggregate as a heap box.
+        let slot = self.declare_local(None, Type::Int(IntWidth::I64), false);
         let value_ptr = self.declare_local(None, Type::Int(IntWidth::I64), false);
         let pointer = if unit {
             Rvalue::Use(Operand::Constant(Constant::Int(0, IntWidth::I64)))
         } else {
-            Rvalue::Ref { mutable: true, place: Place::Local(value_local) }
+            Rvalue::Ref { mutable: true, place: Place::Local(slot) }
         };
         self.push(Statement::Assign(Place::Local(value_ptr), pointer));
         let message = self.declare_local(None, Type::String, false);
@@ -1214,7 +1219,7 @@ impl<'a> Lowerer<'a> {
             args: vec![
                 handle_operand,
                 Operand::Copy(Place::Local(value_ptr)),
-                Operand::Constant(Constant::Int(value_len as i64, IntWidth::I64)),
+                Operand::Constant(Constant::Int(value_len, IntWidth::I64)),
                 Operand::Copy(Place::Local(message_ptr)),
             ],
             destination: Some(Place::Local(status_local)),
@@ -1234,17 +1239,14 @@ impl<'a> Lowerer<'a> {
         });
 
         self.switch_to(ok_block);
+        let value = if unit {
+            Operand::Constant(Constant::Unit)
+        } else {
+            Operand::Move(Place::Local(self.load_owned(None, value_ptr, value_ty)))
+        };
         self.push(Statement::Assign(
             Place::Local(result_local),
-            Rvalue::Aggregate {
-                ty: result_ty,
-                variant: Some("Ok".to_string()),
-                fields: vec![if unit {
-                    Operand::Constant(Constant::Unit)
-                } else {
-                    Operand::Move(Place::Local(value_local))
-                }],
-            },
+            Rvalue::Aggregate { ty: result_ty, variant: Some("Ok".to_string()), fields: vec![value] },
         ));
         self.finish_current(Terminator::Goto(join_block));
 
@@ -1498,8 +1500,7 @@ impl<'a> Lowerer<'a> {
         let thunk_addr = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(Place::Local(thunk_addr), Rvalue::FuncAddr(thunk_name)));
 
-        let result_len =
-            if matches!(result_ty, Type::Unit | Type::Never) { 0 } else { self.layouts.size_of(&result_ty) as i64 };
+        let result_len = if matches!(result_ty, Type::Unit | Type::Never) { 0 } else { RESULT_SLOT_LEN };
 
         let handle_ty = Type::Struct("JoinHandle".to_string(), vec![result_ty]);
         let handle_local = self.declare_local(None, handle_ty, false);
