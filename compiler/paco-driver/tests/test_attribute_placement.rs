@@ -72,3 +72,37 @@ fn bench_attribute_outside_a_test_file_is_paco_e1003() {
     assert!(error.contains("time_it"), "{error}");
     assert!(error.contains("amount.paco"), "{error}");
 }
+
+/// `#[should_panic]` only means something on a `#[test]` case; without
+/// `#[test]` it is `PACO-E1004`, even inside a `_test.paco` file.
+#[test]
+fn should_panic_without_test_is_paco_e1004() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("amount_test.paco");
+    std::fs::write(&input, "#[should_panic]\nfn blows_up() {\n    panic(\"boom\");\n}\n").unwrap();
+
+    let error = run(Cli::try_parse_from(["paco", "check", input.to_str().unwrap()]).unwrap()).unwrap_err();
+
+    assert!(error.contains("PACO-E1004"), "{error}");
+    assert!(error.contains("blows_up"), "{error}");
+}
+
+/// Outside a `_test.paco` file, `#[test] #[should_panic]` is the
+/// `#[test]` placement error and a lone `#[should_panic]` is `PACO-E1004`.
+#[test]
+fn should_panic_outside_a_test_file_is_a_placement_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("amount.paco");
+    std::fs::write(
+        &input,
+        "#[test]\n#[should_panic]\nfn tagged_test() {\n}\n\n#[should_panic]\nfn tagged_alone() {\n}\n",
+    )
+    .unwrap();
+
+    let error = run(Cli::try_parse_from(["paco", "check", input.to_str().unwrap()]).unwrap()).unwrap_err();
+
+    assert!(error.contains("PACO-E1002"), "{error}");
+    assert!(error.contains("tagged_test"), "{error}");
+    assert!(error.contains("PACO-E1004"), "{error}");
+    assert!(error.contains("tagged_alone"), "{error}");
+}

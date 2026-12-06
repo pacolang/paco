@@ -1312,12 +1312,20 @@ fn is_test_file(path: &std::path::Path) -> bool {
 
 /// `#[test]` and `#[bench]` only make sense inside a `_test.paco` file
 /// (`is_test_file`); tagging a function anywhere else is `PACO-E1002` or
-/// `PACO-E1003`. `DiscoveredFile` carries no path of its own, so a
-/// function's file is recovered from its own span the same way
-/// `shapes_file` recovers a span's file.
+/// `PACO-E1003`. `#[should_panic]` changes how a `#[test]` case passes, so
+/// on a function without `#[test]` it is `PACO-E1004`. `DiscoveredFile`
+/// carries no path of its own, so a function's file is recovered from its
+/// own span the same way `shapes_file` recovers a span's file.
 fn validate_test_attribute_placement(module: &Module, sources: &SourceMap, reporter: &mut Reporter) {
     for item in &module.items {
         let Item::Fn(function) = item else { continue };
+        if has_attribute(function, "should_panic") && !has_attribute(function, "test") {
+            reporter.push(Diagnostic::error(
+                "PACO-E1004",
+                function.span,
+                format!("function `{}` is tagged `#[should_panic]` but not `#[test]`", function.name),
+            ));
+        }
         let Some((attribute, code)) = [("test", "PACO-E1002"), ("bench", "PACO-E1003")]
             .into_iter()
             .find(|(name, _)| has_attribute(function, name))
@@ -2924,7 +2932,9 @@ fn synthesize_bench_main(names: &[String]) -> String {
 /// anything this function adds. Returns `i64` so the process's own exit
 /// code (task 5.3's "non-zero exit if any test fails") needs no separate
 /// primitive, per the dispatch's own confirmed `fn main() -> i64` finding.
-fn synthesize_test_main(names: &[String]) -> String {
+/// A test named in `should_panic` passes when its task panics and fails
+/// when it returns.
+fn synthesize_test_main(names: &[String], should_panic: &[String]) -> String {
     if names.is_empty() {
         return "fn main() -> i64 { 0 }\n".to_string();
     }
@@ -2933,15 +2943,24 @@ fn synthesize_test_main(names: &[String]) -> String {
         source.push_str(&format!("    let h{index} = spawn {name}();\n"));
     }
     for (index, name) in names.iter().enumerate() {
-        source.push_str(&format!(
-            "    match h{index}.join() {{\n        \
-                 Result::Ok(_) => print(\"PACO_TEST {name} PASS\"),\n        \
+        let arms = if should_panic.contains(name) {
+            format!(
+                "Result::Ok(_) => {{\n            \
+                     print(\"PACO_TEST {name} FAIL returned without panicking, but it is tagged `#[should_panic]`\");\n            \
+                     failures = failures + 1;\n        \
+                 }},\n        \
+                 Result::Err(_) => print(\"PACO_TEST {name} PASS\"),\n"
+            )
+        } else {
+            format!(
+                "Result::Ok(_) => print(\"PACO_TEST {name} PASS\"),\n        \
                  Result::Err(e) => {{\n            \
                      print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message));\n            \
                      failures = failures + 1;\n        \
-                 }},\n    \
-             }}\n"
-        ));
+                 }},\n"
+            )
+        };
+        source.push_str(&format!("    match h{index}.join() {{\n        {arms}    }}\n"));
     }
     source.push_str("    if failures > 0 { 1 } else { 0 }\n}\n");
     source
@@ -2974,6 +2993,7 @@ fn compile_test_binary(
         .into_iter()
         .filter(|name| filter.is_none_or(|substring| name.contains(substring)))
         .collect();
+    let should_panic = test_function_names(&test_module, "should_panic");
 
     let (mut module, use_resolution_dir) = if is_integration_test_file(test_file, project_dir) {
         (test_module, Some(project_dir.to_path_buf()))
@@ -2990,7 +3010,7 @@ fn compile_test_binary(
 
     let (main_module, main_heads) = parse_source(
         std::path::Path::new("<paco test main>"),
-        if bench { synthesize_bench_main(&selected) } else { synthesize_test_main(&selected) },
+        if bench { synthesize_bench_main(&selected) } else { synthesize_test_main(&selected, &should_panic) },
         &mut sources,
         &mut reporter,
     )?;
