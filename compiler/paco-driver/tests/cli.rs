@@ -9,8 +9,14 @@ fn cli_exposes_core_subcommands() {
 
     assert_eq!(
         names,
-        vec!["build", "check", "run", "test", "fmt", "doc", "clean", "explain", "shapes", "get", "mod", "fix"]
+        vec!["new", "build", "check", "run", "test", "fmt", "doc", "clean", "explain", "shapes", "get", "mod", "fix"]
     );
+}
+
+#[test]
+fn usage_names_paco_whatever_binary_parses_the_arguments() {
+    let error = Cli::try_parse_from(["paco-compile", "frobnicate"]).unwrap_err().to_string();
+    assert!(error.contains("Usage: paco <COMMAND>"), "{error}");
 }
 
 #[test]
