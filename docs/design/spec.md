@@ -1372,7 +1372,8 @@ prelude trait rather than to whatever `Add` currently names. See RFC 0022.
   `$XDG_CACHE_HOME/paco`, else `~/.cache/paco`.
 - `paco clean [file]` — remove build outputs; `paco clean --cache` empties the
   build cache.
-- `paco doc` — documentation from comments.
+- `paco doc` — documentation from comments: planned, not yet implemented (the
+  subcommand says so; `context.md` tracks it as an open question).
 - **Decentralized dependencies**: a dependency is the URL of its source repository
   pinned to a version-control tag (semantic versioning). There is no central
   registry. The manifest is `paco.mod` with a lock file; external modules are

@@ -114,10 +114,12 @@ paco check <file>           parse + types + borrow check, no codegen
 paco test [path]            run #[test] functions
 paco test --bench [path]    run #[bench] functions instead, one at a time
 paco fmt <file> [--write]   canonical formatter (non-negotiable)
-paco doc                    generate documentation
 paco clean [file]           wipe build artifacts
 paco clean --cache          empty the build cache
 ```
+
+`paco doc` (documentation from `///` comments) is planned, not in the first
+beta: the subcommand reports that it is not implemented.
 
 `paco run` keeps binaries in a build cache keyed by every input's content:
 `PACO_CACHE`, else `$XDG_CACHE_HOME/paco`, else `~/.cache/paco`. A panic
