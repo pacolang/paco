@@ -859,7 +859,10 @@ after the panic line.
 
 **Allocator.** Compiled code and the runtime allocate with `paco_alloc`,
 `paco_calloc`, `paco_realloc` and `paco_free`, backed by mimalloc (also
-Rust's global allocator). C libraries called through `extern` keep their own
+Rust's global allocator). None of them returns null: when the allocator has
+no memory to give, or `paco_calloc`'s `count * size` overflows, the process
+aborts with Rust's `memory allocation of N bytes failed`, so generated code
+uses the result unchecked. C libraries called through `extern` keep their own
 allocator: Paco frees Paco memory, C frees C memory. The `alloc_churn`
 benchmark (`tests/bench/alloc_churn.paco`, `cargo test -p paco-driver --test
 bench_alloc -- --ignored`, median of 5 runs on x86_64) measured static

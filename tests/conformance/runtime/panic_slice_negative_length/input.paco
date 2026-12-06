@@ -1,0 +1,6 @@
+fn main() {
+    print("start");
+    let mut values = slice_of_zeros<i64>(-1);
+    values[1000000] = 7;
+    print("unreachable");
+}
