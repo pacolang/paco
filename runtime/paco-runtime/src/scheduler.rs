@@ -142,15 +142,22 @@ impl Drop for Runtime {
 }
 
 fn worker_loop(local: Worker<TaskRef>, shared: Arc<SchedulerShared>) {
+    let mut ran_a_task = false;
     loop {
         if shared.shutdown.load(Ordering::Acquire) {
             return;
         }
         let task = find_task(&local, &shared);
         let Some(task) = task else {
+            // Once per idle spell, not on every timed re-park, so idle workers
+            // never contend for stdout with a task that is busy printing.
+            if std::mem::take(&mut ran_a_task) {
+                crate::stdout::flush_before_wait();
+            }
             park(&shared);
             continue;
         };
+        ran_a_task = true;
         match task::resume(&task, &shared) {
             TaskPoll::Suspended => {}
             TaskPoll::Finished => shared.task_finished(),

@@ -1,8 +1,7 @@
 use std::ffi::c_void;
 
 use paco_runtime::text;
-use std::io::{BufWriter, Stdout, Write};
-use std::sync::{LazyLock, Mutex};
+use std::io::Write;
 
 /// A Paco `string` or `[]byte` descriptor. A *valid* one has `len <= 0`, or
 /// `ptr` pointing to `len` initialized bytes that nothing writes during the
@@ -118,21 +117,10 @@ pub(crate) unsafe fn raw_free_now(ptr: *mut c_void) {
     unsafe { raw_free(ptr) }
 }
 
-static STDOUT: LazyLock<Mutex<BufWriter<Stdout>>> = LazyLock::new(|| Mutex::new(BufWriter::new(std::io::stdout())));
-
-pub(crate) fn print_line_bytes(bytes: &[u8]) {
-    print_line(bytes);
-}
-
-fn print_line(bytes: &[u8]) {
-    let mut out = STDOUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let _ = out.write_all(bytes);
-    let _ = out.write_all(b"\n");
-}
-
-pub fn flush_stdout() {
-    let _ = STDOUT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).flush();
-}
+// paco-runtime owns the stdout buffer so its scheduler can flush it before waiting.
+pub use paco_runtime::flush_stdout;
+pub(crate) use paco_runtime::write_line as print_line_bytes;
+use paco_runtime::write_line as print_line;
 
 /// Copies `src` to `dst`, inlining copies of up to 32 bytes: musl's
 /// `memcpy` pays a `rep movs` start-up cost that dominates short strings.
