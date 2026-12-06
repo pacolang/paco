@@ -59,20 +59,47 @@ Example programs live in their own repository, [`pacolang/examples`](https://git
 
 ## Getting Started
 
-### Prerequisites
+### Installation
+
+Download the archive for your platform from the [releases page](https://github.com/pacolang/paco/releases):
+
+| Platform | Archive |
+|---|---|
+| Linux `x86_64` | `paco-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux `aarch64` | `paco-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| macOS Apple silicon | `paco-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `paco-<version>-x86_64-apple-darwin.tar.gz` |
+| Windows `x86_64` | `paco-<version>-x86_64-pc-windows-msvc.zip` |
+
+Check it against the release's `SHA256SUMS`, unpack it anywhere and put its `bin` directory on `PATH`:
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS
+tar xzf paco-<version>-x86_64-unknown-linux-gnu.tar.gz
+export PATH="$PWD/paco-<version>-x86_64-unknown-linux-gnu/bin:$PATH"
+paco run hello.paco
+```
+
+- Linux: nothing else to install; `paco` needs glibc 2.34 or later. The archive carries the linker and the runtimes for `x86_64` and `aarch64`, so `paco build --target aarch64-unknown-linux` cross-compiles.
+- macOS: the Xcode command line tools (`xcode-select --install`), whose SDK programs link against. macOS quarantines an archive downloaded with a browser; clear it with `xattr -dr com.apple.quarantine paco-<version>-<platform>`.
+- Windows: the MSVC build tools and the Windows SDK (Visual Studio's "Desktop development with C++" workload), whose C runtime and system libraries programs link against.
+
+The archives are built without the LLVM backend ([#157](https://github.com/pacolang/paco/issues/157)): `paco build --release` stops with an error saying so, and `paco build --release --backend cranelift` builds the release profile with Cranelift.
+
+### Building from source
+
+Prerequisites:
 
 - The Rust toolchain pinned in `rust-toolchain.toml`.
 - LLVM 18.1 for the optimizing backend (see `compiler/paco-codegen-llvm/README.md`). Without it, `cargo build --no-default-features -p paco-driver` builds a `paco` whose `run` and `build` use Cranelift only.
 - macOS: the Xcode command line tools (`xcode-select --install`).
 - Windows: the MSVC build tools and Windows SDK.
 
-### Installation
-
-Paco builds and runs on Linux (`x86_64`, `aarch64`), macOS (`aarch64`, `x86_64`) and Windows (`x86_64`). On Linux, `paco build` needs nothing beyond the prerequisites above (`scripts/dist.sh` packages a self-contained distribution).
-
 ```bash
 cargo build --release
 ```
+
+`scripts/dist.sh` assembles the host's self-contained distribution, the one a release archive holds.
 
 ## Usage
 
