@@ -12,8 +12,10 @@
 #   macOS:   lib/paco/<host>/libpaco_runtime.a (linking takes the SDK from the Xcode command line tools)
 #   Windows: lib/paco/<host>/libpaco_runtime.a and windows-sys' import library
 #            (linking takes the CRT and SDK libraries from the MSVC build tools)
-# PACO_NO_LLVM=1 builds paco without the LLVM backend (`paco build --release`
-# then builds with Cranelift and says so).
+# paco-compile carries the LLVM backend, linked statically when
+# LLVM_SYS_181_PREFIX names an install from scripts/build-llvm.sh, as the
+# release workflow does. PACO_NO_LLVM=1 builds paco without it (`paco build
+# --release` then builds with Cranelift and says so).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

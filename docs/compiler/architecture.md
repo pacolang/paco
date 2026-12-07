@@ -755,7 +755,7 @@ trait Backend {
 profile. The driver picks `paco-codegen-cranelift` for `paco build` and
 `paco-codegen-llvm` for `paco build --release` (RFC 0003); `--backend
 cranelift|llvm` overrides that choice, and `--target <triple>` works with
-either. A paco built without the `llvm` feature (the release archives, CI)
+either. A paco built without the `llvm` feature (most CI rows)
 builds a plain `--release` with Cranelift and prints
 `note: this paco has no LLVM backend; the release binary is built with
 Cranelift` on stderr; an explicit `--backend llvm` fails there. Which types need drop/clone glue is decided once, in `paco_mir::glue`,
@@ -851,7 +851,11 @@ Windows SDK on Windows. `.github/workflows/release.yml` builds and checks one
 per platform on a `v*` tag, and refuses a tag other than `v` followed by the
 version in `compiler/Cargo.toml` and `runtime/Cargo.toml`. That one version
 covers the compiler, the runtime and the stdlib; `paco --version` prints it,
-and `CHANGELOG.md` records what each one changed.
+and `CHANGELOG.md` records what each one changed. The workflow builds
+`paco-compile` with the LLVM backend, linked statically against an LLVM
+18.1.8 that `scripts/build-llvm.sh` builds with static libraries only and no
+optional dependency, cached per runner; `scripts/check-dist.sh` fails if
+`paco build --release` falls back to Cranelift.
 
 `paco` finds `lib/paco` next to its own executable. A development checkout
 uses the rustup toolchain's `self-contained/` musl files and

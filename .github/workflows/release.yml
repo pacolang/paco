@@ -15,14 +15,17 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
-  # Shipped without the LLVM backend (#157): `paco build --release` builds with Cranelift and says so.
-  PACO_NO_LLVM: 1
+  # paco-compile links LLVM statically, from scripts/build-llvm.sh, for `paco build --release` (#157).
+  LLVM_SYS_181_PREFIX: ${{ github.workspace }}/llvm
+  # LLVM and paco are built for the same macOS; 11.0 is Rust's own default on Apple silicon.
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
 
 jobs:
   dist:
     name: Distribution (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A cold LLVM build takes most of this; a cached one takes none.
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +65,26 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends qemu-user
           rustup component add llvm-tools
+
+      # GitHub drops a cache unused for 7 days, and a tag's run reads only its own and main's caches.
+      - name: Restore LLVM
+        id: llvm
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: llvm
+          key: llvm-${{ matrix.os }}-${{ hashFiles('scripts/build-llvm.sh') }}
+
+      - name: Build LLVM
+        if: steps.llvm.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: scripts/build-llvm.sh "$LLVM_SYS_181_PREFIX"
+
+      - name: Build LLVM (Windows)
+        if: steps.llvm.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`vswhere -latest -property installationPath`) do set "VS=%%i"
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          "C:\Program Files\Git\bin\bash.exe" scripts/build-llvm.sh "%LLVM_SYS_181_PREFIX%" || exit /b 1
 
       - name: Build the distribution
         id: dist
