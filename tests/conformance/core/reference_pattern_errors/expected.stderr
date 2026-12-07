@@ -1,0 +1,3 @@
+error[PACO-E0401] input.paco:2:5: non-exhaustive match: missing `Option::None`
+error[PACO-E0302] input.paco:9:9: `&` pattern requires a shared borrow `&T`, found i64
+error[PACO-E0302] input.paco:14:9: `&` pattern requires a shared borrow `&T`, found &mut i64
