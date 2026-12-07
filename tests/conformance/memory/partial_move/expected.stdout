@@ -1,0 +1,32 @@
+consume if
+close if
+1
+close if
+kept
+consume if-only
+close if-only
+after if
+after if
+close if-only
+consume match
+close match
+0
+close match
+7
+consume while
+close while
+after while
+after while
+close while
+consume for
+close for
+after for
+after for
+close for
+consume old
+close old
+holding new
+close new
+close old
+holding new
+close new

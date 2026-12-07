@@ -48,7 +48,7 @@ fn main() {
 }
 
 #[test]
-fn check_reports_inconsistent_conditional_move() {
+fn check_allows_move_on_one_branch() {
     let source = r#"
 struct Box { value: i64 }
 
@@ -67,10 +67,9 @@ fn main() {
     let file = write_temp_paco("conditional_move", source);
     let cli = paco_driver::Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap();
 
-    let error = run(cli).unwrap_err();
+    let output = run(cli).unwrap();
 
-    assert!(error.contains("use-after-move"));
-    assert!(error.contains("inconsistent move state"));
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]
@@ -101,7 +100,7 @@ fn main() {
 }
 
 #[test]
-fn check_reports_inconsistent_match_move() {
+fn check_allows_move_in_one_match_arm() {
     let source = r#"
 struct Box { value: i64 }
 
@@ -120,10 +119,9 @@ fn main() {
     let file = write_temp_paco("match_conditional_move", source);
     let cli = paco_driver::Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap();
 
-    let error = run(cli).unwrap_err();
+    let output = run(cli).unwrap();
 
-    assert!(error.contains("use-after-move"));
-    assert!(error.contains("inconsistent move state"));
+    assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
 }
 
 #[test]

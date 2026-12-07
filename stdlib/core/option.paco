@@ -69,11 +69,7 @@ pub enum Option<T> {
     /// propagate the absence as an error.
     pub fn ok_or<E>(self, err: E) -> Result<T, E> {
         match self {
-            Option::Some(value) => {
-                // shortcut: moves `err` on this arm too, since a value moved on only some arms is refused; remove with #200.
-                let _: E = err;
-                Result::Ok(value)
-            }
+            Option::Some(value) => Result::Ok(value),
             Option::None => Result::Err(err),
         }
     }
