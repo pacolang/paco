@@ -612,6 +612,12 @@ fn sum(pair: &(i64, i64)) -> i64 {
 let inc = |&x: &i64| x + 1;
 ```
 
+A `match` on a borrow (`&E` or `&mut E`, a parameter or `&value`) whose arms
+look inside it — a variant, struct, tuple, literal or range pattern — matches
+the referent, as `match *e` would: the arms use `E`'s patterns, the payload is
+bound by value, and the borrow is not moved. A `match` whose arms are only
+names, `_` and reference patterns matches the borrow itself.
+
 ---
 
 ## 6. Traits and implicit interfaces (features 3 and part of 2)

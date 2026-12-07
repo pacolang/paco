@@ -192,7 +192,8 @@ happens to be useful for one type.
 - Prefer defining methods inside the `struct`. Use a separate `methods T {}`
   block **only** to extend a type from another module.
 - `match` is exhaustive — covering every case is not style, it's a compiler
-  requirement.
+  requirement. A `match` on `&E` or `&mut E` uses `E`'s patterns and binds
+  payloads by value, like `match *e`; no `*` needed.
 - When slicing strings, be conscious of byte vs character; don't assume 1 byte = 1 char.
 - Don't write `String` — the primitive is `string` (owned, immutable, UTF-8) and
   the builder is `StringBuf`. There is no type called `String`.
