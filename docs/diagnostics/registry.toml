@@ -95,13 +95,14 @@ lint = false
 message_template = "reference patterns (`&pat`, `&mut pat`) are not supported yet"
 severity = "error"
 explanation = """
-`&pat` and `&mut pat` parse, but the type checker does not yet match them against a value: matching \
-through a borrow (default binding modes and explicit reference patterns) is still being built out."""
-cause = "A `match`, `if let`, `while let`, `let` or `for` pattern contains `&pat` or `&mut pat`."
-fix = "Match the dereferenced value instead, or bind the whole reference with an identifier pattern."
-spec_ref = "docs/design/spec.md"
+Retired: `&pat` and `&mut pat` are checked like any other pattern: each matches \
+what a `&T` or `&mut T` value borrows (spec §5). A reference pattern against a \
+value that is not such a borrow reports PACO-E0302. There is no successor."""
+cause = "Earlier toolchains parsed `&pat` and `&mut pat` but rejected them in the type checker."
+fix = "Nothing to fix: reference patterns work in `match`, `if let`, `while let`, `let` and closure parameters."
+spec_ref = "docs/design/spec.md#5-pattern-matching-and-strong-enums-features-8-and-9"
 introduced_in = "reference-patterns"
-status = "active"
+status = "retired"
 lint = false
 
 [E0360]
@@ -917,9 +918,9 @@ lint = false
 message_template = "pattern does not match the scrutinee type"
 severity = "error"
 explanation = """
-A pattern's shape must agree with the type of the value it is matched against: an enum pattern needs an enum value of that enum, and a range pattern needs an integer."""
-cause = "The pattern names a different enum, or uses an enum or range pattern against a value of an incompatible type."
-fix = "Match against the scrutinee's own type: use its enum's variants, or a pattern that fits its type."
+A pattern's shape must agree with the type of the value it is matched against: an enum pattern needs an enum value of that enum, a range pattern needs an integer, and `&pat` (`&mut pat`) needs a shared (mutable) borrow `&T` (`&mut T`), whose referent it matches `pat` against."""
+cause = "The pattern names a different enum, or uses an enum, range or reference pattern against a value of an incompatible type."
+fix = "Match against the scrutinee's own type: use its enum's variants, or a pattern that fits its type. Through a `&mut T`, write `&mut pat`; on an owned value, drop the `&`."
 spec_ref = "docs/design/spec.md#5-pattern-matching-and-strong-enums-features-8-and-9"
 introduced_in = "phase-3"
 status = "active"

@@ -1,0 +1,67 @@
+enum Cmd {
+    Add(i64),
+    Say(string),
+    Reset,
+}
+
+fn sum(pair: &(i64, i64)) -> i64 {
+    match pair {
+        &(a, b) => a + b,
+    }
+}
+
+fn apply(c: &Cmd, total: i64) -> i64 {
+    match c {
+        &Cmd::Add(n) => total + n,
+        &Cmd::Say(text) => {
+            print(text);
+            total
+        },
+        &Cmd::Reset => 0,
+    }
+}
+
+fn describe(n: &i64) -> string {
+    match n {
+        &0 => "zero",
+        &7 => "seven",
+        &_ => "big",
+    }
+}
+
+fn main() {
+    let p = (2, 3);
+    print(sum(&p));
+
+    print(apply(&Cmd::Add(4), 1));
+    let said = Cmd::Say("kept");
+    print(apply(&said, 7));
+    print(apply(&Cmd::Reset, 7));
+    match said {
+        Cmd::Say(text) => print(text),
+        _ => print("other"),
+    }
+
+    let r = &p;
+    let &(a, b) = r;
+    print(a * b);
+    let name = "owned";
+    let &copy = &name;
+    print(copy);
+    print(name);
+    let mut v = 1;
+    let &mut w = &mut v;
+    print(w);
+    let o = Some(3);
+    if let &Some(x) = &o {
+        print(x);
+    }
+    print(describe(&0));
+    print(describe(&7));
+    print(describe(&42));
+
+    let inc = |&x: &i64| x + 1;
+    print(inc(&41));
+    let add = |(a, b): (i64, i64)| a + b;
+    print(add((2, 3)));
+}

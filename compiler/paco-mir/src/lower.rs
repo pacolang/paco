@@ -1773,9 +1773,8 @@ impl<'a> Lowerer<'a> {
         let env = thunk.declare_local(Some("__env".to_string()), Type::Int(IntWidth::I64), false);
         let mut param_locals = Vec::with_capacity(params.len());
         for (param, ty) in params.iter().zip(param_tys) {
-            let Pat::Ident(name, _) = &param.pattern else { panic!("only identifier closure parameters are lowered") };
-            param_locals
-                .push((self.binding_id(&param.pattern), thunk.declare_local(Some(name.clone()), ty.clone(), false)));
+            let name = if let Pat::Ident(name, _) = &param.pattern { Some(name.clone()) } else { None };
+            param_locals.push((&param.pattern, thunk.declare_local(name, ty.clone(), false), ty));
         }
         thunk.load_dimension_captures(env, CLOSURE_CAPTURES_OFFSET + (captures.len() as i64) * 8, dims);
         for (index, (id, outer_local)) in captures.iter().enumerate() {
@@ -1789,8 +1788,12 @@ impl<'a> Lowerer<'a> {
             ));
             thunk.bind(*id, value_local);
         }
-        for (id, local) in param_locals {
-            thunk.bind(id, local);
+        for (pattern, local, ty) in param_locals {
+            match pattern {
+                Pat::Ident(..) => thunk.bind(self.binding_id(pattern), local),
+                // A destructuring parameter arrives whole in its argument slot and is taken apart there.
+                _ => thunk.bind_pattern_at(pattern, Place::Local(local), ty.clone(), false),
+            }
         }
         let result = thunk.lower_operand(body);
         thunk.finish_current(Terminator::Return(result));
@@ -2774,8 +2777,10 @@ impl<'a> Lowerer<'a> {
         }
         match pattern {
             Pat::Wildcard(_) | Pat::Ident(_, _) => {}
-            Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => {
-                self.lower_pattern_test(pattern, place, ty, fail)
+            Pat::Binding { pattern, .. } => self.lower_pattern_test(pattern, place, ty, fail),
+            Pat::Reference { pattern, .. } => {
+                let (referent, referent_ty) = deref_place(place, ty);
+                self.lower_pattern_test(pattern, &referent, &referent_ty, fail)
             }
             Pat::Literal(literal, _) => {
                 let test = self.compare_place(BinOp::Eq, place, lower_literal(literal, ty));
@@ -2932,7 +2937,10 @@ impl<'a> Lowerer<'a> {
                     self.bind_pattern_at(field_pattern, field_place, field_ty, mutable);
                 }
             }
-            Pat::Reference { pattern: inner, .. } => self.bind_pattern_at(inner, place, ty, mutable),
+            Pat::Reference { pattern: inner, .. } => {
+                let (referent, referent_ty) = deref_place(&place, &ty);
+                self.bind_pattern_at(inner, referent, referent_ty, mutable)
+            }
             Pat::Or(..) | Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } => {}
             Pat::Struct { fields, .. } => {
                 let Type::Struct(name, args) = strip_borrow(&ty).clone() else {
@@ -3983,6 +3991,12 @@ fn strip_borrow(ty: &Type) -> &Type {
         Type::Borrow { ty, .. } => strip_borrow(ty),
         other => other,
     }
+}
+
+/// The value a `&pat` matches: what the borrow in `place` points to.
+fn deref_place(place: &Place, ty: &Type) -> (Place, Type) {
+    let Type::Borrow { ty: referent, .. } = ty else { panic!("reference pattern against a non-borrow value") };
+    (Place::Deref { address: Box::new(Operand::Copy(place.clone())), ty: (**referent).clone() }, (**referent).clone())
 }
 
 /// Whether the single-`SwitchInt` lowering in `lower_match` handles `pattern`.
