@@ -1,20 +1,37 @@
 // Minimal HTTP/1.1 server: accepts connections and spawns one task per
 // connection, so a slow client's request never delays any other client's
 // response (ADR 0004's M:N scheduler suspends only the task blocked on
-// that connection's socket).
+// that connection's socket). Every network error is a value: a busy port,
+// a failed accept or a client hanging up is reported, never a panic.
 //
 // Each response is a fixed, minimal HTTP/1.1 reply — this example
 // demonstrates the concurrency model (§8), not a full HTTP/1.1 parser.
 
-fn respond(stream: TcpStream) {
-    let request = stream.read(4096);
-    stream.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
+use stdlib::io;
+use stdlib::net;
+
+fn respond(stream: net::Stream) {
+    match stream.read(4096) {
+        Ok(_) => {},
+        Err(e) => return io::print_err("read failed: " + e.message),
+    }
+    match stream.write_string(&"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK") {
+        Ok(_) => {},
+        Err(e) => io::print_err("write failed: " + e.message),
+    }
 }
 
 fn main() {
-    let listener = tcp_listen(8080);
+    let listener = match net::listen(8080) {
+        Ok(listener) => listener,
+        Err(e) => return io::print_err("cannot listen on 8080: " + e.message),
+    };
     loop {
-        let connection = listener.accept();
-        spawn respond(connection)
+        match listener.accept() {
+            Ok(connection) => {
+                spawn respond(connection);
+            }
+            Err(e) => io::print_err("accept failed: " + e.message),
+        }
     }
 }

@@ -1715,59 +1715,41 @@ impl Program {
         );
     }
 
+    /// The TCP intrinsics `stdlib::net` wraps. A fallible one returns
+    /// `Result<T, i64>`, whose error is a code `rt_net_error_kind` and
+    /// `rt_net_error_message` describe.
     fn register_prelude_tcp(&mut self) {
-        self.functions.insert(
-            "tcp_listen".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Int(IntWidth::I64)],
-                return_ty: Type::Struct("TcpListener".to_string(), Vec::new()),
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.methods.insert(
-            ("TcpListener".to_string(), "accept".to_string()),
-            FunctionSig {
-                generics: Vec::new(),
-                params: Vec::new(),
-                body_params: vec![Type::Struct("TcpListener".to_string(), Vec::new())],
-                return_ty: Type::Struct("TcpStream".to_string(), Vec::new()),
-                receiver: Some(Receiver { mutable: false }),
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "read".to_string()),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Int(IntWidth::I64)],
-                body_params: vec![Type::Struct("TcpStream".to_string(), Vec::new()), Type::Int(IntWidth::I64)],
-                return_ty: Type::String,
-                receiver: Some(Receiver { mutable: false }),
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "write".to_string()),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::String],
-                body_params: vec![Type::Struct("TcpStream".to_string(), Vec::new()), Type::String],
-                return_ty: Type::Unit,
-                receiver: Some(Receiver { mutable: false }),
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
+        let listener = Type::Struct("TcpListener".to_string(), Vec::new());
+        let stream = Type::Struct("TcpStream".to_string(), Vec::new());
+        let borrow = |ty: &Type| Type::Borrow { mutable: false, ty: Box::new(ty.clone()) };
+        let or_code = |ok: Type| Type::Enum("Result".to_string(), vec![ok, Type::Int(IntWidth::I64)]);
+        let i64_ty = Type::Int(IntWidth::I64);
+        let bytes = Type::Slice(Box::new(Type::Int(IntWidth::U8)));
+        let builtins = [
+            ("rt_tcp_listen", vec![i64_ty.clone()], or_code(listener.clone())),
+            ("rt_tcp_port", vec![borrow(&listener)], i64_ty.clone()),
+            ("rt_tcp_accept", vec![borrow(&listener)], or_code(stream.clone())),
+            ("rt_tcp_read", vec![borrow(&stream), i64_ty.clone()], or_code(bytes.clone())),
+            ("rt_tcp_read_string", vec![borrow(&stream), i64_ty.clone()], or_code(Type::String)),
+            ("rt_tcp_write", vec![borrow(&stream), borrow(&bytes)], or_code(Type::Unit)),
+            ("rt_net_error_kind", vec![i64_ty.clone()], i64_ty.clone()),
+            ("rt_net_error_message", vec![i64_ty], Type::String),
+        ];
+        for (name, params, return_ty) in builtins {
+            self.functions.insert(
+                name.to_string(),
+                FunctionSig {
+                    generics: Vec::new(),
+                    params: params.clone(),
+                    body_params: params,
+                    return_ty,
+                    receiver: None,
+                    requires_unsafe: false,
+                    requires_comptime: false,
+                    extern_abi: None,
+                },
+            );
+        }
     }
 
     /// Methods on the prelude's channel, task and generator handles.
@@ -4694,7 +4676,10 @@ fn bind_enum_pattern_types(
         ));
         return;
     };
-    if path.len() >= 2 && path.first() != Some(enum_name) {
+    // The segment before the variant names the enum; any before it name its
+    // module, as in `net::ErrorKind::AddrInUse`.
+    let short_name = enum_name.rsplit("::").next().unwrap_or(enum_name);
+    if path.len() >= 2 && path[path.len() - 2] != short_name {
         reporter.push(Diagnostic::error("PACO-E0302", span, format!("enum pattern does not match `{enum_name}`")));
         return;
     }

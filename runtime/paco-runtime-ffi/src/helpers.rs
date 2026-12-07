@@ -119,7 +119,6 @@ pub(crate) unsafe fn raw_free_now(ptr: *mut c_void) {
 
 // paco-runtime owns the stdout buffer so its scheduler can flush it before waiting.
 pub use paco_runtime::flush_stdout;
-pub(crate) use paco_runtime::write_line as print_line_bytes;
 use paco_runtime::write_line as print_line;
 
 /// Copies `src` to `dst`, inlining copies of up to 32 bytes: musl's

@@ -176,11 +176,16 @@ impl<'a> TypeRegistry<'a> {
         let key = |name: &str| if qualifier.is_empty() { name.to_string() } else { format!("{qualifier}::{name}") };
         for item in &module.items {
             match item {
+                // Also by bare name, as `paco-types` and the layout table do:
+                // a field typed inside its own module (`kind: ErrorKind`)
+                // keeps that name when another module reads it.
                 Item::Enum(decl) if decl.is_pub => {
                     self.enums.entry(key(&decl.name)).or_insert(decl);
+                    self.enums.entry(decl.name.clone()).or_insert(decl);
                 }
                 Item::Struct(decl) if decl.is_pub => {
                     self.structs.entry(key(&decl.name)).or_insert(decl);
+                    self.structs.entry(decl.name.clone()).or_insert(decl);
                 }
                 Item::Fn(decl) if decl.is_pub => {
                     self.functions.entry(key(&decl.name)).or_insert(decl);

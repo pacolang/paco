@@ -1,0 +1,20 @@
+use stdlib::net;
+
+fn describe(result: Result<net::Listener, net::NetError>) {
+    match result {
+        Ok(_) => print("listening"),
+        Err(e) => match e.kind {
+            net::ErrorKind::AddrInUse => print("address in use"),
+            net::ErrorKind::InvalidInput => print("invalid input: " + e.message),
+            _ => print(e.message),
+        },
+    }
+}
+
+fn main() {
+    let listener = net::listen(0).expect("port 0 should find a free port");
+    print(listener.port() > 0);
+    describe(net::listen(listener.port()));
+    describe(net::listen(65536));
+    describe(net::listen(-1));
+}

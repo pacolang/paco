@@ -1,0 +1,115 @@
+module net;
+
+/// What kind of failure a `NetError` is, as the operating system reports it.
+/// The order matches `KINDS` in the runtime's `net.rs`.
+#[derive(Copy)]
+pub enum ErrorKind {
+    AddrInUse,
+    AddrNotAvailable,
+    PermissionDenied,
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionAborted,
+    NotConnected,
+    BrokenPipe,
+    TimedOut,
+    InvalidInput,
+    InvalidData,
+    UnexpectedEof,
+    Other,
+}
+
+/// A failed network operation: its kind, and the operating system's
+/// message, such as `Address in use (os error 98)`.
+pub struct NetError {
+    pub kind: ErrorKind,
+    pub message: string,
+}
+
+fn error(code: i64) -> NetError {
+    let kind = match rt_net_error_kind(code) {
+        0 => ErrorKind::AddrInUse,
+        1 => ErrorKind::AddrNotAvailable,
+        2 => ErrorKind::PermissionDenied,
+        3 => ErrorKind::ConnectionRefused,
+        4 => ErrorKind::ConnectionReset,
+        5 => ErrorKind::ConnectionAborted,
+        6 => ErrorKind::NotConnected,
+        7 => ErrorKind::BrokenPipe,
+        8 => ErrorKind::TimedOut,
+        9 => ErrorKind::InvalidInput,
+        10 => ErrorKind::InvalidData,
+        11 => ErrorKind::UnexpectedEof,
+        _ => ErrorKind::Other,
+    };
+    NetError { kind: kind, message: rt_net_error_message(code) }
+}
+
+/// Listens for TCP connections on every interface at `port`. Port 0 lets
+/// the operating system pick a free one; `Listener::port` says which. A
+/// port outside 0 to 65535 is an `InvalidInput` error.
+pub fn listen(port: i64) -> Result<Listener, NetError> {
+    match rt_tcp_listen(port) {
+        Ok(handle) => Result::Ok(Listener { handle: handle }),
+        Err(code) => Result::Err(error(code)),
+    }
+}
+
+/// A socket listening for TCP connections. It stops listening when it is
+/// dropped.
+pub struct Listener {
+    handle: TcpListener,
+
+    /// The port it listens on.
+    pub fn port(&self) -> i64 {
+        rt_tcp_port(&self.handle)
+    }
+
+    /// Waits for the next connection, suspending only the calling task.
+    pub fn accept(&self) -> Result<Stream, NetError> {
+        match rt_tcp_accept(&self.handle) {
+            Ok(handle) => Result::Ok(Stream { handle: handle }),
+            Err(code) => Result::Err(error(code)),
+        }
+    }
+}
+
+/// One TCP connection. It closes when it is dropped.
+pub struct Stream {
+    handle: TcpStream,
+
+    /// Reads at most `max` bytes, suspending only the calling task until
+    /// some arrive. An empty result means the peer closed its end.
+    pub fn read(&self, max: i64) -> Result<[]byte, NetError> {
+        match rt_tcp_read(&self.handle, max) {
+            Ok(bytes) => Result::Ok(bytes),
+            Err(code) => Result::Err(error(code)),
+        }
+    }
+
+    /// Reads at most `max` bytes as UTF-8 text. An empty result means the
+    /// peer closed its end. A character a read cuts in two is held back and
+    /// finished by the next read, so the text can run up to three bytes past
+    /// `max`. Bytes that are not UTF-8 are an `InvalidData` error, once the
+    /// text before them has been returned.
+    pub fn read_string(&self, max: i64) -> Result<string, NetError> {
+        match rt_tcp_read_string(&self.handle, max) {
+            Ok(text) => Result::Ok(text),
+            Err(code) => Result::Err(error(code)),
+        }
+    }
+
+    /// Writes all of `data`, suspending only the calling task while the
+    /// connection can't take more.
+    pub fn write(&self, data: &[]byte) -> Result<(), NetError> {
+        match rt_tcp_write(&self.handle, data) {
+            Ok(_) => Result::Ok(()),
+            Err(code) => Result::Err(error(code)),
+        }
+    }
+
+    /// Writes all of `text`'s bytes.
+    pub fn write_string(&self, text: &string) -> Result<(), NetError> {
+        self.write(&string_to_bytes(text))
+    }
+}

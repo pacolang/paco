@@ -558,7 +558,7 @@ const PANIC_MESSAGES: [&str; 10] = [
 ];
 
 /// The builtins a call to which becomes a call to the runtime's `paco_<name>`.
-const RUNTIME_INTRINSICS: [&str; 29] = [
+const RUNTIME_INTRINSICS: [&str; 37] = [
     "string_len_bytes",
     "string_next_char_boundary",
     "string_char_at",
@@ -588,6 +588,14 @@ const RUNTIME_INTRINSICS: [&str; 29] = [
     "rt_wall_ns",
     "rt_wait_fd",
     "rt_exit",
+    "rt_tcp_listen",
+    "rt_tcp_port",
+    "rt_tcp_accept",
+    "rt_tcp_read",
+    "rt_tcp_read_string",
+    "rt_tcp_write",
+    "rt_net_error_kind",
+    "rt_net_error_message",
 ];
 
 /// Module-wide data behind panic reports: NUL-terminated file names and
@@ -2077,30 +2085,6 @@ fn compile_builtin_call<M: Module>(
         compile_cell_call(module, builder, op, args, destination, cx);
         return true;
     }
-    if let Some(entry) = network_entry(name) {
-        let first = if name == "tcp_listen" {
-            compile_operand(builder, &args[0], cx)
-        } else {
-            cell_pointer(builder, &args[0], cx)
-        };
-        match name {
-            "tcp_listen" | "TcpListener::accept" => {
-                let handle = call_returning(module, builder, entry, types::I64, &[first]);
-                write_place(builder, destination.expect("returns a handle"), handle, cx);
-            }
-            "TcpStream::read" => {
-                let max_len = compile_operand(builder, &args[1], cx);
-                let out = allocate_stack_slot(builder, 16, 8);
-                call_void(module, builder, entry, &[first, max_len, out]);
-                write_place(builder, destination.expect("returns a string"), out, cx);
-            }
-            _ => {
-                let text = compile_operand(builder, &args[1], cx);
-                call_void(module, builder, entry, &[first, text]);
-            }
-        }
-        return true;
-    }
     if !RUNTIME_INTRINSICS.contains(&name) {
         return false;
     }
@@ -2120,7 +2104,13 @@ fn compile_builtin_call<M: Module>(
             let len = builder.ins().load(types::I64, MemFlagsData::trusted(), values[0], SLICE_LEN_OFFSET);
             write_place(builder, destination.expect("returns a value"), len, cx);
         }
-        "string_next_char_boundary" | "arg_count" | "string_hash" | "rt_monotonic_ns" | "rt_wall_ns" => {
+        "string_next_char_boundary"
+        | "arg_count"
+        | "string_hash"
+        | "rt_monotonic_ns"
+        | "rt_wall_ns"
+        | "rt_tcp_port"
+        | "rt_net_error_kind" => {
             let next = call_returning(module, builder, &runtime_name, types::I64, &values);
             write_place(builder, destination.expect("returns a value"), next, cx);
         }
@@ -2139,8 +2129,13 @@ fn compile_builtin_call<M: Module>(
         | "stdin_read_to_string"
         | "stdin_read_line"
         | "string_from_bytes"
-        | "string_parse_float" => {
-            compile_option_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
+        | "string_parse_float"
+        | "rt_tcp_listen"
+        | "rt_tcp_accept"
+        | "rt_tcp_read"
+        | "rt_tcp_read_string"
+        | "rt_tcp_write" => {
+            compile_enum_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
         }
         "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => call_void(module, builder, &runtime_name, &values),
         _ => {
@@ -2153,17 +2148,11 @@ fn compile_builtin_call<M: Module>(
     true
 }
 
-fn network_entry(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "tcp_listen" => "paco_rt_tcp_listen",
-        "TcpListener::accept" => "paco_rt_tcp_accept",
-        "TcpStream::read" => "paco_rt_tcp_read",
-        "TcpStream::write" => "paco_rt_tcp_write",
-        _ => return None,
-    })
-}
-
-fn compile_option_builtin<M: Module>(
+/// Calls a runtime function that writes its value at the payload's address
+/// and returns a status choosing the variant: nonzero for `Some`/`Ok`.
+/// Every variant's one field sits at the same offset, so `Result`'s `Err`
+/// payload goes there too.
+fn compile_enum_builtin<M: Module>(
     module: &mut M,
     builder: &mut FunctionBuilder,
     runtime_name: &str,
@@ -2172,14 +2161,17 @@ fn compile_option_builtin<M: Module>(
     cx: &Ctx,
 ) {
     let (enum_name, type_args) = enum_name_of(&place_ty(destination, cx));
+    let (found, missing) = if enum_name == "Result" { ("Ok", "Err") } else { ("Some", "None") };
     let layout = cx.layouts.enum_layout(&enum_name, &type_args);
     let addr = allocate_stack_slot(builder, layout.size, layout.align);
-    let (_, payload_offset) = cx.layouts.enum_variant_field(&enum_name, &type_args, "Some", 0);
+    let (_, payload_offset) = cx.layouts.enum_variant_field(&enum_name, &type_args, found, 0);
     values.push(builder.ins().iadd_imm_s(addr, payload_offset as i64));
-    let found = call_returning(module, builder, runtime_name, types::I32, &values);
-    let some = builder.ins().iconst(types::I64, cx.layouts.enum_variant_index(&enum_name, &type_args, "Some") as i64);
-    let none = builder.ins().iconst(types::I64, cx.layouts.enum_variant_index(&enum_name, &type_args, "None") as i64);
-    let tag = builder.ins().select(found, some, none);
+    let status = call_returning(module, builder, runtime_name, types::I32, &values);
+    let found_tag =
+        builder.ins().iconst(types::I64, cx.layouts.enum_variant_index(&enum_name, &type_args, found) as i64);
+    let missing_tag =
+        builder.ins().iconst(types::I64, cx.layouts.enum_variant_index(&enum_name, &type_args, missing) as i64);
+    let tag = builder.ins().select(status, found_tag, missing_tag);
     builder.ins().store(MemFlagsData::trusted(), tag, addr, 0);
     write_place(builder, destination, addr, cx);
 }

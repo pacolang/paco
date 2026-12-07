@@ -429,7 +429,6 @@ impl Program {
                 )),
             },
         );
-        self.register_tcp_builtins(root, &self_ref);
         let result_of = |ok: Ty, err_name: &str| Ty::Generic {
             path: vec!["Result".to_string()],
             args: vec![ok, Ty::Path(vec![err_name.to_string()], root)],
@@ -515,41 +514,6 @@ impl Program {
                     args: vec![self_ref.clone(), Ty::Path(vec!["DimError".to_string()], root)],
                     span: root,
                 }),
-            },
-        );
-    }
-
-    fn register_tcp_builtins(&mut self, root: Span, self_ref: &Ty) {
-        self.functions.insert(
-            "tcp_listen".to_string(),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![Ty::Path(vec!["i64".to_string()], root)],
-                return_ty: Some(Ty::Path(vec!["TcpListener".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpListener".to_string(), "accept".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone()],
-                return_ty: Some(Ty::Path(vec!["TcpStream".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "read".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone(), Ty::Path(vec!["i64".to_string()], root)],
-                return_ty: Some(Ty::Path(vec!["string".to_string()], root)),
-            },
-        );
-        self.methods.insert(
-            ("TcpStream".to_string(), "write".to_string()),
-            FunctionSignature {
-                generics: Vec::new(),
-                params: vec![self_ref.clone(), Ty::Path(vec!["string".to_string()], root)],
-                return_ty: None,
             },
         );
     }
@@ -3467,7 +3431,8 @@ fn variant_tys_from_pattern(path: &[String], scrutinee_ty: Option<&Ty>, program:
     let Some(variant_name) = path.last() else {
         return Vec::new();
     };
-    let enum_name = if path.len() >= 2 { path.first().cloned() } else { scrutinee_ty.and_then(type_name) };
+    // The segment before the variant names the enum, after any module path.
+    let enum_name = if path.len() >= 2 { path.get(path.len() - 2).cloned() } else { scrutinee_ty.and_then(type_name) };
     let Some(enum_name) = enum_name else {
         return Vec::new();
     };
