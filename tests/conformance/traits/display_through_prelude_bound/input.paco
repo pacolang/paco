@@ -1,0 +1,17 @@
+struct Celsius {
+    degrees: i64,
+
+    fn display(&self) -> string {
+        self.degrees.display() + " C"
+    }
+}
+
+fn show<T: Display>(x: &T) -> string {
+    "<" + x.display() + ">"
+}
+
+fn main() {
+    print(show(&Celsius { degrees: 21 }));
+    let n = 42;
+    print(show(&n));
+}

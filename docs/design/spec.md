@@ -1037,6 +1037,9 @@ written and its normal form, and at most two fixes, machine-applicable under
 
 Type parameters take trait bounds (`T: Add + Mul`); a bound is checked where
 the item is used, and allows the operators it names inside a generic body.
+A bound also provides its trait's methods there, for a prelude trait as for
+one the program declares: `fn dup<T: Clone>(x: &T) -> T { x.clone() }`. Each
+instance calls the concrete type's method; a primitive's `clone` is a copy.
 Arithmetic on FP8 elements does not satisfy `Add`, `Sub` or `Mul`, so any
 operation bounded by them rejects an `f8e4m3` element type.
 

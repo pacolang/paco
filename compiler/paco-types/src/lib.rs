@@ -2177,18 +2177,27 @@ impl Program {
         }
     }
 
-    /// An imported module's public traits, so bounds naming them are checked;
-    /// a trait the importing module declares itself shadows them.
+    /// An imported module's public traits, so bounds naming them are checked
+    /// and provide their methods (`T: Clone` gives `x.clone()`); a trait the
+    /// importing module declares itself shadows them.
     fn import_traits(&mut self, module: &Module, qualifier: &str) {
+        *self.import_qualifier.borrow_mut() = (!qualifier.is_empty()).then(|| qualifier.to_string());
         for item in &module.items {
             let Item::Trait(decl) = item else { continue };
             if !decl.is_pub {
                 continue;
             }
+            let generics = ast::generic_names(&decl.generics);
+            // The imported module reported its own signature errors when it was checked.
+            let method_sigs = decl
+                .methods
+                .iter()
+                .map(|method| (method.name.clone(), self.trait_method_sig(method, &generics, &mut Reporter::new())))
+                .collect();
             let info = TraitInfo {
-                generics: ast::generic_names(&decl.generics),
+                generics,
                 methods: decl.methods.iter().map(|method| method.name.clone()).collect(),
-                method_sigs: HashMap::new(),
+                method_sigs,
                 assoc_types: decl.assoc_types.iter().map(|assoc| assoc.name.clone()).collect(),
             };
             if !qualifier.is_empty() {
@@ -2196,6 +2205,7 @@ impl Program {
             }
             self.traits.entry(decl.name.clone()).or_insert(info);
         }
+        *self.import_qualifier.borrow_mut() = None;
     }
 
     /// `T: Trait1 + Trait2` naming something that is not a declared trait
@@ -5438,8 +5448,9 @@ fn for_iter_method(ty: &Type, program: &Program) -> Result<Option<&'static str>,
     }
 }
 
-/// `to_string`, the explicit integer-overflow family, and the float math
-/// methods on a primitive receiver; `None` when `method` is none of them.
+/// `to_string`, `clone` (a copy), the explicit integer-overflow family, and
+/// the float math methods on a primitive receiver; `None` when `method` is
+/// none of them.
 fn infer_primitive_method(
     receiver_ty: Type,
     method: &str,
@@ -5452,6 +5463,10 @@ fn infer_primitive_method(
     if matches!(receiver_ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char) && method == "to_string" {
         check_args(args, &[], span, program, context, reporter, &mut HashMap::new(), None);
         return Some(Type::String);
+    }
+    if matches!(receiver_ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char) && method == "clone" {
+        check_args(args, &[], span, program, context, reporter, &mut HashMap::new(), None);
+        return Some(receiver_ty);
     }
     if let Type::Int(_) = receiver_ty
         && let Some((family, _)) = int_overflow_method(method)

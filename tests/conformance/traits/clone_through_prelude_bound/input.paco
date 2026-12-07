@@ -1,0 +1,24 @@
+struct Point {
+    x: i64,
+    y: i64,
+
+    fn clone(&self) -> Point {
+        Point { x: self.x, y: self.y }
+    }
+}
+
+fn dup<T: Clone>(x: &T) -> T {
+    x.clone()
+}
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    let q = dup(&p);
+    print(q.x + q.y);
+    let s = "paco";
+    let t = dup(&s);
+    print(t);
+    print(s);
+    let n = 41;
+    print(dup(&n) + 1);
+}

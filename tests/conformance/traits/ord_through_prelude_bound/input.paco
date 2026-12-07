@@ -1,0 +1,18 @@
+struct Version {
+    major: i64,
+    minor: i64,
+
+    fn cmp(&self, other: Version) -> i64 {
+        if self.major != other.major { self.major - other.major } else { self.minor - other.minor }
+    }
+}
+
+fn newer<T: Ord>(a: &T, b: T) -> bool {
+    a.cmp(b) > 0
+}
+
+fn main() {
+    let v = Version { major: 1, minor: 4 };
+    print(newer(&v, Version { major: 1, minor: 2 }));
+    print(newer(&v, Version { major: 2, minor: 0 }));
+}
