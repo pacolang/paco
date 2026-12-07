@@ -3559,6 +3559,30 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// `to_string` and `clone` on an integer, float, `bool` or `char` that
+    /// no `methods` block declares; `None` for any other call. A primitive
+    /// is `Copy`, so its `clone` (as `T: Clone` reaches it) is the value,
+    /// read through the receiver's borrow when it has one.
+    fn lower_primitive_method(&mut self, receiver: &Expr, receiver_ty: &Type, method: &str) -> Option<Operand> {
+        let primitive = match method {
+            "to_string" => receiver_ty,
+            "clone" => strip_borrow(receiver_ty),
+            _ => return None,
+        };
+        if !matches!(primitive, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char)
+            || self.registry.find_method_decl(&primitive.name(), method).is_some()
+        {
+            return None;
+        }
+        let primitive = primitive.clone();
+        let value = self.lower_operand(receiver);
+        Some(match (method, receiver_ty) {
+            ("to_string", _) => self.primitive_to_string(value, &primitive),
+            (_, Type::Borrow { .. }) => Operand::Copy(Place::Deref { address: Box::new(value), ty: primitive }),
+            _ => value,
+        })
+    }
+
     /// `borrow_args` passes each argument by shared reference, as an
     /// overloaded operator does for a `&Self` parameter; `result_ty`
     /// overrides the call expression's type when the operator's value is
@@ -3594,13 +3618,10 @@ impl<'a> Lowerer<'a> {
             self.push(Statement::Assign(Place::Local(result), Rvalue::Math(op, operands)));
             return Operand::Copy(Place::Local(result));
         }
-        if method == "to_string"
-            && args.is_empty()
-            && matches!(receiver_ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char)
-            && self.registry.find_method_decl(&receiver_ty.name(), method).is_none()
+        if args.is_empty()
+            && let Some(value) = self.lower_primitive_method(receiver, &receiver_ty, method)
         {
-            let value = self.lower_operand(receiver);
-            return self.primitive_to_string(value, &receiver_ty);
+            return value;
         }
         if let Type::Int(width) = receiver_ty
             && let Some((family, operation)) = paco_types::int_overflow_method(method)
