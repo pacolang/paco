@@ -1,7 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use paco_span::Span;
-use paco_syntax::ast::{self, Block, Expr, FnDecl, Item, Literal, MutVisit, QuoteBody, Stmt, Ty};
+use paco_syntax::ast::{
+    self, Block, Expr, FnDecl, Item, Literal, MatchArm, MutVisit, Pat, QuoteBody, SPLICED_LIST, SPLICED_NAME, Stmt, Ty,
+};
 use paco_syntax::parse::expr_span;
 use paco_types::{FloatWidth, IntWidth, Type};
 
@@ -15,6 +17,9 @@ pub(crate) enum Splice {
     Float(f64),
     Bool(bool),
     Char(char),
+    /// A `Vec<Code>`, expanded in place in an argument list, a struct
+    /// literal's fields or a `match`'s arms.
+    List(Vec<QuoteBody>),
 }
 
 /// `template` with each splice point replaced by `values[its key span]`
@@ -25,6 +30,8 @@ pub(crate) fn substitute(template: &QuoteBody, values: &HashMap<Span, Splice>) -
     match &mut body {
         QuoteBody::Item(item) => splicer.visit_item_mut(item),
         QuoteBody::Expr(expr) => splicer.visit_expr_mut(expr),
+        QuoteBody::Arm(arm) => splicer.arm(arm),
+        QuoteBody::Field(name, value) => splicer.field(name, value),
     }
     match splicer.error {
         Some(error) => Err(error),
@@ -43,6 +50,149 @@ impl Splicer<'_> {
             self.error = Some("a `quote` splice was not evaluated".to_string());
         }
         value
+    }
+
+    fn fail(&mut self, message: &str) {
+        if self.error.is_none() {
+            self.error = Some(message.to_string());
+        }
+    }
+
+    /// The name an identifier-position `#(name)` evaluates to.
+    fn name(&mut self, splice: &Expr) -> Option<String> {
+        match self.value(expr_span(splice)) {
+            Some(Splice::String(name)) => Some(name),
+            Some(_) => {
+                self.fail("an identifier-position splice must evaluate to a string");
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// The pieces of the `Vec<Code>` the list splice `splice` evaluated to.
+    fn list(&mut self, splice: &Expr, place: &str) -> Vec<QuoteBody> {
+        match self.value(expr_span(splice)) {
+            Some(Splice::List(pieces)) => pieces,
+            Some(_) => {
+                self.fail(&format!("a splice among {place} must evaluate to a `Vec<Code>`"));
+                Vec::new()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// `args`, each `Vec<Code>` splice among them replaced by its expressions.
+    fn args(&mut self, args: &mut Vec<Expr>) {
+        let mut expanded = Vec::with_capacity(args.len());
+        for mut arg in std::mem::take(args) {
+            if let Expr::Splice(_, span) = &arg
+                && matches!(self.values.get(span), Some(Splice::List(_)))
+            {
+                for piece in self.list(&arg, "arguments") {
+                    match piece {
+                        QuoteBody::Expr(expr) => expanded.push(expr),
+                        _ => self.fail("a `Vec<Code>` spliced among arguments must hold expressions"),
+                    }
+                }
+                continue;
+            }
+            self.visit_expr_mut(&mut arg);
+            expanded.push(arg);
+        }
+        *args = expanded;
+    }
+
+    /// A struct literal's `fields`, each `#(fields)` replaced by its fields.
+    fn fields(&mut self, fields: &mut Vec<(String, Expr)>) {
+        let mut expanded = Vec::with_capacity(fields.len());
+        for (mut name, mut value) in std::mem::take(fields) {
+            if name == SPLICED_LIST {
+                for piece in self.list(&value, "struct-literal fields") {
+                    match piece {
+                        QuoteBody::Field(name, value) => expanded.push((name, value)),
+                        _ => self
+                            .fail("a `Vec<Code>` spliced among struct-literal fields must hold `name: value` fields"),
+                    }
+                }
+                continue;
+            }
+            self.field(&mut name, &mut value);
+            expanded.push((name, value));
+        }
+        *fields = expanded;
+    }
+
+    /// One struct-literal field, its name taken from its `#(name)` if it has one.
+    fn field(&mut self, name: &mut String, value: &mut Expr) {
+        if name == SPLICED_NAME
+            && let Expr::Tuple(parts, _) = value
+            && let (Some(inner), Some(splice)) = (parts.pop(), parts.pop())
+        {
+            if let Some(spliced) = self.name(&splice) {
+                *name = spliced;
+            }
+            *value = inner;
+        }
+        self.visit_expr_mut(value);
+    }
+
+    /// A `match`'s `arms`, each `#(arms)` replaced by its arms.
+    fn arms(&mut self, arms: &mut Vec<MatchArm>) {
+        let mut expanded = Vec::with_capacity(arms.len());
+        for mut arm in std::mem::take(arms) {
+            if let Pat::Splice(splice, _) = &arm.pattern
+                && matches!(&arm.body, Expr::Ident(name, _) if name == SPLICED_LIST)
+            {
+                for piece in self.list(splice, "`match` arms") {
+                    match piece {
+                        QuoteBody::Arm(arm) => expanded.push(arm),
+                        _ => self.fail("a `Vec<Code>` spliced among `match` arms must hold arms"),
+                    }
+                }
+                continue;
+            }
+            self.arm(&mut arm);
+            expanded.push(arm);
+        }
+        *arms = expanded;
+    }
+
+    fn arm(&mut self, arm: &mut MatchArm) {
+        self.pat(&mut arm.pattern);
+        if let Some(guard) = &mut arm.guard {
+            self.visit_expr_mut(guard);
+        }
+        self.visit_expr_mut(&mut arm.body);
+    }
+
+    fn pat(&mut self, pattern: &mut Pat) {
+        match pattern {
+            Pat::Splice(splice, _) => match self.value(expr_span(splice)) {
+                Some(Splice::Code(code)) => match *code {
+                    QuoteBody::Expr(expr) => match expr_to_pat(&expr) {
+                        Some(converted) => *pattern = converted,
+                        None => self.fail(&format!(
+                            "`{}` cannot be spliced into a pattern",
+                            paco_syntax::fmt::format_expr(&expr)
+                        )),
+                    },
+                    _ => self.fail("a pattern splice must evaluate to an expression `Code`"),
+                },
+                Some(_) => self.fail("a pattern splice must evaluate to a `Code`"),
+                None => {}
+            },
+            Pat::Tuple(items, _) | Pat::Enum { fields: items, .. } | Pat::Or(items, _) => {
+                items.iter_mut().for_each(|item| self.pat(item));
+            }
+            Pat::Struct { fields, .. } => fields.iter_mut().for_each(|(_, item)| self.pat(item)),
+            Pat::Range { start, end, .. } => {
+                self.pat(start);
+                self.pat(end);
+            }
+            Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => self.pat(pattern),
+            Pat::Ident(..) | Pat::Wildcard(_) | Pat::Literal(..) => {}
+        }
     }
 
     fn ty(&mut self, ty: &mut Ty) {
@@ -151,8 +301,39 @@ impl MutVisit for Splicer<'_> {
                 }
                 return;
             }
-            Expr::AssociatedCall { ty, .. } | Expr::StructLiteral { ty, .. } | Expr::Cast { ty, .. } => self.ty(ty),
-            Expr::Call { type_args, .. } => type_args.iter_mut().for_each(|ty| self.ty(ty)),
+            Expr::AssociatedCall { ty, function, args, .. } => {
+                self.ty(ty);
+                if function == SPLICED_NAME && !args.is_empty() {
+                    let name = args.remove(0);
+                    if let Some(name) = self.name(&name) {
+                        *function = name;
+                    }
+                }
+                self.args(args);
+                return;
+            }
+            Expr::Call { callee, type_args, args, .. } => {
+                type_args.iter_mut().for_each(|ty| self.ty(ty));
+                self.visit_expr_mut(callee);
+                self.args(args);
+                return;
+            }
+            Expr::MethodCall { receiver, args, .. } => {
+                self.visit_expr_mut(receiver);
+                self.args(args);
+                return;
+            }
+            Expr::StructLiteral { ty, fields, .. } => {
+                self.ty(ty);
+                self.fields(fields);
+                return;
+            }
+            Expr::Match { scrutinee, arms, .. } => {
+                self.visit_expr_mut(scrutinee);
+                self.arms(arms);
+                return;
+            }
+            Expr::Cast { ty, .. } => self.ty(ty),
             Expr::Closure { params, .. } => {
                 params.iter_mut().filter_map(|param| param.ty.as_mut()).for_each(|ty| self.ty(ty));
             }
@@ -193,22 +374,60 @@ fn splice_expr(value: Splice, span: Span) -> Result<Expr, String> {
         Splice::Float(value) => Expr::Literal(Literal::Float(value), span),
         Splice::Bool(value) => Expr::Literal(Literal::Bool(value), span),
         Splice::Char(value) => Expr::Literal(Literal::Char(value), span),
-        Splice::Code(code) if matches!(*code, QuoteBody::Expr(_)) => {
-            let QuoteBody::Expr(expr) = *code else { unreachable!() };
-            expr
-        }
-        Splice::Code(_) => {
-            return Err("cannot splice an item-shaped `Code` into an expression position".to_string());
+        Splice::Code(code) => match *code {
+            QuoteBody::Expr(expr) => expr,
+            QuoteBody::Item(_) => {
+                return Err("cannot splice an item-shaped `Code` into an expression position".to_string());
+            }
+            QuoteBody::Arm(_) | QuoteBody::Field(..) => {
+                return Err("cannot splice a match arm or a field `Code` into an expression position".to_string());
+            }
+        },
+        Splice::List(_) => {
+            return Err("a `Vec<Code>` splices only into arguments, struct-literal fields or `match` arms".to_string());
         }
         Splice::Type(ty) => return Err(format!("cannot splice the type `{}` into an expression position", ty.name())),
     })
 }
 
 pub(crate) fn render(code: &QuoteBody) -> String {
-    match code {
-        QuoteBody::Item(item) => paco_syntax::fmt::format_item(item),
-        QuoteBody::Expr(expr) => paco_syntax::fmt::format_expr(expr),
+    paco_syntax::fmt::format_quote_body(code)
+}
+
+/// `Code::ident`: the expression naming `name`, which must lex as one
+/// identifier.
+pub(crate) fn ident(name: &str) -> Result<QuoteBody, String> {
+    let mut sources = paco_span::SourceMap::new();
+    let file = sources.add_file("<Code::ident>", name);
+    let mut reporter = paco_diag::Reporter::new();
+    let tokens = paco_syntax::lex::lex(sources.source(file).unwrap_or(""), file, &mut reporter);
+    match tokens.as_slice() {
+        [token, rest @ ..]
+            if token.kind == paco_syntax::lex::TokenKind::Identifier
+                && token.lexeme == name
+                && rest.iter().all(|token| token.kind == paco_syntax::lex::TokenKind::Eof)
+                && !reporter.has_errors() =>
+        {
+            Ok(QuoteBody::Expr(Expr::Ident(name.to_string(), token.span)))
+        }
+        _ => Err(format!("Code::ident expects an identifier, found {name:?}")),
     }
+}
+
+/// The pattern an expression `Code` spells: a name binds it, `T::V(..)`
+/// matches that variant, and a tuple or a literal matches itself.
+fn expr_to_pat(expr: &Expr) -> Option<Pat> {
+    Some(match expr {
+        Expr::Ident(name, span) => Pat::Ident(name.clone(), *span),
+        Expr::Literal(literal, span) => Pat::Literal(literal.clone(), *span),
+        Expr::Tuple(items, span) => Pat::Tuple(items.iter().map(expr_to_pat).collect::<Option<_>>()?, *span),
+        Expr::AssociatedCall { ty: Ty::Path(path, _) | Ty::Generic { path, .. }, function, args, span } => {
+            let mut path = path.clone();
+            path.push(function.clone());
+            Pat::Enum { path, fields: args.iter().map(expr_to_pat).collect::<Option<_>>()?, span: *span }
+        }
+        _ => return None,
+    })
 }
 
 /// `Code::join`: `methods` blocks for one type merge; expressions are
@@ -232,7 +451,7 @@ pub(crate) fn join(pieces: Vec<QuoteBody>, separator: &str) -> Result<QuoteBody,
     for piece in &pieces {
         match piece {
             QuoteBody::Expr(expr) => rendered.push(paco_syntax::fmt::format_expr(expr)),
-            QuoteBody::Item(_) => return Err("Code::join only supports expression-shaped `Code`".to_string()),
+            _ => return Err("Code::join only supports expression-shaped `Code`".to_string()),
         }
     }
     let joined = rendered.join(separator);
@@ -297,7 +516,7 @@ pub(crate) fn type_to_ty(ty: &Type, span: Span) -> Ty {
 }
 
 /// The type a struct field's declared `ty` names, for `fields_of`.
-pub(crate) fn resolve_ty(ty: &Ty, enums: &HashSet<String>) -> Type {
+pub(crate) fn resolve_ty(ty: &Ty, enums: &crate::EnumVariants) -> Type {
     match ty {
         Ty::Path(path, _) if path.len() == 1 => match path[0].as_str() {
             "i8" => Type::Int(IntWidth::I8),
@@ -312,7 +531,7 @@ pub(crate) fn resolve_ty(ty: &Ty, enums: &HashSet<String>) -> Type {
             "bool" => Type::Bool,
             "char" => Type::Char,
             "string" => Type::String,
-            name if enums.contains(name) => Type::Enum(name.to_string(), Vec::new()),
+            name if enums.contains_key(name) => Type::Enum(name.to_string(), Vec::new()),
             name => Type::Struct(name.to_string(), Vec::new()),
         },
         Ty::Borrow { mutable, ty, .. } => Type::Borrow { mutable: *mutable, ty: Box::new(resolve_ty(ty, enums)) },

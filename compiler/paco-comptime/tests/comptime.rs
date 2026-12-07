@@ -318,3 +318,138 @@ fn main() {
     .expect("should evaluate");
     assert_eq!(output, "User\n");
 }
+
+#[test]
+fn quote_builds_one_match_arm_per_variant_from_variants_of() {
+    let output = run(r#"
+enum Shape { Circle(i64), Rect(i64, string), Empty }
+
+fn make(t: type) -> string {
+    let mut arms: Vec<Code> = Vec::new();
+    for v in variants_of(t) {
+        let mut binds: Vec<Code> = Vec::new();
+        for f in v.fields {
+            binds.push(Code::ident(string_concat(&"a", &f.name)));
+        }
+        let pat = quote { #(t)::#(&v.name)(#(&binds)) };
+        arms.push(quote { #(pat) => #(t)::#(&v.name)(#(&binds)) });
+    }
+    code_to_string(quote { match self { #(&arms) } })
+}
+
+fn main() {
+    print(comptime { make(Shape) })
+}
+"#)
+    .expect("should evaluate");
+    assert!(output.contains("Shape::Circle(a0) => Shape::Circle(a0)"), "{output}");
+    assert!(output.contains("Shape::Rect(a0, a1) => Shape::Rect(a0, a1)"), "{output}");
+    assert!(output.contains("Shape::Empty => Shape::Empty"), "{output}");
+}
+
+#[test]
+fn quote_splices_field_names_and_a_field_list_into_a_struct_literal() {
+    let output = run(r#"
+struct P { name: string, n: i64 }
+
+fn make(t: type) -> string {
+    let mut fields: Vec<Code> = Vec::new();
+    for f in fields_of(t) {
+        fields.push(quote { #(&f.name): self.#(&f.name).clone() });
+    }
+    code_to_string(quote { #(t) { #(&fields) } })
+}
+
+fn main() {
+    print(comptime { make(P) })
+}
+"#)
+    .expect("should evaluate");
+    assert!(output.contains("P { name: self.name.clone(), n: self.n.clone() }"), "{output}");
+}
+
+#[test]
+fn a_derive_built_from_variants_of_and_fields_of_runs_on_an_enum_and_a_struct() {
+    // Every arm binds `a0` from the same `Code::ident`, at the same span,
+    // to a payload of a different type.
+    let output = run(r#"
+#[derivable(derive_dup)]
+trait Dup { fn dup(&self) -> Self; }
+
+comptime fn derive_dup(t: type) -> Code {
+    if is_enum(t) {
+        let mut arms: Vec<Code> = Vec::new();
+        for v in variants_of(t) {
+            let mut binds: Vec<Code> = Vec::new();
+            let mut copies: Vec<Code> = Vec::new();
+            for f in v.fields {
+                let name = string_concat(&"a", &f.name);
+                binds.push(Code::ident(name.clone()));
+                copies.push(quote { #(Code::ident(name)).clone() });
+            }
+            let pattern = quote { #(t)::#(&v.name)(#(&binds)) };
+            arms.push(quote { #(pattern) => #(t)::#(&v.name)(#(&copies)) });
+        }
+        quote { methods #(t) { pub fn dup(&self) -> #(t) { match self { #(&arms) } } } }
+    } else {
+        let mut fields: Vec<Code> = Vec::new();
+        for f in fields_of(t) {
+            fields.push(quote { #(&f.name): self.#(&f.name).clone() });
+        }
+        quote { methods #(t) { pub fn dup(&self) -> #(t) { #(t) { #(&fields) } } } }
+    }
+}
+
+#[derive(Dup)]
+enum Shape { Circle(i64), Label(string), Pair(i64, string), Empty }
+
+#[derive(Dup)]
+struct P { name: string, n: i64 }
+
+fn main() {
+    match Shape::Label("hi").dup() {
+        Shape::Label(text) => print(text),
+        _ => print("wrong"),
+    }
+    match Shape::Pair(3, "three").dup() {
+        Shape::Pair(n, text) => print(string_concat(&int_to_string(n), &text)),
+        _ => print("wrong"),
+    }
+    match Shape::Empty.dup() {
+        Shape::Empty => print("empty"),
+        _ => print("wrong"),
+    }
+    let p = P { name: "ann", n: 7 };
+    let q = p.dup();
+    print(q.name);
+    print(q.n);
+}
+"#)
+    .expect("should build and run");
+    assert_eq!(output, "hi\n3three\nempty\nann\n7\n");
+}
+
+#[test]
+fn code_ident_rejects_a_string_that_is_not_one_identifier() {
+    let error = run(r#"
+fn main() {
+    comptime { print(code_to_string(Code::ident("a b"))) }
+}
+"#)
+    .expect_err("should be rejected");
+    assert!(error.contains("Code::ident expects an identifier"), "{error}");
+}
+
+#[test]
+fn a_pattern_splice_outside_a_quote_is_rejected() {
+    let error = run(r#"
+fn main() {
+    match 1 {
+        #(1) => print(0),
+        _ => print(1),
+    }
+}
+"#)
+    .expect_err("should be rejected");
+    assert!(error.contains("PACO-E0365"), "{error}");
+}

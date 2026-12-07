@@ -613,9 +613,9 @@ pub(crate) fn test_assert_source_text(modules: &[&Module], sources: &SourceMap) 
 
 /// The declared fields of every struct and the name of every enum in
 /// `modules`, for `fields_of`.
-pub(crate) fn type_decls(modules: &[&Module]) -> (paco_comptime::StructFields, HashSet<String>) {
+pub(crate) fn type_decls(modules: &[&Module]) -> (paco_comptime::StructFields, paco_comptime::EnumVariants) {
     let mut structs = HashMap::new();
-    let mut enums = HashSet::new();
+    let mut enums = HashMap::new();
     for module in modules {
         for item in &module.items {
             match item {
@@ -626,7 +626,10 @@ pub(crate) fn type_decls(modules: &[&Module]) -> (paco_comptime::StructFields, H
                     );
                 }
                 Item::Enum(decl) => {
-                    enums.insert(decl.name.clone());
+                    enums.insert(
+                        decl.name.clone(),
+                        decl.variants.iter().map(|variant| (variant.name.clone(), variant.fields.clone())).collect(),
+                    );
                 }
                 _ => {}
             }

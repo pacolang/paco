@@ -295,6 +295,8 @@ fn lower<S: Signature>(pattern: &Pat, ty: &S::Ty, signature: &S) -> Option<Pt> {
                 Shape::Unknown => None,
             }
         }
+        // Only a `quote` template holds one, and substitution replaces it.
+        Pat::Splice(..) => None,
         Pat::Range { start, end, inclusive, .. } => match shape {
             Shape::Open => int_range(start, end, *inclusive).map(Pt::Range),
             _ => None,
@@ -388,7 +390,7 @@ fn is_irrefutable_pattern(pattern: &Pat) -> bool {
         Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => is_irrefutable_pattern(pattern),
         Pat::Or(patterns, _) => patterns.iter().any(is_irrefutable_pattern),
         Pat::Struct { fields, .. } => fields.iter().all(|(_, pattern)| is_irrefutable_pattern(pattern)),
-        Pat::Literal(_, _) | Pat::Tuple(_, _) | Pat::Enum { .. } | Pat::Range { .. } => false,
+        Pat::Literal(_, _) | Pat::Tuple(_, _) | Pat::Enum { .. } | Pat::Range { .. } | Pat::Splice(..) => false,
     }
 }
 
