@@ -59,8 +59,9 @@ doesn't compile or that contradicts the design.
   `unsafe fn`. Call them inside `unsafe { }`, which is an expression block. Raw
   pointers `*const T` / `*mut T` are FFI-only — never an escape hatch for
   ordinary code. `#[repr(C)]` for layout. Export with `pub extern "C" fn`.
-- **Prelude**: `Option`/`Result` and their variants, the operator traits
-  (`Add`, `Display`, `Iter`, `Index`, `From`...), `Vec`/`Map`/`Set`/`StringBuf`,
+- **Prelude**: `Option`/`Result` and their variants, `Range`/`RangeInclusive`,
+  the operator traits (`Add`, `Display`, `Iter`, `Index`, `From`...),
+  `Vec`/`Map`/`Set`/`StringBuf`,
   `Rc`/`Arc`/`Cell`/`RefCell`/`Mutex`/`RwLock`, `channel`/`Sender`/`Receiver`/
   `spawn_blocking`/`TaskPanic`, and `print`/`panic` are in scope without import.
   Everything else is imported — including `Duration` (`stdlib::time`), `stdlib::io`

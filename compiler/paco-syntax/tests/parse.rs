@@ -682,7 +682,7 @@ fn parser_desugars_while_let_to_loop_with_match() {
 
 #[test]
 fn parser_desugars_for_range_to_block_expression() {
-    let module = parse_source("fn main() { for n in 1..=3 { print(n) } }");
+    let module = parse_source("fn main() { for n in 1..3 { print(n) } }");
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
@@ -773,7 +773,7 @@ fn parser_takes_a_pattern_as_the_for_binding() {
 
 #[test]
 fn parser_rewrites_for_range_continue_to_increment_first() {
-    let module = parse_source("fn main() { for n in 1..=3 { if n == 2 { continue } print(n) } }");
+    let module = parse_source("fn main() { for n in 1..3 { if n == 2 { continue } print(n) } }");
     let Item::Fn(function) = &module.items[0] else {
         panic!("expected function item");
     };
@@ -795,6 +795,68 @@ fn parser_rewrites_for_range_continue_to_increment_first() {
 
     assert!(matches!(continue_block.stmts[0], paco_syntax::ast::Stmt::Expr(Expr::Assign { .. })));
     assert!(matches!(continue_block.stmts[1], paco_syntax::ast::Stmt::Expr(Expr::Continue(_))));
+}
+
+/// The value of `fn main`'s first statement, a `let`.
+fn first_let_value(module: &paco_syntax::ast::Module) -> &Expr {
+    let Item::Fn(function) = &module.items[0] else {
+        panic!("expected function item");
+    };
+    let Stmt::Let(binding) = &function.body.stmts[0] else {
+        panic!("expected a let statement");
+    };
+    binding.value.as_ref().expect("the let has a value")
+}
+
+#[test]
+fn parser_parses_a_range_as_a_range_new_call_looser_than_arithmetic() {
+    let module = parse_source("fn main() { let r = 1 + 2..n - 1; }");
+
+    let Expr::AssociatedCall { ty: Ty::Path(path, _), function, args, .. } = first_let_value(&module) else {
+        panic!("expected `a..b` to parse as `Range::new(a, b)`");
+    };
+    assert_eq!(path, &["Range"]);
+    assert_eq!(function, "new");
+    assert!(matches!(&args[..], [Expr::Binary { op: BinaryOp::Add, .. }, Expr::Binary { op: BinaryOp::Sub, .. }]));
+}
+
+#[test]
+fn parser_parses_an_inclusive_range_as_a_range_inclusive_new_call() {
+    let module = parse_source("fn main() { let r = (0..=n); }");
+
+    let Expr::AssociatedCall { ty: Ty::Path(path, _), function, args, .. } = first_let_value(&module) else {
+        panic!("expected `a..=b` to parse as `RangeInclusive::new(a, b)`");
+    };
+    assert_eq!(path, &["RangeInclusive"]);
+    assert_eq!(function, "new");
+    assert_eq!(args.len(), 2);
+}
+
+#[test]
+fn parser_rejects_a_chained_range() {
+    let mut sources = SourceMap::new();
+    let file = sources.add_file("main.paco", "fn main() { let r = 1..2..3; }");
+    let mut reporter = Reporter::new();
+    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+
+    let result = parse_module(&tokens, &mut reporter);
+
+    assert!(result.is_err() || reporter.has_errors());
+}
+
+#[test]
+fn parser_desugars_for_over_an_inclusive_range_to_a_next_dispatched_loop() {
+    let module = parse_source("fn main() { for n in 1..=3 { print(n) } }");
+    let Item::Fn(function) = &module.items[0] else {
+        panic!("expected function item");
+    };
+    let Some(Expr::Block(block)) = function.body.tail.as_deref() else {
+        panic!("expected for range block");
+    };
+    let Stmt::Let(cursor) = &block.stmts[0] else {
+        panic!("expected generated iterator binding");
+    };
+    assert!(matches!(&cursor.pattern, Pat::Ident(name, _) if name.starts_with("$paco_for_iter_")));
 }
 
 #[test]
