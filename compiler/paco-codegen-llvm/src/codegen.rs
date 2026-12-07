@@ -1595,8 +1595,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 if name == "print" {
                     self.print(frame, args);
                 } else if self.builtin(frame, name, args, destination.as_ref()) {
-                } else if name == "slice_of_zeros" {
-                    self.slice_of_zeros(frame, args, destination.as_ref().expect("returns a value"));
+                } else if name == "slice_of_zeros" || name == "slice_take" {
+                    self.slice_builtin(frame, name, args, destination.as_ref().expect("returns a value"));
                 } else if name == "slice_as_ptr" || name == "slice_as_mut_ptr" {
                     let base = self.as_ptr(self.operand(frame, &args[0]));
                     let data = self.load(self.ptr().into(), base, i64::from(SLICE_DATA_OFFSET));
@@ -1992,6 +1992,14 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
     }
 
+    fn slice_builtin(&self, frame: &Frame<'ctx, '_>, name: &str, args: &[Operand], destination: &Place) {
+        if name == "slice_take" {
+            self.slice_take(frame, args, destination);
+        } else {
+            self.slice_of_zeros(frame, args, destination);
+        }
+    }
+
     fn slice_of_zeros(&self, frame: &Frame<'ctx, '_>, args: &[Operand], destination: &Place) {
         let elem_ty = slice_elem_of(&self.place_ty(frame, destination));
         let size = element_size(&elem_ty, self.layouts);
@@ -2007,6 +2015,28 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         self.store(descriptor, i64::from(SLICE_DATA_OFFSET), self.as_ptr(data).into());
         self.store(descriptor, i64::from(SLICE_LEN_OFFSET), len);
         self.write_place(frame, destination, descriptor.into());
+    }
+
+    /// `slice_take(xs, i)`: copies `xs[i]`'s bytes out without cloning them,
+    /// then zeroes the slot, so the element has exactly one owner afterwards.
+    fn slice_take(&self, frame: &Frame<'ctx, '_>, args: &[Operand], destination: &Place) {
+        let elem_ty = slice_elem_of(&self.operand_ty(frame, &args[0]));
+        let base = self.as_ptr(self.operand(frame, &args[0]));
+        let address = self.slice_element_address(frame, base, &args[1], &elem_ty);
+        let size = element_size(&elem_ty, self.layouts);
+        let value = if self.is_real_aggregate(&elem_ty) {
+            let (_, align) = self.size_align(&elem_ty);
+            let copy = self.entry_alloca(frame.entry, size, align);
+            self.memcpy(copy, address, size);
+            copy.into()
+        } else {
+            let Some(llvm_ty) = self.llvm_ty(&elem_ty) else { return };
+            self.load(llvm_ty, address, 0)
+        };
+        if size > 0 {
+            self.builder.build_memset(address, 1, self.i8().const_zero(), self.int(size as i64)).expect("memset");
+        }
+        self.write_place(frame, destination, value);
     }
 }
 

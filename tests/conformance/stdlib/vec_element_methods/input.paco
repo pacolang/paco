@@ -1,0 +1,117 @@
+fn show(label: string, v: &Vec<string>) {
+    let mut line = label + " [";
+    for i in 0..v.len() {
+        if i > 0 {
+            line = line + ", ";
+        }
+        line = line + v[i];
+    }
+    print(line + "]");
+}
+
+fn word(stem: string, n: i64) -> string {
+    stem + n.to_string()
+}
+
+fn main() {
+    let mut v: Vec<string> = Vec::new();
+    print(v.is_empty());
+    for i in 0..6 {
+        v.push(word("w", i));
+    }
+    show("push", &v);
+    print(v.is_empty());
+    match v.pop() {
+        Some(s) => print("pop " + s),
+        None => print("pop none"),
+    }
+    show("after pop", &v);
+    print("remove " + v.remove(1));
+    show("after remove", &v);
+    v.insert(0, word("first", 0));
+    v.insert(2, word("mid", 2));
+    let end = v.len();
+    v.insert(end, word("end", 9));
+    show("after insert", &v);
+    match v.last() {
+        Some(s) => print("last " + s),
+        None => print("last none"),
+    }
+    print(v.contains(&word("mid", 2)));
+    print(v.contains(&word("w", 1)));
+    v.sort();
+    show("sorted", &v);
+    v.truncate(3);
+    show("truncate 3", &v);
+    v.truncate(10);
+    show("truncate 10", &v);
+    v.clear();
+    show("clear", &v);
+    print(v.len());
+    match v.pop() {
+        Some(s) => print("pop " + s),
+        None => print("pop none"),
+    }
+    match v.last() {
+        Some(s) => print("last " + s),
+        None => print("last none"),
+    }
+    v.push(word("again", 1));
+    show("reuse", &v);
+    let mut n: Vec<i64> = Vec::new();
+    for i in 0..5 {
+        n.insert(0, i);
+    }
+    print(n.remove(4) + n.remove(0));
+    print(n.contains(&2));
+    print(comptime {
+        let mut v: Vec<string> = Vec::new();
+        for i in 0..5 {
+            v.push("s" + i.to_string());
+        }
+        v.insert(0, "first");
+        let removed = v.remove(2);
+        v.truncate(3);
+        let last = match v.pop() {
+            Some(s) => s,
+            None => "none",
+        };
+        removed + " " + last + " " + v.len().to_string()
+    });
+    drops();
+}
+
+// Each element's `drop` runs once: when the Vec drops it, or when its new
+// owner does.
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print("drop " + self.name);
+    }
+}
+
+fn noisy(name: string) -> Noisy {
+    Noisy { name: name }
+}
+
+fn drops() {
+    let mut v: Vec<Noisy> = Vec::new();
+    v.push(noisy("a"));
+    v.push(noisy("b"));
+    v.push(noisy("c"));
+    v.push(noisy("d"));
+    v.push(noisy("e"));
+    print("pushed five, so the buffer grew");
+    let popped = v.pop();
+    print("popped " + popped.is_some().to_string());
+    let removed = v.remove(0);
+    print("removed " + removed.name);
+    v.insert(1, noisy("x"));
+    v.truncate(2);
+    print("truncated to 2");
+    v.clear();
+    print("cleared");
+    v.push(noisy("z"));
+    print("end of drops");
+}

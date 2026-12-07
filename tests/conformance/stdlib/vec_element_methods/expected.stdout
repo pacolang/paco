@@ -1,0 +1,35 @@
+true
+push [w0, w1, w2, w3, w4, w5]
+false
+pop w5
+after pop [w0, w1, w2, w3, w4]
+remove w1
+after remove [w0, w2, w3, w4]
+after insert [first0, w0, mid2, w2, w3, w4, end9]
+last end9
+true
+false
+sorted [end9, first0, mid2, w0, w2, w3, w4]
+truncate 3 [end9, first0, mid2]
+truncate 10 [end9, first0, mid2]
+clear []
+0
+pop none
+last none
+reuse [again1]
+4
+true
+s1 s2 2
+pushed five, so the buffer grew
+popped true
+removed a
+drop d
+drop c
+truncated to 2
+drop x
+drop b
+cleared
+end of drops
+drop a
+drop e
+drop z

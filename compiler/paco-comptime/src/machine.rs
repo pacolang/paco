@@ -1348,10 +1348,8 @@ impl<'p, 'b> Machine<'p, 'b> {
             "string_parse_float" => self.string_parse_float(args, dest_ty.as_ref())?,
             "bytes_write_string" => self.bytes_write_string(args)?,
             "slice_sort" => self.slice_sort(args)?,
-            "string_hash" => {
-                let text = self.string(&args[0])?;
-                Some(paco_runtime::text::hash_bytes(&text).to_le_bytes().to_vec())
-            }
+            "slice_take" => self.slice_take(args)?,
+            "string_hash" => self.string_hash(args)?,
             "uint_to_string" => {
                 let value = self.int_operand(&args[0], &Type::Int(IntWidth::U64))? as u64;
                 Some(self.new_string(paco_runtime::text::uint_to_string(value).as_bytes())?)
@@ -1479,6 +1477,28 @@ impl<'p, 'b> Machine<'p, 'b> {
         paco_runtime::sort::sort_bytes(&mut bytes, kind);
         self.memory.write(data, &bytes)?;
         Ok(None)
+    }
+
+    fn string_hash(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let text = self.string(&args[0])?;
+        Ok(Some(paco_runtime::text::hash_bytes(&text).to_le_bytes().to_vec()))
+    }
+
+    /// Moves `xs[i]` out and zeroes its slot, as the backends do.
+    fn slice_take(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
+        let elem = slice_elem(&self.operand_ty(&args[0]));
+        let descriptor = self.operand_descriptor(&args[0])?;
+        let data = u64::from_le_bytes(descriptor[..8].try_into().expect("a pointer"));
+        let len = u64::from_le_bytes(descriptor[8..16].try_into().expect("a length"));
+        let index = self.int_operand(&args[1], &Type::Int(IntWidth::I64))? as u64;
+        if index >= len {
+            return self.fail(format!("index {} out of bounds for length {}", index as i64, len as i64));
+        }
+        let size = element_size(&elem, self.layouts);
+        let address = data + index * size;
+        let value = self.memory.read(address, size as usize)?;
+        self.memory.write(address, &vec![0; size as usize])?;
+        Ok(Some(value))
     }
 
     fn float_to_string(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {

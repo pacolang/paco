@@ -1280,6 +1280,26 @@ impl Program {
                 extern_abi: None,
             },
         );
+        // Moves `xs[i]` out and leaves zeros in its slot, which every type
+        // drops as nothing: how a collection hands over an element without
+        // cloning it.
+        let taken = vec![
+            Type::Borrow { mutable: true, ty: Box::new(Type::Slice(Box::new(Type::Generic("T".to_string())))) },
+            Type::Int(IntWidth::I64),
+        ];
+        self.functions.insert(
+            "slice_take".to_string(),
+            FunctionSig {
+                generics: vec!["T".to_string()],
+                params: taken.clone(),
+                body_params: taken,
+                return_ty: Type::Generic("T".to_string()),
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
         self.functions.insert(
             "slice_of_zeros".to_string(),
             FunctionSig {
