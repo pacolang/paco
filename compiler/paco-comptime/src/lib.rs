@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use paco_mir::{Body, ComptimeValue, TypeLayouts};
 use paco_span::Span;
-use paco_syntax::ast::Ty;
+use paco_syntax::ast::{Ty, VariantFields};
 use paco_types::Type;
 
 pub use machine::Machine;
@@ -30,6 +30,9 @@ impl Bodies for HashMap<String, Rc<Body>> {
 /// Each struct's declared fields, by struct name.
 pub type StructFields = HashMap<String, Vec<(String, Ty)>>;
 
+/// Each enum's declared variants, by enum name.
+pub type EnumVariants = HashMap<String, Vec<(String, VariantFields)>>;
+
 /// What evaluation may see besides MIR bodies.
 pub struct Program<'p> {
     pub layouts: &'p TypeLayouts<'p>,
@@ -37,7 +40,8 @@ pub struct Program<'p> {
     pub externs: HashSet<String>,
     /// Declared fields of every struct, for `fields_of`.
     pub structs: StructFields,
-    pub enums: HashSet<String>,
+    /// Declared variants of every enum, for `variants_of`.
+    pub enums: EnumVariants,
 }
 
 #[derive(Clone, Copy, Debug)]

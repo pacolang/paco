@@ -178,6 +178,20 @@ introduced_in = "dyn-trait"
 status = "active"
 lint = false
 
+[E0365]
+message_template = "a pattern splice `#(..)` belongs inside a `quote`"
+severity = "error"
+explanation = """
+`#(p)` in a pattern is a splice point of a `quote` template: when the template is evaluated, a \
+`Code` expression spelling a pattern takes its place. Ordinary code has no template to fill, so \
+the splice has nothing to stand for."""
+cause = "A `match` arm, `let` or other pattern outside a `quote { .. }` starts with `#(`."
+fix = "Write the pattern itself, or move the code into a `quote` that a `comptime` function evaluates."
+spec_ref = "docs/design/spec.md#building-code-reflection-and-quote"
+introduced_in = "first-beta"
+status = "active"
+lint = false
+
 [E0353]
 message_template = "cannot derive `{trait_name}`: no `#[derivable(..)]` registration found"
 severity = "error"

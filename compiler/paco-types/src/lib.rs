@@ -1225,6 +1225,21 @@ impl Program {
                 extern_abi: None,
             },
         );
+        // The identifier expression `name`, to bind or read a name a
+        // derive makes up (`a0`, `a1`, ...).
+        self.associated.insert(
+            ("Code".to_string(), "ident".to_string()),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![Type::String],
+                body_params: vec![Type::String],
+                return_ty: Type::Code,
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: true,
+                extern_abi: None,
+            },
+        );
     }
 
     /// The prelude's built-in generic handle types and its field-less
@@ -1364,6 +1379,32 @@ impl Program {
                 params: vec![Type::TypeValue(Box::new(Type::Unknown))],
                 body_params: vec![Type::TypeValue(Box::new(Type::Unknown))],
                 return_ty: Type::Struct("FieldIter".to_string(), Vec::new()),
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: true,
+                extern_abi: None,
+            },
+        );
+        self.functions.insert(
+            "variants_of".to_string(),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![Type::TypeValue(Box::new(Type::Unknown))],
+                body_params: vec![Type::TypeValue(Box::new(Type::Unknown))],
+                return_ty: Type::Struct("VariantIter".to_string(), Vec::new()),
+                receiver: None,
+                requires_unsafe: false,
+                requires_comptime: true,
+                extern_abi: None,
+            },
+        );
+        self.functions.insert(
+            "is_enum".to_string(),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![Type::TypeValue(Box::new(Type::Unknown))],
+                body_params: vec![Type::TypeValue(Box::new(Type::Unknown))],
+                return_ty: Type::Bool,
                 receiver: None,
                 requires_unsafe: false,
                 requires_comptime: true,
@@ -4673,6 +4714,9 @@ fn bind_pattern_types(
             let referent = reference_pattern_referent(*mutable, *span, expected, reporter);
             bind_pattern_types(inner, &referent, program, context, reporter);
         }
+        Pat::Splice(_, span) => {
+            reporter.push(Diagnostic::error("PACO-E0365", *span, "a pattern splice `#(..)` belongs inside a `quote`"));
+        }
         Pat::Wildcard(_) => {}
         Pat::Literal(literal, span) => {
             let actual = literal_type(literal);
@@ -5180,10 +5224,7 @@ fn infer_quote_splices(
         }
     }
     let mut checker = SpliceChecker { program, context, reporter };
-    match body {
-        QuoteBody::Item(item) => checker.visit_item(item),
-        QuoteBody::Expr(expr) => checker.visit_expr(expr),
-    }
+    paco_syntax::ast::walk_quote_body(&mut checker, body);
     ast::visit_template_ty_splices(body, &mut |splice| {
         infer_expr(splice, program, context, reporter);
     });
@@ -7717,7 +7758,8 @@ fn pattern_span(pattern: &Pat) -> Span {
         | Pat::Range { span, .. }
         | Pat::Or(_, span)
         | Pat::Binding { span, .. }
-        | Pat::Reference { span, .. } => *span,
+        | Pat::Reference { span, .. }
+        | Pat::Splice(_, span) => *span,
     }
 }
 

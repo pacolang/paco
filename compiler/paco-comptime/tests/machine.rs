@@ -30,7 +30,7 @@ fn eval(source: &str) -> Result<ComptimeValue, String> {
         }
     }
     let program =
-        Program { layouts: &layouts, externs: HashSet::new(), structs: HashMap::new(), enums: HashSet::new() };
+        Program { layouts: &layouts, externs: HashSet::new(), structs: HashMap::new(), enums: HashMap::new() };
     evaluate(&program, &mut bodies, "run", &[], Limits::default())
         .map(|evaluation| evaluation.value)
         .map_err(|error| error.message)

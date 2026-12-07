@@ -10,7 +10,7 @@ use paco_mir::{
     UnOp,
 };
 use paco_span::Span;
-use paco_syntax::ast::QuoteBody;
+use paco_syntax::ast::{QuoteBody, VariantFields};
 use paco_types::{FloatWidth, IntWidth, Type};
 
 use crate::{Bodies, Error, Limits, Program};
@@ -1376,24 +1376,43 @@ impl<'p, 'b> Machine<'p, 'b> {
                 let descriptor = self.operand_descriptor(&args[0])?;
                 Some(descriptor[..8].to_vec())
             }
-            "fields_of" => Some(self.fields_of(&args[0], dest_ty.as_ref().expect("returns a FieldIter"))?),
-            "type_name" => {
-                let handle = self.pointer(&args[0])?;
-                let ty = self.type_of_handle(handle)?;
-                Some(self.new_string(ty.name().as_bytes())?)
+            "fields_of" | "variants_of" | "is_enum" | "type_name" | "code_to_string" | "Code::join" | "Code::ident" => {
+                Some(self.reflection(name, args, dest_ty.as_ref())?)
             }
-            "code_to_string" => {
-                let handle = self.pointer(&args[0])?;
-                let text = crate::quote::render(self.code(handle)?);
-                Some(self.new_string(text.as_bytes())?)
-            }
-            "Code::join" => Some(self.code_join(&args[0], &args[1])?),
             _ if name.starts_with("$cell::") => {
                 return self.cell(&name["$cell::".len()..], args, dest_ty.as_ref()).map(Some);
             }
             _ => return Ok(None),
         };
         Ok(Some(value))
+    }
+
+    /// The comptime-only builtins that read types and build `Code`.
+    fn reflection(&mut self, name: &str, args: &[Operand], dest_ty: Option<&Type>) -> Result<Vec<u8>, Error> {
+        Ok(match name {
+            "fields_of" => self.fields_of(&args[0], dest_ty.expect("returns a FieldIter"))?,
+            "variants_of" => self.variants_of(&args[0], dest_ty.expect("returns a VariantIter"))?,
+            "is_enum" => {
+                let handle = self.pointer(&args[0])?;
+                vec![u8::from(matches!(self.type_of_handle(handle)?, Type::Enum(..)))]
+            }
+            "type_name" => {
+                let handle = self.pointer(&args[0])?;
+                let ty = self.type_of_handle(handle)?;
+                self.new_string(ty.name().as_bytes())?
+            }
+            "code_to_string" => {
+                let handle = self.pointer(&args[0])?;
+                let text = crate::quote::render(self.code(handle)?);
+                self.new_string(text.as_bytes())?
+            }
+            "Code::join" => self.code_join(&args[0], &args[1])?,
+            _ => {
+                let name = String::from_utf8_lossy(&self.string(&args[0])?).into_owned();
+                let code = crate::quote::ident(&name).map_err(Error::new)?;
+                self.code_handle(code).to_le_bytes().to_vec()
+            }
+        })
     }
 
     fn print(&mut self, args: &[Operand]) -> Result<Option<Vec<u8>>, Error> {
@@ -1652,6 +1671,14 @@ impl<'p, 'b> Machine<'p, 'b> {
             Type::Float(width) => Splice::Float(float_value(value, *width)),
             Type::Bool => Splice::Bool(value[0] != 0),
             Type::Char => Splice::Char(char::from_u32(int_value(value, IntWidth::U32) as u32).unwrap_or('\u{FFFD}')),
+            vec_ty @ Type::Struct(name, args) if name == "Vec" && matches!(args.as_slice(), [Type::Code]) => {
+                let bytes = if matches!(ty, Type::Borrow { .. }) {
+                    self.memory.read(handle(), self.size_of(vec_ty))?
+                } else {
+                    value.to_vec()
+                };
+                Splice::List(self.codes_in(vec_ty, &bytes)?)
+            }
             other => return self.fail(format!("a {} value cannot be spliced into code", other.name())),
         })
     }
@@ -1663,33 +1690,101 @@ impl<'p, 'b> Machine<'p, 'b> {
             return self.fail(format!("fields_of expects a struct type, found `{}`", ty.name()));
         };
         let declared = self.program.structs.get(struct_name).cloned().unwrap_or_default();
-        let (items_ty, items_offset) = self.field_of(iter_ty, "items");
-        let (_, pos_offset) = self.field_of(iter_ty, "pos");
-        let (data_ty, data_offset) = self.field_of(&items_ty, "data");
-        let (_, len_offset) = self.field_of(&items_ty, "len");
-        let (_, cap_offset) = self.field_of(&items_ty, "cap");
+        let fields: Vec<(String, Type)> = declared
+            .iter()
+            .map(|(name, ty)| (name.clone(), crate::quote::resolve_ty(ty, &self.program.enums)))
+            .collect();
+        let (items_ty, _) = self.field_of(iter_ty, "items");
+        let items = self.field_infos(&items_ty, &fields)?;
+        Ok(self.record(iter_ty, &[("items", &items), ("pos", &0u64.to_le_bytes())]))
+    }
+
+    /// `variants_of`: each variant's name and payload, a tuple variant's
+    /// fields named `0`, `1`, ...
+    fn variants_of(&mut self, operand: &Operand, iter_ty: &Type) -> Result<Vec<u8>, Error> {
+        let handle = self.pointer(operand)?;
+        let ty = self.type_of_handle(handle)?;
+        let Type::Enum(enum_name, _) = &ty else {
+            return self.fail(format!("variants_of expects an enum type, found `{}`", ty.name()));
+        };
+        let declared = self.program.enums.get(enum_name).cloned().unwrap_or_default();
+        let (items_ty, _) = self.field_of(iter_ty, "items");
+        let (data_ty, _) = self.field_of(&items_ty, "data");
         let info_ty = slice_elem(&data_ty);
-        let (_, name_offset) = self.field_of(&info_ty, "name");
-        let (_, ty_offset) = self.field_of(&info_ty, "ty");
-        let info_size = element_size(&info_ty, self.layouts);
-        let data = self.memory.alloc(info_size as usize * declared.len(), false);
-        for (index, (field_name, field_ty)) in declared.iter().enumerate() {
-            let name = self.new_string(field_name.as_bytes())?;
-            let field_ty = crate::quote::resolve_ty(field_ty, &self.program.enums);
-            let handle = self.type_handle(&field_ty);
-            let base = data + index as u64 * info_size;
-            self.memory.write(base + name_offset, &name)?;
-            self.memory.write(base + ty_offset, &handle.to_le_bytes())?;
+        let (fields_ty, _) = self.field_of(&info_ty, "fields");
+        let mut infos = Vec::with_capacity(declared.len());
+        for (variant, payload) in &declared {
+            let fields: Vec<(String, Type)> = match payload {
+                VariantFields::Unit => Vec::new(),
+                VariantFields::Tuple(tys) => tys
+                    .iter()
+                    .enumerate()
+                    .map(|(index, ty)| (index.to_string(), crate::quote::resolve_ty(ty, &self.program.enums)))
+                    .collect(),
+                VariantFields::Struct(_) => {
+                    return self.fail(format!(
+                        "variants_of does not support the struct-like variant `{enum_name}::{variant}`"
+                    ));
+                }
+            };
+            let name = self.new_string(variant.as_bytes())?;
+            let fields = self.field_infos(&fields_ty, &fields)?;
+            infos.push(self.record(&info_ty, &[("name", &name), ("fields", &fields)]));
         }
-        let mut bytes = vec![0u8; self.size_of(iter_ty)];
-        let len = declared.len() as u64;
-        let items = items_offset as usize;
-        bytes[items + data_offset as usize..items + data_offset as usize + 8].copy_from_slice(&data.to_le_bytes());
-        bytes[items + data_offset as usize + 8..items + data_offset as usize + 16].copy_from_slice(&len.to_le_bytes());
-        bytes[items + len_offset as usize..items + len_offset as usize + 8].copy_from_slice(&len.to_le_bytes());
-        bytes[items + cap_offset as usize..items + cap_offset as usize + 8].copy_from_slice(&len.to_le_bytes());
-        bytes[pos_offset as usize..pos_offset as usize + 8].copy_from_slice(&0u64.to_le_bytes());
-        Ok(bytes)
+        let items = self.new_vec(&items_ty, &infos)?;
+        Ok(self.record(iter_ty, &[("items", &items), ("pos", &0u64.to_le_bytes())]))
+    }
+
+    /// The bytes of a `ty` struct with `fields` set and the rest zero.
+    fn record(&self, ty: &Type, fields: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut bytes = vec![0u8; self.size_of(ty)];
+        for (name, value) in fields {
+            let (_, offset) = self.field_of(ty, name);
+            bytes[offset as usize..offset as usize + value.len()].copy_from_slice(value);
+        }
+        bytes
+    }
+
+    /// A `vec_ty` holding `elements`, each already in its bytes.
+    fn new_vec(&mut self, vec_ty: &Type, elements: &[Vec<u8>]) -> Result<Vec<u8>, Error> {
+        let (data_ty, _) = self.field_of(vec_ty, "data");
+        let size = element_size(&slice_elem(&data_ty), self.layouts);
+        let data = self.memory.alloc(size as usize * elements.len(), false);
+        for (index, element) in elements.iter().enumerate() {
+            self.memory.write(data + index as u64 * size, element)?;
+        }
+        let len = (elements.len() as u64).to_le_bytes();
+        let mut descriptor = data.to_le_bytes().to_vec();
+        descriptor.extend_from_slice(&len);
+        Ok(self.record(vec_ty, &[("data", &descriptor), ("len", &len), ("cap", &len)]))
+    }
+
+    /// A `Vec<FieldInfo>` (of type `vec_ty`) describing `fields`.
+    fn field_infos(&mut self, vec_ty: &Type, fields: &[(String, Type)]) -> Result<Vec<u8>, Error> {
+        let (data_ty, _) = self.field_of(vec_ty, "data");
+        let info_ty = slice_elem(&data_ty);
+        let mut infos = Vec::with_capacity(fields.len());
+        for (name, ty) in fields {
+            let name = self.new_string(name.as_bytes())?;
+            let handle = self.type_handle(ty).to_le_bytes();
+            infos.push(self.record(&info_ty, &[("name", &name), ("ty", &handle)]));
+        }
+        self.new_vec(vec_ty, &infos)
+    }
+
+    /// The `Code` values in a `Vec<Code>`'s bytes.
+    fn codes_in(&self, vec_ty: &Type, bytes: &[u8]) -> Result<Vec<QuoteBody>, Error> {
+        let (_, data_offset) = self.field_of(vec_ty, "data");
+        let (_, len_offset) = self.field_of(vec_ty, "len");
+        let word =
+            |offset: u64| u64::from_le_bytes(bytes[offset as usize..offset as usize + 8].try_into().expect("a word"));
+        let (data, len) = (word(data_offset), word(len_offset));
+        let mut codes = Vec::with_capacity(len as usize);
+        for index in 0..len {
+            let handle = self.memory.read_u64(data + index * 8)?;
+            codes.push(self.code(handle)?.clone());
+        }
+        Ok(codes)
     }
 
     fn code_join(&mut self, pieces: &Operand, separator: &Operand) -> Result<Vec<u8>, Error> {
@@ -1697,15 +1792,8 @@ impl<'p, 'b> Machine<'p, 'b> {
             Operand::Copy(place) | Operand::Move(place) => self.place_address(place)?,
             Operand::Constant(_) => return self.fail("Code::join expects a `Vec<Code>`"),
         };
-        let (_, data_offset) = self.field_of(&vec_ty, "data");
-        let (_, len_offset) = self.field_of(&vec_ty, "len");
-        let data = self.memory.read_u64(data_address + data_offset)?;
-        let len = self.memory.read_u64(data_address + len_offset)?;
-        let mut codes = Vec::with_capacity(len as usize);
-        for index in 0..len {
-            let handle = self.memory.read_u64(data + index * 8)?;
-            codes.push(self.code(handle)?.clone());
-        }
+        let bytes = self.memory.read(data_address, self.size_of(&vec_ty))?;
+        let codes = self.codes_in(&vec_ty, &bytes)?;
         let separator = String::from_utf8_lossy(&self.string(separator)?).into_owned();
         let joined = crate::quote::join(codes, &separator).map_err(Error::new)?;
         Ok(self.code_handle(joined).to_le_bytes().to_vec())

@@ -551,6 +551,22 @@ impl Program {
             },
         );
         self.functions.insert(
+            "variants_of".to_string(),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![Ty::Path(vec!["type".to_string()], root)],
+                return_ty: Some(Ty::Path(vec!["VariantIter".to_string()], root)),
+            },
+        );
+        self.functions.insert(
+            "is_enum".to_string(),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![Ty::Path(vec!["type".to_string()], root)],
+                return_ty: Some(Ty::Path(vec!["bool".to_string()], root)),
+            },
+        );
+        self.functions.insert(
             "type_name".to_string(),
             FunctionSignature {
                 generics: Vec::new(),
@@ -1750,7 +1766,7 @@ fn collect_pattern_ids(pattern: &Pat, locals: &Locals, ids: &mut HashSet<LocalId
         }
         Pat::Struct { fields, .. } => fields.iter().for_each(|(_, item)| collect_pattern_ids(item, locals, ids)),
         Pat::Reference { pattern: inner, .. } => collect_pattern_ids(inner, locals, ids),
-        Pat::Range { .. } | Pat::Wildcard(_) | Pat::Literal(..) => {}
+        Pat::Range { .. } | Pat::Wildcard(_) | Pat::Literal(..) | Pat::Splice(..) => {}
     }
 }
 
@@ -2087,10 +2103,7 @@ fn check_quote_splices(body: &QuoteBody, program: &Program, state: &mut Ownershi
         }
     }
     let mut checker = SpliceChecker { program, state, reporter };
-    match body {
-        QuoteBody::Item(item) => checker.visit_item(item),
-        QuoteBody::Expr(expr) => checker.visit_expr(expr),
-    }
+    paco_syntax::ast::walk_quote_body(&mut checker, body);
     paco_syntax::ast::visit_template_ty_splices(body, &mut |splice| check_expr(splice, program, state, reporter));
 }
 
@@ -2426,7 +2439,7 @@ fn bind_pattern(pattern: &Pat, copy: bool, ty: Option<Ty>, program: &Program, st
             let copy = referent.as_ref().map_or(copy, |ty| ty_is_copy(ty, &state.copy_names));
             bind_pattern(inner, copy, referent, program, state);
         }
-        Pat::Range { .. } | Pat::Wildcard(_) | Pat::Literal(_, _) => {}
+        Pat::Range { .. } | Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Splice(..) => {}
     }
 }
 

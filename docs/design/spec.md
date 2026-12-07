@@ -769,6 +769,51 @@ run time: the same integer overflow rules as a debug build (an overflow is a
 compile error), the same float results and the same printed text. It runs the
 same way under `paco run`, `paco build` and `paco build --release` (RFC 0027).
 
+### Building `Code`: reflection and `quote`
+
+A `comptime` function reads a type through builtins: `type_name(t)`,
+`fields_of(t)` (a struct's fields, each a `FieldInfo { name, ty }`),
+`is_enum(t)`, and `variants_of(t)` (an enum's variants, each a
+`VariantInfo { name, fields }`, a tuple variant's fields named `0`, `1`, ...).
+Struct-like variants (`V { x: i64 }`) are not covered yet.
+
+It writes code with `quote { .. }`, a `Code` value with `#(e)` splice points.
+What a splice evaluates to depends on where it stands:
+
+| Splice | Takes |
+|--------|-------|
+| `#(e)` as an expression | a `Code` expression, or a string, number, `bool` or `char` as a literal |
+| `methods #(t)`, `-> #(t)`, `#(t) { .. }`, `#(t)::name(..)` | a `type` |
+| `fn #(n)`, `base.#(n)`, `T::#(n)(..)`, `#(n): value` in a struct literal | a string, as a name |
+| `#(p)` as a `match` arm's pattern | a `Code` expression spelling a pattern: a name, `T::V(..)`, a tuple or a literal |
+| `#(list)` among arguments, a struct literal's fields or a `match`'s arms | a `Vec<Code>`, expanded in place |
+
+A template holds an item (`methods T { .. }`), an expression, a match arm
+(`quote { p => e }`) or a struct-literal field (`quote { name: e }`); the last
+two are what a `Vec<Code>` of arms or fields holds. `Code::ident(name)` is the
+expression naming `name`, to bind or read a name the generator makes up, and
+`Code::join(pieces, sep)` joins expressions. A spliced `Code` is a value, never
+source text that is parsed again: there is no way to turn an arbitrary string
+into code (RFC 0009).
+
+```paco
+comptime fn derive_dup(t: type) -> Code {
+    let mut arms: Vec<Code> = Vec::new();
+    for v in variants_of(t) {
+        let mut binds: Vec<Code> = Vec::new();
+        let mut copies: Vec<Code> = Vec::new();
+        for f in v.fields {
+            let name = string_concat(&"a", &f.name);
+            binds.push(Code::ident(name.clone()));
+            copies.push(quote { #(Code::ident(name)).clone() });
+        }
+        let pattern = quote { #(t)::#(&v.name)(#(&binds)) };
+        arms.push(quote { #(pattern) => #(t)::#(&v.name)(#(&copies)) });
+    }
+    quote { methods #(t) { pub fn dup(&self) -> #(t) { match self { #(&arms) } } } }
+}
+```
+
 ### No syntax macros
 
 There are no syntax macros (no `macro_rules!` or procedural macros that operate

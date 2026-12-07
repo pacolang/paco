@@ -2439,7 +2439,7 @@ fn derive_items(
         match evaluation.value {
             paco_mir::ComptimeValue::Code(body) => match *body {
                 paco_syntax::ast::QuoteBody::Item(item) => items.push(item),
-                paco_syntax::ast::QuoteBody::Expr(_) => {
+                _ => {
                     return Err(fail(reporter, format!("`{}` produced an expression, not an item", request.function)));
                 }
             },
