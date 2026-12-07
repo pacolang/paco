@@ -492,6 +492,19 @@ impl Program {
         self.register_shared_cell("RefCell", "get", Some("set"), false, root, &self_ref);
         self.register_shared_cell("Mutex", "lock", Some("set"), false, root, &self_ref);
         self.register_shared_cell("RwLock", "read", Some("write"), false, root, &self_ref);
+        for name in ["Mutex", "RwLock"] {
+            let value = Ty::Borrow {
+                mutable: true,
+                lifetime: None,
+                ty: Box::new(Ty::Path(vec!["T".to_string()], root)),
+                span: root,
+            };
+            let f = Ty::Fn { params: vec![value], return_ty: None, extern_abi: None, is_unsafe: false, span: root };
+            self.methods.insert(
+                (name.to_string(), "update".to_string()),
+                FunctionSignature { generics: Vec::new(), params: vec![self_ref.clone(), f], return_ty: None },
+            );
+        }
     }
 
     fn register_dims_intrinsics(&mut self, root: Span, self_ref: &Ty) {

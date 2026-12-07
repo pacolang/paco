@@ -1553,6 +1553,9 @@ impl<'p, 'b> Machine<'p, 'b> {
             cell = self.memory.read_u64(cell)?;
         }
         match op {
+            // Comptime runs on one thread: holding the lock is a no-op.
+            "lock" => Ok(Some((cell + CELL_VALUE_OFFSET as u64).to_le_bytes().to_vec())),
+            "unlock" => Ok(None),
             "get" => {
                 let Some(ty) = dest_ty else { return Ok(None) };
                 let value = self.memory.read(cell + CELL_VALUE_OFFSET as u64, self.size_of(ty))?;
