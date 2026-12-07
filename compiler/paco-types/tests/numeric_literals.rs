@@ -169,3 +169,25 @@ fn a_typed_value_still_needs_an_explicit_conversion() {
 fn a_negative_literal_does_not_become_unsigned() {
     rejected("fn byte(b: u8) -> u8 { b } fn main() { byte(-1); }", "PACO-E0302");
 }
+
+#[test]
+fn literal_arguments_of_a_generic_call_take_the_type_the_context_expects() {
+    accepted(
+        "
+        fn id<T>(x: T) -> T { x }
+        struct Pair<T> {
+            first: T,
+            second: T,
+
+            fn new(first: T, second: T) -> Pair<T> { Pair { first: first, second: second } }
+        }
+        fn take(p: Pair<i32>) -> i32 { p.first }
+        fn main() {
+            let a: u8 = id(200);
+            let b: Pair<u8> = Pair::new(1, 2);
+            take(Pair::new(3, 4));
+        }
+        ",
+    );
+    rejected("fn id<T>(x: T) -> T { x } fn main() { let a: u8 = id(300); }", "PACO-E0329");
+}
