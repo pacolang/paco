@@ -103,7 +103,12 @@ fn cross_compiles_for_aarch64_when_its_toolchain_is_installed() {
         assert!(build.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&build.stderr));
         let binary = fs::read(input.with_extension(std::env::consts::EXE_EXTENSION)).unwrap();
         assert_eq!(u16::from_le_bytes([binary[18], binary[19]]), machine, "{flags:?}");
-        match paco_test_harness::run_for_target(&input.with_extension(std::env::consts::EXE_EXTENSION), &target, None) {
+        match paco_test_harness::run_for_target(
+            &input.with_extension(std::env::consts::EXE_EXTENSION),
+            &target,
+            None,
+            Command::output,
+        ) {
             paco_test_harness::TargetRun::Ran(run) => assert_eq!(String::from_utf8_lossy(&run.stdout), "55\n"),
             paco_test_harness::TargetRun::Skipped(message) => eprintln!("{message}"),
         }
@@ -130,9 +135,8 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
             let flags = ["--backend", backend];
             for release in [false, true] {
                 let expected = test.expected_run(release).stdout;
-                let name = test.path.file_name().unwrap().to_string_lossy();
-                let input = scratch(&format!("cross-{name}-{}-{release}", flags[1]), "");
-                copy_dir(&test.path, input.parent().unwrap());
+                let work = crate::conformance::work_dir(&test.path, &format!("qemu-{backend}-{release}"));
+                let input = work.join("input.paco");
                 let mut args = vec!["--target", target.as_str(), "--link", "static", flags[0], flags[1]];
                 if release {
                     args.push("--release");
@@ -152,6 +156,12 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
                     &input.with_extension(std::env::consts::EXE_EXTENSION),
                     &target,
                     None,
+                    |command| {
+                        paco_driver::output_with_stdin(
+                            command.current_dir(&work),
+                            &crate::conformance::stdin_of(&test.path),
+                        )
+                    },
                 ) {
                     paco_test_harness::TargetRun::Ran(run) => run,
                     paco_test_harness::TargetRun::Skipped(message) => {
@@ -159,27 +169,12 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
                         return;
                     }
                 };
-                if paco_test_harness::strip_dir(&String::from_utf8_lossy(&run.stdout), input.parent().unwrap())
-                    != expected
-                {
+                if paco_test_harness::strip_dir(&String::from_utf8_lossy(&run.stdout), &work) != expected {
                     failures.push(format!("{} {args:?}: stdout differs", test.path.display()));
                 }
-                let _ = fs::remove_dir_all(input.parent().unwrap());
+                let _ = fs::remove_dir_all(&work);
             }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("copy destination should be creatable");
-    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
-        let entry = entry.expect("directory entry should be readable");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("file type should be readable").is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("file should be copyable");
-        }
-    }
 }
