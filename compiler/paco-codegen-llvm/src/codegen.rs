@@ -1032,8 +1032,17 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
     }
 
+    /// A moved local gives up ownership, a moved field or payload of one is
+    /// taken out of it, anything else is cloned.
     fn owned_operand(&self, frame: &Frame<'ctx, '_>, operand: &Operand) -> BasicValueEnum<'ctx> {
         let ty = self.operand_ty(frame, operand);
+        if let Operand::Move(place) = operand
+            && self.glue.contains_key(&ty)
+            && self.owned_projection(frame, place)
+        {
+            let (address, _) = self.place_address(frame, place);
+            return self.take_at(frame, address, &ty).expect("a type that needs drop is never unit");
+        }
         let value = self.operand(frame, operand);
         if !self.glue.contains_key(&ty) {
             return value;
@@ -1043,16 +1052,47 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 self.set_flag(frame, *local, false);
                 value
             }
-            Operand::Move(Place::VariantField { base, .. })
-                if matches!(base.as_ref(), Place::Local(local)
-                    if frame.body.locals[local.0 as usize].name.as_deref() == Some(paco_mir::TRY_TEMP)) =>
-            {
-                let Place::Local(local) = base.as_ref() else { unreachable!() };
-                self.set_flag(frame, *local, false);
-                value
-            }
             _ => self.clone_value(frame, &ty, value),
         }
+    }
+
+    /// Whether `place` is a field or payload of a local this frame owns,
+    /// reached through aggregates without a `Drop` of their own: moving it
+    /// out may take its bytes, since the local then drops the zeroed hole as
+    /// nothing. Through a borrow, an element, a capture or a `Drop` type, a
+    /// move stays a copy.
+    fn owned_projection(&self, frame: &Frame<'ctx, '_>, place: &Place) -> bool {
+        let (Place::Field { base, .. } | Place::VariantField { base, .. }) = place else { return false };
+        let base_ty = self.place_ty(frame, base);
+        let owned = match &base_ty {
+            Type::Struct(name, _) => self.layouts.has_struct(name),
+            Type::Enum(..) | Type::Tuple(_) => true,
+            _ => false,
+        };
+        owned
+            && self.layouts.live_offset(&base_ty).is_none()
+            && match base.as_ref() {
+                Place::Local(local) => !frame.body.is_load_alias(*local),
+                base => self.owned_projection(frame, base),
+            }
+    }
+
+    /// Moves the `ty` value at `address` out: copies its bytes, then zeroes
+    /// them, which every type drops as nothing. `None` for a unit value.
+    fn take_at(&self, frame: &Frame<'ctx, '_>, address: PointerValue<'ctx>, ty: &Type) -> Option<BasicValueEnum<'ctx>> {
+        let size = element_size(ty, self.layouts);
+        let value = if self.is_real_aggregate(ty) {
+            let (_, align) = self.size_align(ty);
+            let copy = self.entry_alloca(frame.entry, size, align);
+            self.memcpy(copy, address, size);
+            copy.into()
+        } else {
+            self.load(self.llvm_ty(ty)?, address, 0)
+        };
+        if size > 0 {
+            self.builder.build_memset(address, 1, self.i8().const_zero(), self.int(size as i64)).expect("memset");
+        }
+        Some(value)
     }
 
     /// Like [`Self::owned_operand`], but a borrow of `expected` is copied
@@ -2139,20 +2179,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         let elem_ty = slice_elem_of(&self.operand_ty(frame, &args[0]));
         let base = self.as_ptr(self.operand(frame, &args[0]));
         let address = self.slice_element_address(frame, base, &args[1], &elem_ty);
-        let size = element_size(&elem_ty, self.layouts);
-        let value = if self.is_real_aggregate(&elem_ty) {
-            let (_, align) = self.size_align(&elem_ty);
-            let copy = self.entry_alloca(frame.entry, size, align);
-            self.memcpy(copy, address, size);
-            copy.into()
-        } else {
-            let Some(llvm_ty) = self.llvm_ty(&elem_ty) else { return };
-            self.load(llvm_ty, address, 0)
-        };
-        if size > 0 {
-            self.builder.build_memset(address, 1, self.i8().const_zero(), self.int(size as i64)).expect("memset");
+        if let Some(value) = self.take_at(frame, address, &elem_ty) {
+            self.write_place(frame, destination, value);
         }
-        self.write_place(frame, destination, value);
     }
 }
 

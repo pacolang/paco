@@ -35,6 +35,15 @@ impl Body {
     pub fn terminator_span(&self, block: usize) -> Span {
         self.spans.get(block).and_then(|spans| spans.terminator).unwrap_or(self.span)
     }
+
+    /// Whether `local` only views memory owned elsewhere: it is assigned an
+    /// `Rvalue::Load` (a closure's or a task's capture), which codegen writes
+    /// without taking ownership, so nothing may be moved out of it.
+    pub fn is_load_alias(&self, local: Local) -> bool {
+        self.blocks.iter().flat_map(|block| &block.statements).any(|statement| {
+            matches!(statement, Statement::Assign(Place::Local(target), Rvalue::Load { .. }) if *target == local)
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
