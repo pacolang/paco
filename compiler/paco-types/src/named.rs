@@ -608,6 +608,7 @@ pub(crate) fn set_hint(expr: &Expr, ty: Type, context: &mut FunctionContext<'_>)
             | Expr::If { .. }
             | Expr::Match { .. }
             | Expr::Tuple(..)
+            | Expr::StructLiteral { .. }
     );
     if consumes && !matches!(ty, Type::Unknown | Type::Error) {
         context.dims.hints.insert(expr as *const Expr, ty);

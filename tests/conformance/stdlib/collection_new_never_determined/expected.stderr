@@ -1,0 +1,1 @@
+error[PACO-E0360] input.paco:3:5: cannot infer the type of this binding (`Vec<_>`); add a type annotation

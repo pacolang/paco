@@ -738,6 +738,14 @@ impl<'a> Lowerer<'a> {
     }
 
     fn declare_local(&mut self, name: Option<String>, ty: Type, mutable: bool) -> Local {
+        if let Some(param) = unresolved_generic(&ty, self.registry) {
+            panic!(
+                "type parameter `{param}` reached MIR unresolved, in the type `{}` of local `{}`: \
+                 the type checker must settle it or report it",
+                ty.name(),
+                name.as_deref().unwrap_or("_")
+            );
+        }
         let local = Local(self.locals.len() as u32);
         self.locals.push(LocalDecl { name, ty, mutable });
         local
@@ -4234,6 +4242,32 @@ pub fn lower_instance(
 
 /// A `comptime fn`, or a function taking or returning a `type` or `Code`:
 /// it only ever runs during compilation.
+/// A type parameter left in `ty` once its instance's substitutions apply. A
+/// dimension or const argument does not decide the layout, and a dimension
+/// name (an atom or an existential) is symbolic, not unresolved.
+fn unresolved_generic<'t>(ty: &'t Type, registry: &TypeRegistry<'_>) -> Option<&'t str> {
+    match ty {
+        Type::Generic(name) if !paco_types::is_atom(name) && !paco_types::is_existential(name) => Some(name),
+        Type::Struct(name, items) | Type::Enum(name, items) => {
+            let params: Vec<_> =
+                registry.owner_generics(name).iter().filter(|param| param.kind != GenericParamKind::Lifetime).collect();
+            items.iter().enumerate().find_map(|(index, item)| {
+                params
+                    .get(index)
+                    .is_none_or(|param| param.kind == GenericParamKind::Type)
+                    .then(|| unresolved_generic(item, registry))
+                    .flatten()
+            })
+        }
+        Type::Tuple(items) => items.iter().find_map(|item| unresolved_generic(item, registry)),
+        Type::Borrow { ty, .. } | Type::RawPointer { ty, .. } | Type::Slice(ty) => unresolved_generic(ty, registry),
+        Type::Fn(params, ret, ..) => {
+            params.iter().chain([ret.as_ref()]).find_map(|item| unresolved_generic(item, registry))
+        }
+        _ => None,
+    }
+}
+
 /// Prefix of the call a `grad(f, inputs)` lowers to, followed by `f`'s symbol.
 pub const GRAD_PREFIX: &str = "$grad:";
 

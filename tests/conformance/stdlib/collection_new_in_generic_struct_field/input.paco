@@ -1,0 +1,14 @@
+// A field's declared type fixes `Vec::new()`'s element type, whether the
+// struct's own parameter comes from an annotation or from a later use.
+struct Box2<T> {
+    items: Vec<T>,
+}
+
+fn main() {
+    let b: Box2<i64> = Box2 { items: Vec::new() };
+    print(b.items.len());
+
+    let mut c = Box2 { items: Vec::new() };
+    c.items.push(7);
+    print(c.items.len());
+}
