@@ -112,6 +112,7 @@ fn run_checks(
     let mut program = Program::from_module_with_imports(module, imports);
     if let Some(typed) = typed {
         program.expr_types = Rc::new(typed.expr_types().clone());
+        program.referent_matches = Rc::new(typed.referent_matches().clone());
     }
     for item in &module.items {
         match item {
@@ -163,6 +164,7 @@ struct Program {
     /// Each owner's generic parameters bounded by `Copy`.
     copy_params: HashMap<String, Vec<String>>,
     expr_types: Rc<HashMap<*const Expr, paco_types::Type>>,
+    referent_matches: Rc<HashSet<*const Expr>>,
 }
 
 impl Program {
@@ -2045,8 +2047,8 @@ fn check_match(
     reporter: &mut Reporter,
 ) {
     let scrutinee_origins = borrow_origins_from_expr(scrutinee, program, state);
-    let scrutinee_copy = expr_is_copy(scrutinee, program, state);
-    if scrutinee_copy {
+    let (subject_ty, scrutinee_copy) = match_subject(scrutinee, program, state);
+    if scrutinee_copy || matches_referent(scrutinee, program) {
         check_expr(scrutinee, program, state, reporter);
     } else {
         consume_expr(scrutinee, program, state, reporter);
@@ -2056,7 +2058,7 @@ fn check_match(
     for arm in arms {
         let mut arm_state = before.clone();
         arm_state.push_scope();
-        bind_pattern(&arm.pattern, scrutinee_copy, expr_ty(scrutinee, program, state), program, &mut arm_state);
+        bind_pattern(&arm.pattern, scrutinee_copy, subject_ty.clone(), program, &mut arm_state);
         bind_pattern_origins(&arm.pattern, &scrutinee_origins, program, &mut arm_state);
         if let Some(guard) = &arm.guard {
             check_expr(guard, program, &mut arm_state, reporter);
@@ -2257,8 +2259,8 @@ fn consume_match(
     reporter: &mut Reporter,
 ) {
     let scrutinee_origins = borrow_origins_from_expr(scrutinee, program, state);
-    let scrutinee_copy = expr_is_copy(scrutinee, program, state);
-    if scrutinee_copy {
+    let (subject_ty, scrutinee_copy) = match_subject(scrutinee, program, state);
+    if scrutinee_copy || matches_referent(scrutinee, program) {
         check_expr(scrutinee, program, state, reporter);
     } else {
         consume_expr(scrutinee, program, state, reporter);
@@ -2268,7 +2270,7 @@ fn consume_match(
     for arm in arms {
         let mut arm_state = before.clone();
         arm_state.push_scope();
-        bind_pattern(&arm.pattern, scrutinee_copy, expr_ty(scrutinee, program, state), program, &mut arm_state);
+        bind_pattern(&arm.pattern, scrutinee_copy, subject_ty.clone(), program, &mut arm_state);
         bind_pattern_origins(&arm.pattern, &scrutinee_origins, program, &mut arm_state);
         if let Some(guard) = &arm.guard {
             check_expr(guard, program, &mut arm_state, reporter);
@@ -2612,7 +2614,7 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
         }
         Expr::Match { scrutinee, arms, .. } => {
             let scrutinee_origins = borrow_origins_from_expr(scrutinee, program, state);
-            let scrutinee_ty = expr_ty(scrutinee, program, state);
+            let (scrutinee_ty, _) = match_subject(scrutinee, program, state);
             arms.iter()
                 .flat_map(|arm| {
                     let mut arm_state = state.clone();
@@ -3448,12 +3450,33 @@ fn match_arm_body_ty(match_expr: &Expr, arm: &MatchArm, program: &Program, state
     let Expr::Match { scrutinee, .. } = match_expr else {
         return None;
     };
-    let scrutinee_ty = expr_ty(scrutinee, program, state);
+    let (scrutinee_ty, _) = match_subject(scrutinee, program, state);
     let scrutinee_copy = scrutinee_ty.as_ref().is_some_and(|ty| ty_is_copy(ty, &state.copy_names));
     let mut arm_state = state.clone();
     arm_state.push_scope();
     bind_pattern(&arm.pattern, scrutinee_copy, scrutinee_ty, program, &mut arm_state);
     expr_ty(&arm.body, program, &arm_state)
+}
+
+/// The type a `match`'s arms bind against, and whether it is `Copy`: the
+/// referent when the type checker matched a borrow's referent (`match e`
+/// read as `match *e`, spec §5), else the scrutinee's own.
+fn match_subject(scrutinee: &Expr, program: &Program, state: &OwnershipState) -> (Option<Ty>, bool) {
+    let mut ty = expr_ty(scrutinee, program, state);
+    if !matches_referent(scrutinee, program) {
+        return (ty, expr_is_copy(scrutinee, program, state));
+    }
+    while let Some(Ty::Borrow { ty: inner, .. }) = &ty {
+        ty = Some(inner.as_ref().clone());
+    }
+    let copy = ty.as_ref().is_some_and(|ty| ty_is_copy(ty, &state.copy_names));
+    (ty, copy)
+}
+
+/// A match on the referent reads through the borrow, as `match *e` does,
+/// so it never moves the scrutinee.
+fn matches_referent(scrutinee: &Expr, program: &Program) -> bool {
+    program.referent_matches.contains(&(scrutinee as *const Expr))
 }
 
 fn ordering_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {

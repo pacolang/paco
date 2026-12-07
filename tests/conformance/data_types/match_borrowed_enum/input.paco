@@ -1,0 +1,86 @@
+#[derive(Copy)]
+enum Op {
+    Add,
+    Sub,
+}
+
+enum Token {
+    Word(string),
+    Num(i64),
+    End,
+}
+
+fn apply(op: &Op, a: i64, b: i64) -> i64 {
+    match op {
+        Op::Add => a + b,
+        Op::Sub => a - b,
+    }
+}
+
+fn flip(op: &mut Op) {
+    let next = match op {
+        Op::Add => Op::Sub,
+        Op::Sub => Op::Add,
+    };
+    *op = next;
+}
+
+fn describe(t: &Token) -> string {
+    match t {
+        Token::Word(w) => "word " + w,
+        Token::Num(n) => if n > 0 { "positive" } else { "not positive" },
+        Token::End => "end",
+    }
+}
+
+fn retag(t: &mut Token) {
+    let next = match t {
+        Token::Word(w) => Token::Word(w + "!"),
+        Token::Num(n) => Token::Num(n + 1),
+        Token::End => Token::End,
+    };
+    *t = next;
+}
+
+fn word(t: &Token) -> string {
+    if let Token::Word(w) = t {
+        return w;
+    }
+    "none"
+}
+
+fn end_or_word(t: &Token) -> string {
+    match t {
+        Token::End => "end",
+        other => word(&other),
+    }
+}
+
+fn main() {
+    let mut op = Op::Add;
+    print(apply(&op, 5, 3));
+    flip(&mut op);
+    print(apply(&op, 5, 3));
+
+    let mut t = Token::Word("hello");
+    print(describe(&t));
+    retag(&mut t);
+    print(describe(&t));
+    print(word(&t));
+
+    let n = Token::Num(2);
+    print(describe(&n));
+    print(end_or_word(&n));
+    print(end_or_word(&Token::End));
+
+    match &t {
+        Token::Word(w) => print(w),
+        _ => print("other"),
+    }
+
+    let seven = 7;
+    match &seven {
+        7 => print("seven"),
+        _ => print("other"),
+    }
+}
