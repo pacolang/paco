@@ -748,6 +748,30 @@ fn parser_desugars_for_over_a_non_range_expression_to_a_next_dispatched_loop() {
 }
 
 #[test]
+fn parser_takes_a_pattern_as_the_for_binding() {
+    let module = parse_source("fn main() { for (k, v) in m { print(k) } }");
+    let Item::Fn(function) = &module.items[0] else {
+        panic!("expected function item");
+    };
+    let Some(tail) = &function.body.tail else {
+        panic!("expected tail expression");
+    };
+    let Expr::Block(block) = tail.as_ref() else {
+        panic!("expected for-over-iter to parse as block expression");
+    };
+    let paco_syntax::ast::Stmt::Expr(Expr::Loop { body, .. }) = &block.stmts[1] else {
+        panic!("expected loop in for-over-iter block");
+    };
+    let paco_syntax::ast::Stmt::Expr(Expr::Match { arms, .. }) = &body.stmts[0] else {
+        panic!("expected match on `.next()` in loop body");
+    };
+    let Pat::Enum { fields, .. } = &arms[0].pattern else {
+        panic!("expected `Some(..)` arm");
+    };
+    assert!(matches!(&fields[..], [Pat::Tuple(elements, _)] if elements.len() == 2));
+}
+
+#[test]
 fn parser_rewrites_for_range_continue_to_increment_first() {
     let module = parse_source("fn main() { for n in 1..=3 { if n == 2 { continue } print(n) } }");
     let Item::Fn(function) = &module.items[0] else {

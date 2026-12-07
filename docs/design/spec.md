@@ -376,15 +376,22 @@ consistent with the method-placement convention in RFC 0002.
 
 ### Iterating with `for`
 
-`for x in e` walks a range (`0..n`, `0..=n`); an iterator, any value with
+`for PAT in e` walks a range (`0..n`, `0..=n`); an iterator, any value with
 `next(&mut self) -> Option<T>`, which the loop takes over; or a collection with
 `iter(&self)`, which the loop calls first. `Vec<T>` and `[]T` have `iter`: it
 yields each element as `T`, the value `v[i]` reads, so `v` is still usable
-after the loop.
+after the loop. `Map<K, V>::iter` yields each entry as a `(K, V)` pair and
+`Set<T>::iter` each element as `T`, both in **unspecified order**: neither
+insertion nor key order is promised, so a program that needs one sorts the
+entries itself.
+
+`PAT` is any irrefutable pattern, as in `let`: a name, a tuple, a struct.
 
 ```paco
 for name in names { print(name) }
 print(names.len());     // `names` was not moved
+for (word, count) in counts { total = total + count }
+for Point { x, y } in points { dot = dot + x * y }
 ```
 
 ### Struct mutability

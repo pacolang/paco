@@ -34,6 +34,17 @@ fn main() {
     }
     print(sum);
 
+    // A bound element is a copy: assigning it in a branch does not move it.
+    let mut last = 0;
+    let mut big = 0;
+    for x in v {
+        if x > 1 {
+            big = x;
+        }
+        last = x;
+    }
+    print(last + big);
+
     let mut names: Vec<string> = Vec::new();
     names.push("ada");
     names.push("grace");
