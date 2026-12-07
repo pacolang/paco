@@ -1,0 +1,33 @@
+4
+7
+4
+42
+map Some(n=40)
+map None
+3
+-1
+-1
+unwrap_or Some(paco7)
+unwrap_or Some(anon7)
+ok_or Ok(9)
+ok_or Err(missing 7)
+ok_or_else Ok(9)
+ok_or_else Err(no id)
+? Ok(5)
+? Err(no words)
+5
+0
+unwrap_or Some(kept7)
+unwrap_or Some(fallback7)
+5
+500
+map Ok(6)
+map Err(boom7)
+map_err Ok(5)
+map_err Err(wrapped: boom7)
+map_err Err(status 404)
+and_then Ok(3)
+and_then Err(odd 3)
+and_then Err(boom7)
+ok Some(value7)
+ok None

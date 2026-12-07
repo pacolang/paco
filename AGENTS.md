@@ -69,7 +69,9 @@ doesn't compile or that contradicts the design.
   when the behaviour matters — the default is the hardware's, not a promise.
 - **Errors as values**: `Result<T, E>` and `Option<T>`. No exceptions, no `null`.
   Propagate with the postfix `?`. `panic` is only for unrecoverable bugs, never
-  control flow.
+  control flow. Combinators take a closure as a plain `fn` parameter:
+  `unwrap_or`, `unwrap_or_else`, `map`, `and_then` on both; `ok_or`/`ok_or_else`
+  on `Option`; `map_err`, `ok` on `Result`.
 - **Memory**: ownership + move by default. Borrows `&` (shared/immutable) and
   `&mut` (mutable); aliasing rule: N `&` XOR one `&mut`. Lifetimes are inferred —
   only annotate `'a` when the compiler asks. Escape hatch: `Rc<T>` / `Arc<T>`
