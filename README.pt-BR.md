@@ -84,7 +84,7 @@ paco run hello.paco
 - macOS: as ferramentas de linha de comando do Xcode (`xcode-select --install`), com cujo SDK os programas são linkados. O macOS põe em quarentena um arquivo baixado pelo navegador; remova-a com `xattr -dr com.apple.quarantine paco-<version>-<plataforma>`.
 - Windows: as MSVC build tools e o Windows SDK (a carga de trabalho "Desenvolvimento para desktop com C++" do Visual Studio), com cujo runtime de C e bibliotecas do sistema os programas são linkados.
 
-Os arquivos são compilados sem o backend LLVM ([#157](https://github.com/pacolang/paco/issues/157)): `paco build --release` compila no lugar dele com o Cranelift no nível de otimização e avisa isso no stderr, e `--backend llvm` falha.
+Os arquivos trazem o backend LLVM, o LLVM 18.1.8 ligado ao `paco-compile`, então `paco build --release` compila pelo LLVM em todas as plataformas. Num Mac Intel isso exige o macOS 11 ou mais recente.
 
 ### Compilando do código-fonte
 
