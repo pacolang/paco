@@ -1,0 +1,22 @@
+struct Noisy {
+    v: i64,
+
+    fn drop(&mut self) {
+        print("dropped");
+    }
+}
+
+struct Holder {
+    n: i64,
+
+    fn hold(&self, a: Arc<Noisy>) {
+    }
+}
+
+fn main() {
+    let a = Arc::new(Noisy { v: 7 });
+    let h = Holder { n: 1 };
+    let t = spawn h.hold(a.clone());
+    let _ = t.join();
+    print("joined");
+}

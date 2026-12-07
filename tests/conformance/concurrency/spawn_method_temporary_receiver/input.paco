@@ -1,0 +1,18 @@
+struct Holder {
+    n: i64,
+
+    fn show(&self) {
+        print(self.n);
+    }
+}
+
+fn copy_of(h: &Holder) -> Holder {
+    Holder { n: h.n }
+}
+
+fn main() {
+    let h = Holder { n: 7 };
+    let t = spawn copy_of(&h).show();
+    let _ = t.join();
+    print(h.n + 1);
+}

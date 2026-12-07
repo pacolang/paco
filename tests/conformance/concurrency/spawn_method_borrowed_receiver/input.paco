@@ -1,0 +1,16 @@
+struct Holder {
+    n: i64,
+
+    fn show(&self) {
+        print(self.n);
+    }
+}
+
+fn start(h: &Holder) -> JoinHandle<()> {
+    spawn h.show()
+}
+
+fn main() {
+    let h = Holder { n: 7 };
+    let _ = start(&h).join();
+}

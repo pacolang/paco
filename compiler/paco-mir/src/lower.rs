@@ -645,8 +645,9 @@ struct Lowerer<'a> {
     in_comptime: bool,
     /// The run-time value of each dimension name read so far.
     atom_values: HashMap<String, Operand>,
-    /// A `spawn f(args)` thunk's arguments, already evaluated by the spawner
-    /// and loaded from the captures buffer, keyed by the argument expression.
+    /// A `spawn f(args)` thunk's arguments (and a `spawn recv.m(args)`
+    /// thunk's receiver), already evaluated by the spawner and loaded from
+    /// the captures buffer, keyed by the expression.
     evaluated: HashMap<*const Expr, Local>,
     /// Raw source text for a call to any of `stdlib::test`'s
     /// `#[builtin(assert)]`-family functions' own argument sub-expressions
@@ -1496,12 +1497,19 @@ impl<'a> Lowerer<'a> {
     /// reads a local (`a.clone()`) leaves it owned by the spawner, and the
     /// task receives the argument's value, not the locals it was computed
     /// from. Only the callee's own free variables are captured.
+    /// `spawn recv.m(args)` evaluates `recv` here too, and its value moves
+    /// into the task, which owns what `m` borrows.
     fn lower_spawn(&mut self, operand: &Expr) -> Operand {
         match operand {
             Expr::Call { callee, args, .. } if self.lowers_arguments_as_operands(callee) => {
-                self.lower_spawn_via(operand, callee, args, "paco_rt_spawn")
+                let args: Vec<&Expr> = args.iter().collect();
+                self.lower_spawn_via(operand, Some(callee), &args, "paco_rt_spawn")
             }
-            _ => self.lower_spawn_via(operand, operand, &[], "paco_rt_spawn"),
+            Expr::MethodCall { receiver, args, .. } => {
+                let evaluated: Vec<&Expr> = std::iter::once(receiver.as_ref()).chain(args).collect();
+                self.lower_spawn_via(operand, None, &evaluated, "paco_rt_spawn")
+            }
+            _ => self.lower_spawn_via(operand, Some(operand), &[], "paco_rt_spawn"),
         }
     }
 
@@ -1523,10 +1531,10 @@ impl<'a> Lowerer<'a> {
     /// Outlines `operand` into a task. `captured` is the part of it whose
     /// free variables move into the task; `args` are evaluated here and
     /// handed to the task by value.
-    fn lower_spawn_via(&mut self, operand: &Expr, captured: &Expr, args: &[Expr], entry: &str) -> Operand {
+    fn lower_spawn_via(&mut self, operand: &Expr, captured: Option<&Expr>, args: &[&Expr], entry: &str) -> Operand {
         let arg_values: Vec<(Type, Operand)> =
             args.iter().map(|arg| (self.type_of(arg), self.lower_operand(arg))).collect();
-        let captures = self.free_variables(captured);
+        let captures = captured.map(|captured| self.free_variables(captured)).unwrap_or_default();
         let dims = self.dimension_captures();
         let result_ty = self.type_of(operand);
 
@@ -1622,7 +1630,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         operand: &Expr,
         captures: &[(LocalId, Local)],
-        args: &[Expr],
+        args: &[&Expr],
         dims: &[(String, Operand)],
         result_ty: &Type,
     ) -> Body {
@@ -1652,7 +1660,9 @@ impl<'a> Lowerer<'a> {
         for (index, arg) in args.iter().enumerate() {
             let slot_addr = thunk.offset_address(captures_param, ((captures.len() + index) as i64) * 8);
             let value_local = thunk.load_owned(None, slot_addr, self.type_of(arg));
-            thunk.evaluated.insert(std::ptr::from_ref(arg), value_local);
+            thunk.evaluated.insert(std::ptr::from_ref(*arg), value_local);
+            // A slice receiver's `len` and the dimension intrinsics read their receiver as a place.
+            thunk.evaluated_places.insert(std::ptr::from_ref(*arg), Place::Local(value_local));
         }
 
         let result_operand = thunk.lower_operand(operand);
@@ -1901,7 +1911,7 @@ impl<'a> Lowerer<'a> {
             && let [Expr::Closure { params, body, .. }] = args.as_slice()
             && params.is_empty()
         {
-            return self.lower_spawn_via(body, body, &[], "paco_rt_spawn_blocking");
+            return self.lower_spawn_via(body, Some(body), &[], "paco_rt_spawn_blocking");
         }
         if self.registry.function(name).is_none() && self.registry.find_enum_by_variant(name).is_some() {
             return self.lower_enum_variant_construction(name, args, expr);
@@ -3193,6 +3203,10 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_rvalue_at(&mut self, expr: &Expr) -> Rvalue {
+        if self.evaluated.contains_key(&std::ptr::from_ref(expr)) {
+            // `Sender::send` reads its value as an rvalue.
+            return Rvalue::Use(self.lower_operand(expr));
+        }
         match expr {
             Expr::Binary { op, left, right, .. } => self.lower_binary_rvalue(op, left, right, expr),
             Expr::Unary { op: AstUnOp::Deref, .. } => {

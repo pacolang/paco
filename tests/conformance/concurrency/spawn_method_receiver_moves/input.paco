@@ -1,0 +1,13 @@
+struct Holder {
+    name: string,
+
+    fn show(&self) {
+        print(self.name);
+    }
+}
+
+fn main() {
+    let h = Holder { name: "x" };
+    spawn h.show();
+    print(h.name);
+}
