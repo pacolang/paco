@@ -35,6 +35,8 @@ const PRELUDE_VALUES: &[&str] = &[
     // comptime-only builtins (Decisions 5-6).
     "splice_field",
     "fields_of",
+    "variants_of",
+    "is_enum",
     "type_name",
     "code_to_string",
     // `phase-9-comptime` task 7.1: `derive_display`'s own generated
@@ -399,7 +401,7 @@ impl Resolver<'_, '_> {
                 self.bind_pattern(end, alias, bound);
             }
             Pat::Reference { pattern, .. } => self.bind_pattern(pattern, alias, bound),
-            Pat::Wildcard(_) | Pat::Literal(_, _) => {}
+            Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Splice(..) => {}
         }
     }
 
@@ -448,10 +450,7 @@ impl Resolver<'_, '_> {
             }
         }
         let mut splices = SpliceResolver { resolver: self };
-        match body {
-            QuoteBody::Item(item) => splices.visit_item(item),
-            QuoteBody::Expr(expr) => splices.visit_expr(expr),
-        }
+        paco_syntax::ast::walk_quote_body(&mut splices, body);
         paco_syntax::ast::visit_template_ty_splices(body, &mut |splice| self.expr(splice));
     }
 }

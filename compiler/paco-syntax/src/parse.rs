@@ -7,8 +7,8 @@ use crate::{
     ast::{
         AssocTypeDecl, Attribute, AttributeArg, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, EnumVariant, Expr,
         ExternBlock, FOR_ITER_METHOD, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt,
-        Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, RANGE_INCLUSIVE_TYPE, RANGE_TYPE, SelectArm,
-        Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, UsePathKind, VariantFields,
+        Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, RANGE_INCLUSIVE_TYPE, RANGE_TYPE, SPLICED_LIST,
+        SPLICED_NAME, SelectArm, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, UsePathKind, VariantFields,
     },
     lex::{Token, TokenKind},
 };
@@ -1392,12 +1392,8 @@ impl Parser<'_, '_> {
         // rejects a `Splice` reached outside one, mirroring `comptime
         // fn`'s own `requires_comptime` restriction).
         if self.matches(TokenKind::Hash) {
-            let start = self.previous().span;
-            self.consume(TokenKind::LeftParen, "expected `(` after `#`")?;
-            let inner = self.expr()?;
-            let right = self.consume(TokenKind::RightParen, "expected `)` after splice expression")?;
-            let span = Span::new(start.file_id(), start.start(), right.span.end());
-            return Ok(Expr::Splice(Box::new(inner), span));
+            let splice = self.splice_after_hash()?;
+            return self.spliced_type_head(splice);
         }
         if self.matches(TokenKind::Return) {
             return self.return_expr();
@@ -1419,6 +1415,61 @@ impl Parser<'_, '_> {
 
         self.error_here("PACO-E0111", "expected expression");
         Err(ParseError)
+    }
+
+    /// `(expr)` after a consumed `#`, as an `Expr::Splice`.
+    fn splice_after_hash(&mut self) -> ParseResult<Expr> {
+        let start = self.previous().span;
+        self.consume(TokenKind::LeftParen, "expected `(` after `#`")?;
+        let inner = self.expr()?;
+        let right = self.consume(TokenKind::RightParen, "expected `)` after splice expression")?;
+        let span = Span::new(start.file_id(), start.start(), right.span.end());
+        Ok(Expr::Splice(Box::new(inner), span))
+    }
+
+    /// A type splice heading a struct literal (`#(t) { .. }`) or an
+    /// associated call (`#(t)::name(..)`, `#(t)::#(name)(..)`); any other
+    /// splice is returned as it is.
+    fn spliced_type_head(&mut self, splice: Expr) -> ParseResult<Expr> {
+        let Expr::Splice(inner, span) = splice else { return Ok(splice) };
+        let ty = Ty::Splice(inner, span);
+        if self.allow_struct_literals && self.matches(TokenKind::LeftBrace) {
+            return self.struct_literal(ty);
+        }
+        if !self.matches(TokenKind::ColonColon) {
+            let Ty::Splice(inner, span) = ty else { unreachable!("built above") };
+            return Ok(Expr::Splice(inner, span));
+        }
+        if self.matches(TokenKind::Hash) {
+            return self.spliced_associated_call(ty);
+        }
+        let function = self.consume_identifier("expected associated item name")?;
+        let mut args = Vec::new();
+        let mut end = self.previous().span.end();
+        if self.matches(TokenKind::LeftParen) {
+            args = self.argument_list()?;
+            end = self.consume(TokenKind::RightParen, "expected `)` after arguments")?.span.end();
+        }
+        Ok(Expr::AssociatedCall { ty, function, args, span: Span::new(span.file_id(), span.start(), end) })
+    }
+
+    /// `ty::#(name)` or `ty::#(name)(args)`, after the `#`: the name's
+    /// splice becomes `args[0]` under the `SPLICED_NAME` function.
+    fn spliced_associated_call(&mut self, ty: Ty) -> ParseResult<Expr> {
+        let name = self.splice_after_hash()?;
+        let mut end = expr_span(&name).end();
+        let mut args = vec![name];
+        if self.matches(TokenKind::LeftParen) {
+            args.extend(self.argument_list()?);
+            end = self.consume(TokenKind::RightParen, "expected `)` after arguments")?.span.end();
+        }
+        let start = ty_span(&ty);
+        Ok(Expr::AssociatedCall {
+            ty,
+            function: SPLICED_NAME.to_string(),
+            args,
+            span: Span::new(start.file_id(), start.start(), end),
+        })
     }
 
     fn path_expr(&mut self) -> ParseResult<Expr> {
@@ -1461,6 +1512,9 @@ impl Parser<'_, '_> {
             return self.struct_literal(ty);
         }
         if self.matches(TokenKind::ColonColon) {
+            if self.matches(TokenKind::Hash) {
+                return self.spliced_associated_call(ty);
+            }
             let function = self.consume_identifier("expected associated item name")?;
             if self.allow_struct_literals && self.check(TokenKind::LeftBrace) {
                 let Ty::Path(mut path, path_span) = ty else {
@@ -1515,12 +1569,57 @@ impl Parser<'_, '_> {
         self.consume(TokenKind::LeftBrace, "expected `{` after `quote`")?;
         let body = if self.matches(TokenKind::Methods) {
             QuoteBody::Item(Item::Methods(self.methods_block()?))
+        } else if self.quote_holds_arm() {
+            QuoteBody::Arm(self.match_arm()?)
+        } else if self.quote_starts_field() {
+            let (name, value) = self.struct_field()?;
+            QuoteBody::Field(name, value)
         } else {
             QuoteBody::Expr(self.expr()?)
         };
         let right = self.consume(TokenKind::RightBrace, "expected `}` after quote template")?;
         let span = Span::new(start.file_id(), start.start(), right.span.end());
         Ok(Expr::Quote(Box::new(body), span))
+    }
+
+    /// Whether the quote template from here to its closing `}` holds a `=>`
+    /// outside any brackets: an expression never does, a match arm always.
+    fn quote_holds_arm(&self) -> bool {
+        let mut depth = 0usize;
+        for token in &self.tokens[self.current..] {
+            match token.kind {
+                TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
+                TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace if depth == 0 => return false,
+                TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace => depth -= 1,
+                TokenKind::FatArrow if depth == 0 => return true,
+                TokenKind::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Whether the quote template starts with `name:` or `#(..):`, a
+    /// struct-literal field rather than an expression.
+    fn quote_starts_field(&self) -> bool {
+        let kind = |index: usize| self.tokens.get(index).map(|token| token.kind);
+        match kind(self.current) {
+            Some(TokenKind::Identifier) => kind(self.current + 1) == Some(TokenKind::Colon),
+            Some(TokenKind::Hash) if kind(self.current + 1) == Some(TokenKind::LeftParen) => {
+                let mut depth = 0usize;
+                for (index, token) in self.tokens.iter().enumerate().skip(self.current + 1) {
+                    match token.kind {
+                        TokenKind::LeftParen => depth += 1,
+                        TokenKind::RightParen if depth == 1 => return kind(index + 1) == Some(TokenKind::Colon),
+                        TokenKind::RightParen => depth -= 1,
+                        TokenKind::Eof => return false,
+                        _ => {}
+                    }
+                }
+                false
+            }
+            _ => false,
+        }
     }
 
     fn return_expr(&mut self) -> ParseResult<Expr> {
@@ -1573,6 +1672,14 @@ impl Parser<'_, '_> {
     fn match_arm(&mut self) -> ParseResult<MatchArm> {
         let start = self.peek().span.start();
         let pattern = self.pattern()?;
+        // `#(arms)` with no `=>`: a list of arms spliced in (`SPLICED_LIST`).
+        if let Pat::Splice(_, span) = &pattern
+            && !self.check(TokenKind::If)
+            && !self.check(TokenKind::FatArrow)
+        {
+            let span = *span;
+            return Ok(MatchArm { pattern, guard: None, body: Expr::Ident(SPLICED_LIST.to_string(), span), span });
+        }
         let guard = if self.matches(TokenKind::If) { Some(self.expr_without_struct_literals()?) } else { None };
         self.consume(TokenKind::FatArrow, "expected `=>` after match arm pattern")?;
         let body = self.expr()?;
@@ -1700,6 +1807,11 @@ impl Parser<'_, '_> {
     }
 
     fn pattern_atom(&mut self) -> ParseResult<Pat> {
+        if self.matches(TokenKind::Hash) {
+            let splice = self.splice_after_hash()?;
+            let span = expr_span(&splice);
+            return Ok(Pat::Splice(Box::new(splice), span));
+        }
         if self.matches(TokenKind::Ampersand) {
             let operator = self.previous().span;
             let mutable = self.matches(TokenKind::Mut);
@@ -1855,10 +1967,7 @@ impl Parser<'_, '_> {
         let mut fields = Vec::new();
         if !self.check(TokenKind::RightBrace) {
             loop {
-                let name = self.consume_identifier("expected struct field name")?;
-                self.consume(TokenKind::Colon, "expected `:` after struct field name")?;
-                let value = self.expr()?;
-                fields.push((name, value));
+                fields.push(self.struct_field()?);
                 if !self.matches(TokenKind::Comma) {
                     break;
                 }
@@ -1866,6 +1975,23 @@ impl Parser<'_, '_> {
         }
         let right = self.consume(TokenKind::RightBrace, "expected `}` after struct literal")?;
         Ok(Expr::StructLiteral { ty, fields, span: Span::new(right.span.file_id(), start, right.span.end()) })
+    }
+
+    /// `name: value`, or in a `quote` template `#(name): value` (under
+    /// `SPLICED_NAME`) and a list splice `#(fields)` (under `SPLICED_LIST`).
+    fn struct_field(&mut self) -> ParseResult<(String, Expr)> {
+        if self.matches(TokenKind::Hash) {
+            let splice = self.splice_after_hash()?;
+            if !self.matches(TokenKind::Colon) {
+                return Ok((SPLICED_LIST.to_string(), splice));
+            }
+            let value = self.expr()?;
+            let span = Span::new(expr_span(&splice).file_id(), expr_span(&splice).start(), expr_span(&value).end());
+            return Ok((SPLICED_NAME.to_string(), Expr::Tuple(vec![splice, value], span)));
+        }
+        let name = self.consume_identifier("expected struct field name")?;
+        self.consume(TokenKind::Colon, "expected `:` after struct field name")?;
+        Ok((name, self.expr()?))
     }
 
     fn if_expr(&mut self) -> ParseResult<Expr> {
@@ -2225,7 +2351,8 @@ fn pat_span(pattern: &Pat) -> Span {
         | Pat::Range { span, .. }
         | Pat::Or(_, span)
         | Pat::Binding { span, .. }
-        | Pat::Reference { span, .. } => *span,
+        | Pat::Reference { span, .. }
+        | Pat::Splice(_, span) => *span,
     }
 }
 

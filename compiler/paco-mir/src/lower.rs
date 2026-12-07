@@ -2783,7 +2783,7 @@ impl<'a> Lowerer<'a> {
             return self.lower_pattern_test(&variant, place, ty, fail);
         }
         match pattern {
-            Pat::Wildcard(_) | Pat::Ident(_, _) => {}
+            Pat::Wildcard(_) | Pat::Ident(_, _) | Pat::Splice(..) => {}
             Pat::Binding { pattern, .. } => self.lower_pattern_test(pattern, place, ty, fail),
             Pat::Reference { pattern, .. } => {
                 let (referent, referent_ty) = deref_place(place, ty);
@@ -2948,7 +2948,7 @@ impl<'a> Lowerer<'a> {
                 let (referent, referent_ty) = deref_place(&place, &ty);
                 self.bind_pattern_at(inner, referent, referent_ty, mutable)
             }
-            Pat::Or(..) | Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } => {}
+            Pat::Or(..) | Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } | Pat::Splice(..) => {}
             Pat::Struct { fields, .. } => {
                 let Type::Struct(name, args) = strip_borrow(&ty).clone() else {
                     panic!("struct pattern against a non-struct value")
@@ -4038,7 +4038,7 @@ fn pattern_binds(pattern: &Pat) -> bool {
         }
         Pat::Struct { fields, .. } => fields.iter().any(|(_, pattern)| pattern_binds(pattern)),
         Pat::Reference { pattern, .. } => pattern_binds(pattern),
-        Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } => false,
+        Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Range { .. } | Pat::Splice(..) => false,
     }
 }
 
