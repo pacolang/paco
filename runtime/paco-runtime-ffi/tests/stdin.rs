@@ -25,17 +25,25 @@ fn read(entry: unsafe extern "C" fn(*mut PacoStr) -> i32) -> String {
     }
 }
 
+/// A file under the temp directory, removed when dropped: when the test
+/// returns and when a panic unwinds through it.
+struct ScratchFile(std::path::PathBuf);
+
+impl Drop for ScratchFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Runs `test` as a child with `input` on stdin; returns what it printed.
 fn run_child(test: &str, input: &[u8], from_file: bool) -> String {
     let mut command = Command::new(std::env::current_exe().expect("the test binary has a path"));
     command.args(["--exact", test, "--nocapture", "--test-threads=1"]).env("PACO_STDIN_CHILD", "1");
     let output = if from_file {
-        let path = std::env::temp_dir().join(format!("paco-stdin-{}-{test}", std::process::id()));
-        std::fs::write(&path, input).expect("the input file is writable");
-        let file = std::fs::File::open(&path).expect("the input file was just written");
-        let output = command.stdin(file).output().expect("the test binary runs again as a child");
-        std::fs::remove_file(path).expect("the input file was just written");
-        output
+        let path = ScratchFile(std::env::temp_dir().join(format!("paco-stdin-{}-{test}", std::process::id())));
+        std::fs::write(&path.0, input).expect("the input file is writable");
+        let file = std::fs::File::open(&path.0).expect("the input file was just written");
+        command.stdin(file).output().expect("the test binary runs again as a child")
     } else {
         let mut child = command
             .stdin(Stdio::piped())

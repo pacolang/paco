@@ -5,23 +5,14 @@
 //! into the package cache the way a prior `paco get` would have left it —
 //! `paco fix` itself only edits `paco.mod`/sources; it does not fetch).
 
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, process::Command};
 
 use paco_driver::{
     manifest,
     pkg_cache::{self, RefKind},
 };
 
-fn temp_dir(name: &str) -> PathBuf {
-    let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    dir.push(format!("paco_fix_{}_{}_{}", name, std::process::id(), suffix));
-    fs::create_dir_all(&dir).expect("temp dir should be creatable");
-    dir
-}
+use crate::scratch;
 
 fn git(dir: &std::path::Path, args: &[&str]) {
     let output =
@@ -84,8 +75,8 @@ methods<T: Numeric + Add, const D: int...> Tensor<T, D...> {
 
 const FAKE_MATH_MODULE: &str = "pub fn value() -> i64 { 9 }\n";
 
-fn throwaway_repo(name: &str, module_file_name: &str, module_source: &str) -> PathBuf {
-    let dir = temp_dir(name);
+fn throwaway_repo(name: &str, module_file_name: &str, module_source: &str) -> scratch::Scratch {
+    let dir = scratch::dir(name);
     git(&dir, &["init", "--quiet"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
@@ -98,12 +89,12 @@ fn throwaway_repo(name: &str, module_file_name: &str, module_source: &str) -> Pa
 }
 
 /// A throwaway local git repository standing in for `github.com/pacolang/tensor`.
-fn throwaway_tensor_repo(name: &str) -> PathBuf {
+fn throwaway_tensor_repo(name: &str) -> scratch::Scratch {
     throwaway_repo(name, "tensor.paco", FAKE_TENSOR_MODULE)
 }
 
 /// A throwaway local git repository standing in for `github.com/pacolang/math`.
-fn throwaway_math_repo(name: &str) -> PathBuf {
+fn throwaway_math_repo(name: &str) -> scratch::Scratch {
     throwaway_repo(name, "math.paco", FAKE_MATH_MODULE)
 }
 
@@ -146,8 +137,8 @@ fn prefetch_library(
 #[test]
 fn fix_rewrites_an_aliased_import_and_adds_the_dependency() {
     let repo = throwaway_math_repo("aliased_repo");
-    let cache_root = temp_dir("aliased_cache");
-    let program_dir = temp_dir("aliased_program");
+    let cache_root = scratch::dir("aliased_cache");
+    let program_dir = scratch::dir("aliased_program");
     prefetch_library("github.com/pacolang/math", &repo, &cache_root, &program_dir);
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
     fs::write(program_dir.join("main.paco"), "use stdlib::math as m;\n\nfn main() {\n    print(m::value())\n}\n")
@@ -183,17 +174,13 @@ fn fix_rewrites_an_aliased_import_and_adds_the_dependency() {
         "expected no warnings after `paco fix`: {}",
         String::from_utf8_lossy(&check.stderr)
     );
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn fix_rewrites_a_numerics_import_the_qualifier_and_the_add_call() {
     let repo = throwaway_tensor_repo("numerics_repo");
-    let cache_root = temp_dir("numerics_cache");
-    let program_dir = temp_dir("numerics_program");
+    let cache_root = scratch::dir("numerics_cache");
+    let program_dir = scratch::dir("numerics_program");
     prefetch_library("github.com/pacolang/tensor", &repo, &cache_root, &program_dir);
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
     fs::write(
@@ -216,18 +203,14 @@ fn fix_rewrites_a_numerics_import_the_qualifier_and_the_add_call() {
     assert!(run.status.success(), "paco run failed after `paco fix`: {}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "4\n");
     assert!(run.stderr.is_empty(), "expected no warnings after `paco fix`: {}", String::from_utf8_lossy(&run.stderr));
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn fix_adds_a_dependency_for_each_moved_module_a_file_actually_uses() {
     let tensor_repo = throwaway_tensor_repo("multi_tensor_repo");
     let math_repo = throwaway_math_repo("multi_math_repo");
-    let cache_root = temp_dir("multi_cache");
-    let program_dir = temp_dir("multi_program");
+    let cache_root = scratch::dir("multi_cache");
+    let program_dir = scratch::dir("multi_program");
     prefetch_library("github.com/pacolang/tensor", &tensor_repo, &cache_root, &program_dir);
     prefetch_library("github.com/pacolang/math", &math_repo, &cache_root, &program_dir);
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
@@ -265,16 +248,11 @@ fn fix_adds_a_dependency_for_each_moved_module_a_file_actually_uses() {
     let run = paco().arg("run").arg(program_dir.join("main.paco")).env("PACO_PKG_CACHE", &cache_root).output().unwrap();
     assert!(run.status.success(), "paco run failed after `paco fix`: {}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout), "13\n");
-
-    let _ = fs::remove_dir_all(&tensor_repo);
-    let _ = fs::remove_dir_all(&math_repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn fix_leaves_a_generic_receivers_same_named_method_untouched() {
-    let program_dir = temp_dir("generic_receiver");
+    let program_dir = scratch::dir("generic_receiver");
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
     let source = "trait Addable {\n    fn add(&self, other: &Self) -> Self;\n}\n\nfn f<T: Addable>(a: T, b: T) -> T {\n    a.add(&b)\n}\n\nfn main() {}\n";
     fs::write(program_dir.join("main.paco"), source).unwrap();
@@ -290,15 +268,13 @@ fn fix_leaves_a_generic_receivers_same_named_method_untouched() {
         manifest_text, "module = \"example.com/myprogram\"\n",
         "no moved import means no dependency should be added"
     );
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn fix_is_idempotent() {
     let repo = throwaway_tensor_repo("idempotent_repo");
-    let cache_root = temp_dir("idempotent_cache");
-    let program_dir = temp_dir("idempotent_program");
+    let cache_root = scratch::dir("idempotent_cache");
+    let program_dir = scratch::dir("idempotent_program");
     prefetch_library("github.com/pacolang/tensor", &repo, &cache_root, &program_dir);
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
     fs::write(
@@ -326,8 +302,4 @@ fn fix_is_idempotent() {
     let manifest_twice = fs::read_to_string(program_dir.join("paco.mod")).unwrap();
     assert_eq!(fixed_once, fixed_twice);
     assert_eq!(manifest_once, manifest_twice);
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }

@@ -1,18 +1,9 @@
-use std::{fs, path::PathBuf};
+use std::fs;
 
 use clap::Parser;
 use paco_driver::{Cli, run};
 
-fn temp_dir(name: &str) -> PathBuf {
-    let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    dir.push(format!("paco_test_command_{name}_{}_{suffix}", std::process::id()));
-    fs::create_dir_all(&dir).expect("temp dir should be creatable");
-    dir
-}
+use crate::scratch;
 
 /// unit-testing task 5.1: discovery finds every `_test.paco` file in the
 /// project (both a `src/`-style colocated one and a `tests/`-located one),
@@ -20,7 +11,7 @@ fn temp_dir(name: &str) -> PathBuf {
 /// directory entirely.
 #[test]
 fn discovery_finds_every_test_file_in_the_project_and_nothing_outside_it() {
-    let dir = temp_dir("discovery");
+    let dir = scratch::dir("discovery");
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::create_dir_all(dir.join("tests")).unwrap();
     fs::write(dir.join("src/amount.paco"), "pub fn value() -> i64 { 1 }\n").unwrap();
@@ -38,7 +29,7 @@ fn discovery_finds_every_test_file_in_the_project_and_nothing_outside_it() {
     // A `_test.paco` file that sits entirely outside this project's own
     // directory: if discovery ever reached it, its distinct, impossible-to-
     // pass assertion would show up in the report below.
-    let outside = temp_dir("discovery_outside");
+    let outside = scratch::dir("discovery_outside");
     fs::write(outside.join("rogue_test.paco"), "#[test]\nfn rogue() {\n    panic(\"should never run\");\n}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "test", dir.to_str().unwrap()]).unwrap();
@@ -48,9 +39,6 @@ fn discovery_finds_every_test_file_in_the_project_and_nothing_outside_it() {
     assert!(output.stdout.contains("integration_case"), "{}", output.stdout);
     assert!(!output.stdout.contains("rogue"), "{}", output.stdout);
     assert!(output.stdout.contains("2 passed; 0 failed"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
-    let _ = fs::remove_dir_all(&outside);
 }
 
 /// unit-testing task 5.2 / spec scenario "One panicking test does not stop
@@ -58,7 +46,7 @@ fn discovery_finds_every_test_file_in_the_project_and_nothing_outside_it() {
 /// three are still reported, the panicking one as a failure.
 #[test]
 fn a_panicking_test_does_not_stop_its_siblings_from_being_reported() {
-    let dir = temp_dir("panic_siblings");
+    let dir = scratch::dir("panic_siblings");
     fs::write(
         dir.join("three_test.paco"),
         r#"#[test]
@@ -85,8 +73,6 @@ fn third() {
     assert!(error.contains("third ... ok"), "{error}");
     assert!(error.contains("boom"), "{error}");
     assert!(error.contains("2 passed; 1 failed"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// unit-testing task 5.3: exact reported counts and a non-zero exit
@@ -95,7 +81,7 @@ fn third() {
 /// mix, plus the failing test's panic message shown.
 #[test]
 fn reports_exact_counts_and_the_failing_panic_message_and_fails_the_command() {
-    let dir = temp_dir("counts");
+    let dir = scratch::dir("counts");
     fs::write(
         dir.join("mix_test.paco"),
         r#"use stdlib::test;
@@ -121,30 +107,26 @@ fn fails() {
     assert!(error.contains("passes ... ok"), "{error}");
     assert!(error.contains("one is not two"), "{error}");
     assert!(error.contains("test result: FAILED. 1 passed; 1 failed"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// unit-testing task 5.3, the passing half: a project where every test
 /// passes reports zero failures and succeeds (`run` returns `Ok`).
 #[test]
 fn a_project_where_every_test_passes_succeeds_with_zero_failures() {
-    let dir = temp_dir("all_pass");
+    let dir = scratch::dir("all_pass");
     fs::write(dir.join("ok_test.paco"), "#[test]\nfn works() {\n}\n").unwrap();
 
     let cli = Cli::try_parse_from(["paco", "test", dir.to_str().unwrap()]).unwrap();
     let output = run(cli).unwrap_or_else(|error| panic!("expected success: {error}"));
 
     assert!(output.stdout.contains("test result: ok. 1 passed; 0 failed"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// unit-testing task 5.4 / spec scenario "Filtering by name": only test
 /// functions whose name contains the given substring run.
 #[test]
 fn filtering_by_name_substring_only_runs_matching_test_functions() {
-    let dir = temp_dir("filter");
+    let dir = scratch::dir("filter");
     fs::write(
         dir.join("many_test.paco"),
         r#"#[test]
@@ -165,8 +147,6 @@ fn beta_case() {
     assert!(output.stdout.contains("running 1 test\n"), "{}", output.stdout);
     assert!(output.stdout.contains("alpha_case"), "{}", output.stdout);
     assert!(!output.stdout.contains("beta_case"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// unit-testing task 5.5: `paco test` wired end-to-end through
@@ -174,7 +154,7 @@ fn beta_case() {
 /// backends (skipped for LLVM in a build without the `llvm` feature).
 #[test]
 fn wired_end_to_end_on_a_real_fixture_project_on_both_backends() {
-    let dir = temp_dir("wired");
+    let dir = scratch::dir("wired");
     fs::write(
         dir.join("wired_test.paco"),
         "use stdlib::test;\n\n#[test]\nfn check() {\n    test::assert_eq(1 + 1, 2, \"m\");\n}\n",
@@ -190,8 +170,6 @@ fn wired_end_to_end_on_a_real_fixture_project_on_both_backends() {
         let llvm_output = run(llvm).unwrap_or_else(|error| panic!("llvm `paco test` failed: {error}"));
         assert!(llvm_output.stdout.contains("test result: ok. 1 passed; 0 failed"), "{}", llvm_output.stdout);
     }
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// unit-testing task 4.1's own visibility rule, exercised for the first
@@ -200,7 +178,7 @@ fn wired_end_to_end_on_a_real_fixture_project_on_both_backends() {
 /// the same visibility error an external consumer would, not success.
 #[test]
 fn a_tests_directory_file_calling_a_private_function_is_a_visibility_error() {
-    let dir = temp_dir("tests_visibility");
+    let dir = scratch::dir("tests_visibility");
     fs::create_dir_all(dir.join("tests")).unwrap();
     fs::write(dir.join("amount.paco"), "fn helper() -> i64 { 1 }\n").unwrap();
     fs::write(
@@ -213,8 +191,6 @@ fn a_tests_directory_file_calling_a_private_function_is_a_visibility_error() {
     let error = run(cli).unwrap_err();
 
     assert!(error.contains("PACO-E0333"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// Section 6 smoke-test fixture (`src/foo.paco` + `src/foo_test.paco` +
@@ -230,7 +206,7 @@ fn a_tests_directory_file_calling_a_private_function_is_a_visibility_error() {
 /// own `use src::amount;` above — no special-casing of the name `src`).
 #[test]
 fn a_project_using_a_src_directory_resolves_tests_use_paths_through_it() {
-    let dir = temp_dir("src_dir");
+    let dir = scratch::dir("src_dir");
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::create_dir_all(dir.join("tests")).unwrap();
     fs::write(
@@ -255,8 +231,6 @@ fn a_project_using_a_src_directory_resolves_tests_use_paths_through_it() {
     assert!(output.stdout.contains("sees_private_secret"), "{}", output.stdout);
     assert!(output.stdout.contains("uses_only_pub_items"), "{}", output.stdout);
     assert!(output.stdout.contains("2 passed; 0 failed"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 const BENCH_AND_TEST: &str = r#"fn work() -> i64 {
@@ -281,7 +255,7 @@ fn a_bench(b: &mut Bencher) {
 /// ones, and still compiles the benchmark with `Bencher` in scope.
 #[test]
 fn bench_flag_runs_only_benchmarks_and_plain_test_only_tests() {
-    let dir = temp_dir("bench_and_test");
+    let dir = scratch::dir("bench_and_test");
     fs::write(dir.join("work_test.paco"), BENCH_AND_TEST).unwrap();
 
     let cli = Cli::try_parse_from(["paco", "test", "--bench", dir.to_str().unwrap()]).unwrap();
@@ -299,15 +273,13 @@ fn bench_flag_runs_only_benchmarks_and_plain_test_only_tests() {
     assert!(tested.stdout.contains("test work_test.paco::a_test ... ok"), "{}", tested.stdout);
     assert!(tested.stdout.contains("1 passed; 0 failed"), "{}", tested.stdout);
     assert!(!tested.stdout.contains("a_bench"), "{}", tested.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// A benchmark that panics, or never calls `b.iter`, is reported as a
 /// failure without stopping the benchmarks after it.
 #[test]
 fn a_failing_benchmark_does_not_stop_the_next_one() {
-    let dir = temp_dir("bench_failures");
+    let dir = scratch::dir("bench_failures");
     fs::write(
         dir.join("benches_test.paco"),
         r#"#[bench]
@@ -336,15 +308,13 @@ fn c_measures(b: &mut Bencher) {
     assert!(error.contains("the benchmark never called `b.iter`"), "{error}");
     assert!(error.contains("c_measures ... ") && error.contains(" ns/iter ("), "{error}");
     assert!(error.contains("1 passed; 2 failed"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// `#[should_panic]` inverts a test's outcome: it passes when its task
 /// panics and fails, saying so, when it returns.
 #[test]
 fn a_should_panic_test_passes_only_when_it_panics() {
-    let dir = temp_dir("should_panic");
+    let dir = scratch::dir("should_panic");
     fs::write(
         dir.join("div_test.paco"),
         r#"fn divide(a: i64, b: i64) -> i64 {
@@ -373,14 +343,12 @@ fn never_panics() {
     assert!(error.contains("never_panics ... FAILED"), "{error}");
     assert!(error.contains("returned without panicking, but it is tagged `#[should_panic]`"), "{error}");
     assert!(error.contains("1 passed; 1 failed"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 /// Spec §12's example, as written there, passes.
 #[test]
 fn the_spec_test_example_passes() {
-    let dir = temp_dir("spec_example");
+    let dir = scratch::dir("spec_example");
     fs::write(
         dir.join("math_test.paco"),
         r#"use stdlib::test;
@@ -411,6 +379,4 @@ fn tests_divide_by_zero() {
     let output = run(cli).unwrap_or_else(|error| panic!("expected both tests to pass: {error}"));
 
     assert!(output.stdout.contains("test result: ok. 2 passed; 0 failed"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }

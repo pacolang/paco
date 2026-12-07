@@ -196,10 +196,28 @@ fn string_helpers_follow_utf8_boundaries() {
     }
 }
 
+/// A directory under the temp directory, removed when dropped: when the test
+/// returns and when a panic unwinds through it.
+struct ScratchDir(std::path::PathBuf);
+
+impl ScratchDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("paco-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch directory should be creatable");
+        ScratchDir(dir)
+    }
+}
+
+impl Drop for ScratchDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn read_to_string_rejects_invalid_utf8_and_missing_files() {
-    let dir = std::env::temp_dir().join(format!("paco-helpers-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = ScratchDir::new("helpers");
+    let dir = &scratch.0;
     let good = dir.join("good.txt");
     let bad = dir.join("bad.txt");
     std::fs::write(&good, "olá").unwrap();
@@ -218,13 +236,12 @@ fn read_to_string_rejects_invalid_utf8_and_missing_files() {
         assert_eq!(paco_fs_read_to_string(&str_of(dir.join("none").to_str().unwrap().as_bytes()), &mut out), 0);
         assert_eq!(paco_fs_read_to_string(&str_of(b"a\0b"), &mut out), 0);
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn write_string_creates_or_replaces_a_file_and_rejects_bad_paths() {
-    let dir = std::env::temp_dir().join(format!("paco-write-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let scratch = ScratchDir::new("write");
+    let dir = &scratch.0;
     let file = dir.join("out.txt");
     let path = file.to_str().unwrap().as_bytes();
     // SAFETY: every argument is `str_of` over a live byte string.
@@ -237,7 +254,6 @@ fn write_string_creates_or_replaces_a_file_and_rejects_bad_paths() {
         assert_eq!(paco_fs_write_string(&str_of(dir.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
         assert_eq!(paco_fs_write_string(&str_of(b"a\0b"), &str_of(b"x")), 0);
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

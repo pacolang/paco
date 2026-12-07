@@ -1,22 +1,15 @@
 //! Diagnostics for dereferencing borrows, tuple destructuring, and names
 //! of modules reached only through another module's imports.
 
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{Cli, run};
 
+use crate::scratch::write_temp_paco;
+
 fn check(name: &str, source: &str) -> Result<paco_driver::DriverOutput, String> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    let file: PathBuf = std::env::temp_dir().join(format!("paco_deref_{name}_{}_{nanos}.paco", std::process::id()));
-    fs::write(&file, source).expect("test source should be writable");
-    let result = run(Cli::try_parse_from(["paco", "check", file.to_str().expect("temp path should be UTF-8")])
-        .expect("command line should parse"));
-    let _ = fs::remove_file(&file);
-    result
+    let file = write_temp_paco(name, source);
+    run(Cli::try_parse_from(["paco", "check", file.to_str().expect("temp path should be UTF-8")])
+        .expect("command line should parse"))
 }
 
 #[test]

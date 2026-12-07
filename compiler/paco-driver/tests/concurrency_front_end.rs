@@ -1,7 +1,7 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{DriverOutput, run};
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn check_rejects_yield_outside_an_iter_fn() {
@@ -528,18 +528,4 @@ fn main() {
 fn check_rejects_an_unannotated_closure_parameter_that_is_never_called() {
     let error = check_source("closure_param_uninferred", "fn main() { let f = |x| x; }").unwrap_err();
     assert!(error.contains("PACO-E0335"), "{error}");
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_concurrency_front_end_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

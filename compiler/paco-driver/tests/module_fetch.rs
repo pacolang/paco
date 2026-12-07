@@ -1,4 +1,4 @@
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, process::Command};
 
 use clap::Parser;
 use paco_driver::{
@@ -7,16 +7,7 @@ use paco_driver::{
     run,
 };
 
-fn temp_dir(name: &str) -> PathBuf {
-    let mut dir = std::env::temp_dir();
-    let suffix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    dir.push(format!("paco_module_fetch_{}_{}_{}", name, std::process::id(), suffix));
-    fs::create_dir_all(&dir).expect("temp dir should be creatable");
-    dir
-}
+use crate::scratch;
 
 fn git(dir: &std::path::Path, args: &[&str]) {
     let output =
@@ -27,8 +18,8 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 /// A throwaway local git repository (standing in for a remote one, no
 /// network needed) with `src/<name>.paco` for each of `files`, tagged
 /// `tag`.
-fn throwaway_dependency_repo(name: &str, tag: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = temp_dir(name);
+fn throwaway_dependency_repo(name: &str, tag: &str, files: &[(&str, &str)]) -> scratch::Scratch {
+    let dir = scratch::dir(name);
     git(&dir, &["init", "--quiet"]);
     git(&dir, &["config", "user.email", "test@example.com"]);
     git(&dir, &["config", "user.name", "Test"]);
@@ -44,20 +35,18 @@ fn throwaway_dependency_repo(name: &str, tag: &str, files: &[(&str, &str)]) -> P
 
 #[test]
 fn get_with_no_manifest_present_is_a_clear_error_not_a_panic() {
-    let dir = temp_dir("no_manifest");
+    let dir = scratch::dir("no_manifest");
     let manifest_path = dir.join("paco.mod");
 
     let cli = Cli::try_parse_from(["paco", "get", manifest_path.to_str().unwrap()]).unwrap();
     let error = run(cli).unwrap_err();
 
     assert!(error.contains("paco.mod"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn get_with_a_malformed_manifest_is_a_named_error_not_a_panic() {
-    let dir = temp_dir("malformed_manifest");
+    let dir = scratch::dir("malformed_manifest");
     let manifest_path = dir.join("paco.mod");
     fs::write(&manifest_path, "this is not valid toml =\n").unwrap();
 
@@ -65,13 +54,11 @@ fn get_with_a_malformed_manifest_is_a_named_error_not_a_panic() {
     let error = run(cli).unwrap_err();
 
     assert!(!error.is_empty());
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn get_with_no_dependencies_writes_an_empty_lock_file() {
-    let dir = temp_dir("empty_deps");
+    let dir = scratch::dir("empty_deps");
     let manifest_path = dir.join("paco.mod");
     fs::write(&manifest_path, "module = \"example.com/myproject\"\n").unwrap();
 
@@ -80,26 +67,22 @@ fn get_with_no_dependencies_writes_an_empty_lock_file() {
 
     let lock = fs::read_to_string(dir.join("paco.lock")).unwrap();
     assert!(lock.is_empty());
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mod_tidy_with_no_manifest_present_is_a_clear_error_not_a_panic() {
-    let dir = temp_dir("tidy_no_manifest");
+    let dir = scratch::dir("tidy_no_manifest");
     let manifest_path = dir.join("paco.mod");
 
     let cli = Cli::try_parse_from(["paco", "mod", "tidy", manifest_path.to_str().unwrap()]).unwrap();
     let error = run(cli).unwrap_err();
 
     assert!(error.contains("paco.mod"), "{error}");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mod_tidy_reports_an_unused_manifest_entry() {
-    let dir = temp_dir("tidy_unused");
+    let dir = scratch::dir("tidy_unused");
     let manifest_path = dir.join("paco.mod");
     fs::write(
         &manifest_path,
@@ -113,13 +96,11 @@ fn mod_tidy_reports_an_unused_manifest_entry() {
 
     assert!(output.stdout.contains("unused dependency"), "{}", output.stdout);
     assert!(output.stdout.contains("example.com/team/json"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mod_tidy_reports_a_used_dependency_missing_from_the_manifest() {
-    let dir = temp_dir("tidy_undeclared");
+    let dir = scratch::dir("tidy_undeclared");
     let manifest_path = dir.join("paco.mod");
     fs::write(&manifest_path, "module = \"example.com/myproject\"\n").unwrap();
     fs::write(dir.join("main.paco"), "use example.com/team/json;\n\nfn main() {}\n").unwrap();
@@ -128,13 +109,11 @@ fn mod_tidy_reports_a_used_dependency_missing_from_the_manifest() {
     let output = run(cli).unwrap_or_else(|error| panic!("`paco mod tidy` failed: {error}"));
 
     assert!(output.stdout.contains("undeclared dependency"), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn mod_tidy_reports_nothing_when_every_dependency_is_used() {
-    let dir = temp_dir("tidy_clean");
+    let dir = scratch::dir("tidy_clean");
     let manifest_path = dir.join("paco.mod");
     fs::write(
         &manifest_path,
@@ -147,8 +126,6 @@ fn mod_tidy_reports_nothing_when_every_dependency_is_used() {
     let output = run(cli).unwrap_or_else(|error| panic!("`paco mod tidy` failed: {error}"));
 
     assert!(output.stdout.is_empty(), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 // --- End-to-end domain-shaped `use` resolution (git-module-fetch 6.2) ---
@@ -171,8 +148,8 @@ fn paco() -> Command {
 fn a_fetched_dependencys_item_is_usable_after_use() {
     let repo =
         throwaway_dependency_repo("e2e_single_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 42 }\n")]);
-    let cache_root = temp_dir("e2e_single_cache");
-    let program_dir = temp_dir("e2e_single_program");
+    let cache_root = scratch::dir("e2e_single_cache");
+    let program_dir = scratch::dir("e2e_single_program");
 
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
@@ -209,10 +186,6 @@ fn a_fetched_dependencys_item_is_usable_after_use() {
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 // --- Compiler version range (git-module-fetch 6b.2) ---
@@ -228,8 +201,8 @@ fn a_dependency_requiring_a_newer_compiler_fails_before_compiling() {
     git(&repo, &["commit", "--quiet", "-m", "add paco.mod"]);
     git(&repo, &["tag", "-f", "v1.0.0"]);
 
-    let cache_root = temp_dir("e2e_version_cache");
-    let program_dir = temp_dir("e2e_version_program");
+    let cache_root = scratch::dir("e2e_version_cache");
+    let program_dir = scratch::dir("e2e_version_program");
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
         "example.com/team/json",
@@ -273,18 +246,14 @@ fn a_dependency_requiring_a_newer_compiler_fails_before_compiling() {
     assert!(stderr.contains("example.com/team/json"), "{stderr}");
     assert!(stderr.contains(">=0.4"), "{stderr}");
     assert!(stderr.contains("0.3.2"), "{stderr}");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn no_paco_field_anywhere_builds_with_no_version_check() {
     let repo =
         throwaway_dependency_repo("e2e_no_range_repo", "v1.0.0", &[("json.paco", "pub fn value() -> i64 { 7 }\n")]);
-    let cache_root = temp_dir("e2e_no_range_cache");
-    let program_dir = temp_dir("e2e_no_range_program");
+    let cache_root = scratch::dir("e2e_no_range_cache");
+    let program_dir = scratch::dir("e2e_no_range_program");
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
         "example.com/team/json",
@@ -325,10 +294,6 @@ fn no_paco_field_anywhere_builds_with_no_version_check() {
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "7\n");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
@@ -338,8 +303,8 @@ fn each_module_in_a_multi_module_dependency_is_independently_importable() {
         "v1.0.0",
         &[("a.paco", "pub fn value() -> i64 { 1 }\n"), ("b.paco", "pub fn value() -> i64 { 2 }\n")],
     );
-    let cache_root = temp_dir("e2e_multi_cache");
-    let program_dir = temp_dir("e2e_multi_program");
+    let cache_root = scratch::dir("e2e_multi_cache");
+    let program_dir = scratch::dir("e2e_multi_program");
 
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
@@ -376,10 +341,6 @@ fn each_module_in_a_multi_module_dependency_is_independently_importable() {
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 // --- Extended dependency sources: local paths and untagged git refs
@@ -397,7 +358,7 @@ fn each_module_in_a_multi_module_dependency_is_independently_importable() {
 
 #[test]
 fn a_path_dependency_produces_no_paco_lock_entry() {
-    let program_dir = temp_dir("path_no_lock");
+    let program_dir = scratch::dir("path_no_lock");
     let local_dir = program_dir.join("local");
     fs::create_dir_all(local_dir.join("src")).unwrap();
     fs::write(local_dir.join("src").join("local.paco"), "pub fn value() -> i64 { 1 }\n").unwrap();
@@ -412,13 +373,11 @@ fn a_path_dependency_produces_no_paco_lock_entry() {
 
     let lock = fs::read_to_string(program_dir.join("paco.lock")).unwrap();
     assert!(lock.is_empty(), "a path dependency must produce no paco.lock entry: {lock}");
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn a_path_dependency_resolves_and_runs_with_no_paco_get_and_no_cache() {
-    let program_dir = temp_dir("path_e2e");
+    let program_dir = scratch::dir("path_e2e");
     let local_dir = program_dir.join("local");
     fs::create_dir_all(local_dir.join("src")).unwrap();
     fs::write(local_dir.join("src").join("local.paco"), "pub fn value() -> i64 { 9 }\n").unwrap();
@@ -443,16 +402,14 @@ fn a_path_dependency_resolves_and_runs_with_no_paco_get_and_no_cache() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "9\n");
     assert!(!unused_cache_dir.exists());
     assert!(!program_dir.join("paco.lock").exists());
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn a_branch_dependencys_item_is_usable_after_use() {
     let repo = throwaway_dependency_repo("branch_e2e_repo", "v1.0.0", &[("dev.paco", "pub fn value() -> i64 { 5 }\n")]);
     git(&repo, &["branch", "dev"]);
-    let cache_root = temp_dir("branch_e2e_cache");
-    let program_dir = temp_dir("branch_e2e_program");
+    let cache_root = scratch::dir("branch_e2e_cache");
+    let program_dir = scratch::dir("branch_e2e_program");
 
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
@@ -486,18 +443,14 @@ fn a_branch_dependencys_item_is_usable_after_use() {
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn a_rev_dependencys_item_is_usable_after_use() {
     let repo = throwaway_dependency_repo("rev_e2e_repo", "v1.0.0", &[("pinned.paco", "pub fn value() -> i64 { 6 }\n")]);
     let commit = git::resolve_ref(&repo, "HEAD").unwrap();
-    let cache_root = temp_dir("rev_e2e_cache");
-    let program_dir = temp_dir("rev_e2e_program");
+    let cache_root = scratch::dir("rev_e2e_cache");
+    let program_dir = scratch::dir("rev_e2e_program");
 
     let fetched = pkg_cache::fetch_into_cache(
         &cache_root,
@@ -535,15 +488,11 @@ fn a_rev_dependencys_item_is_usable_after_use() {
 
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "6\n");
-
-    let _ = fs::remove_dir_all(&repo);
-    let _ = fs::remove_dir_all(&cache_root);
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn mod_tidy_recognizes_every_dependency_kind_as_declared_and_satisfied() {
-    let program_dir = temp_dir("tidy_all_kinds");
+    let program_dir = scratch::dir("tidy_all_kinds");
     fs::create_dir_all(program_dir.join("local").join("src")).unwrap();
     fs::write(
         program_dir.join("paco.mod"),
@@ -569,8 +518,6 @@ fn mod_tidy_recognizes_every_dependency_kind_as_declared_and_satisfied() {
     let output = run(cli).unwrap_or_else(|error| panic!("`paco mod tidy` failed: {error}"));
 
     assert!(output.stdout.is_empty(), "{}", output.stdout);
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
@@ -610,7 +557,7 @@ fn a_tag_only_manifest_and_lockfile_round_trip_unchanged() {
 /// exist: nothing about it should ever be consulted.
 #[test]
 fn a_program_with_no_paco_mod_and_no_domain_shaped_use_paths_is_entirely_unaffected() {
-    let dir = temp_dir("no_impact");
+    let dir = scratch::dir("no_impact");
     fs::write(dir.join("a.paco"), "pub fn double(x: i64) -> i64 { x * 2 }\n").unwrap();
     fs::write(dir.join("b.paco"), "use a;\n\nfn main() {\n    print(a::double(21))\n}\n").unwrap();
     let unused_cache_dir = dir.join("this-directory-does-not-exist").join("pkg-cache");
@@ -621,8 +568,6 @@ fn a_program_with_no_paco_mod_and_no_domain_shaped_use_paths_is_entirely_unaffec
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
     assert!(!unused_cache_dir.exists(), "an unaffected program must never touch the package cache");
     assert!(!dir.join("paco.lock").exists(), "an unaffected program must never write a lock file");
-
-    let _ = fs::remove_dir_all(&dir);
 }
 
 // --- `extract-domain-libraries` task 4.1: the `stdlib::numerics`/`stdlib::math`/
@@ -698,7 +643,7 @@ fn write_fake_library_path_dependency(
 
 #[test]
 fn old_numerics_import_with_the_dependency_declared_builds_runs_and_warns() {
-    let program_dir = temp_dir("moved_declared");
+    let program_dir = scratch::dir("moved_declared");
     write_fake_library_path_dependency(&program_dir, "github.com/pacolang/tensor", FAKE_TENSOR_MODULE, "tensor.paco");
     fs::write(
         program_dir.join("main.paco"),
@@ -714,13 +659,11 @@ fn old_numerics_import_with_the_dependency_declared_builds_runs_and_warns() {
     assert!(stderr.contains("use github.com/pacolang/tensor;"), "{stderr}");
     assert!(stderr.contains("tensor::"), "{stderr}");
     assert!(stderr.contains("deprecated"), "{stderr}");
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn old_blas_import_without_the_dependency_declared_is_a_build_error() {
-    let program_dir = temp_dir("moved_undeclared");
+    let program_dir = scratch::dir("moved_undeclared");
     fs::write(program_dir.join("paco.mod"), "module = \"example.com/myprogram\"\n").unwrap();
     fs::write(program_dir.join("main.paco"), "use stdlib::blas;\n\nfn main() {}\n").unwrap();
 
@@ -730,13 +673,11 @@ fn old_blas_import_without_the_dependency_declared_is_a_build_error() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("use github.com/pacolang/blas;"), "{stderr}");
     assert!(stderr.contains("paco get github.com/pacolang/blas"), "{stderr}");
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 #[test]
 fn unmoved_std_modules_are_unaffected_by_the_alias_table() {
-    let program_dir = temp_dir("unmoved_unaffected");
+    let program_dir = scratch::dir("unmoved_unaffected");
     // No `paco.mod` at all -- `stdlib::string` must resolve exactly as before.
     fs::write(
         program_dir.join("main.paco"),
@@ -749,8 +690,6 @@ fn unmoved_std_modules_are_unaffected_by_the_alias_table() {
     assert!(output.status.success(), "paco run failed: {}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n");
     assert!(output.stderr.is_empty(), "{}", String::from_utf8_lossy(&output.stderr));
-
-    let _ = fs::remove_dir_all(&program_dir);
 }
 
 // --- `extract-domain-libraries` task 4.4: the release scenario ---
@@ -775,7 +714,7 @@ fn unmoved_std_modules_are_unaffected_by_the_alias_table() {
 
 #[test]
 fn old_numerics_import_with_no_manifest_at_all_still_builds_and_warns() {
-    let program_dir = temp_dir("release_scenario_no_manifest");
+    let program_dir = scratch::dir("release_scenario_no_manifest");
     fs::write(
         program_dir.join("main.paco"),
         "use stdlib::numerics;\n\nfn main() {\n    let t = numerics::Tensor<f32, 2, 2>::zeros();\n    print(t.len())\n}\n",
@@ -790,6 +729,4 @@ fn old_numerics_import_with_no_manifest_at_all_still_builds_and_warns() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("use github.com/pacolang/tensor;"), "{stderr}");
     assert!(stderr.contains("deprecated"), "{stderr}");
-
-    let _ = fs::remove_dir_all(&program_dir);
 }

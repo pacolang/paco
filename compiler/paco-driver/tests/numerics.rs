@@ -17,15 +17,10 @@ fn cases() -> Vec<PathBuf> {
     cases
 }
 
-fn copy_to_temp(case: &std::path::Path) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
+fn copy_to_temp(case: &std::path::Path) -> crate::scratch::Scratch {
     let name = case.file_name().expect("case directory should have a name").to_string_lossy();
-    let path = std::env::temp_dir().join(format!("paco_numerics_{name}_{}_{nanos}.paco", std::process::id()));
-    fs::copy(case.join("input.paco"), &path).expect("conformance input should be copyable");
-    path
+    let source = fs::read_to_string(case.join("input.paco")).expect("conformance input should be readable");
+    crate::scratch::write_temp_paco(&format!("numerics-{name}"), &source)
 }
 
 #[cfg_attr(not(feature = "llvm"), ignore = "needs the LLVM backend (the `llvm` feature)")]
@@ -40,8 +35,6 @@ fn run_cases_build_and_print_their_expected_output() {
             .unwrap_or_else(|error| panic!("`paco build` failed for {}: {error}", case.display()));
         let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
         let output = Command::new(&binary).output().unwrap();
-        let _ = fs::remove_file(&binary);
-        let _ = fs::remove_file(&file);
         assert!(output.status.success(), "{} exited with {:?}", case.display(), output.status);
         assert_eq!(
             String::from_utf8_lossy(&output.stdout).replace(&file.display().to_string(), "input.paco"),
@@ -63,7 +56,6 @@ fn fail_cases_are_rejected_by_build_without_a_binary() {
             .expect_err(&format!("{} should not build", case.display()));
         let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
         assert!(!binary.exists(), "{} produced a binary", case.display());
-        let _ = fs::remove_file(&file);
         let expected = fs::read_to_string(case.join("expected.stderr")).unwrap();
         let code = expected.split(['[', ']']).nth(1).expect("expected.stderr names a code");
         assert!(error.contains(code), "{}: expected {code}, got {error}", case.display());
@@ -75,7 +67,6 @@ fn check_reports_a_static_shape_mismatch_at_the_call() {
     let case = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/numerics/shape_mismatch_static");
     let file = copy_to_temp(&case);
     let result = run(Cli::try_parse_from(["paco", "check", file.to_str().unwrap()]).unwrap());
-    let _ = fs::remove_file(&file);
     let error = result.expect_err("a shape mismatch must fail `paco check`");
     assert!(error.contains("PACO-E0336"), "{error}");
     assert!(error.contains(":15:11: shape mismatch: dimension 0 expected `768`, found `512`"), "{error}");
@@ -90,8 +81,6 @@ fn a_dim_parameter_is_instantiated_once_for_every_extent() {
     run(Cli::try_parse_from(["paco", "build", file.to_str().unwrap()]).unwrap()).unwrap();
     let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
     let data = fs::read(&binary).unwrap();
-    let _ = fs::remove_file(&binary);
-    let _ = fs::remove_file(&file);
     let object = object::File::parse(&*data).unwrap();
     let prefix = if object.format() == object::BinaryFormat::MachO { "_" } else { "" };
     let instances: Vec<String> = object

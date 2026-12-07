@@ -3,10 +3,12 @@
 //! unrelated-memory reads, per the spec delta's own memory-safety
 //! requirement.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::process::Command;
 
 use clap::Parser;
 use paco_driver::{Cli, run};
+
+use crate::scratch::write_temp_paco;
 
 const SOURCE: &str = r#"
 fn main() {
@@ -39,20 +41,4 @@ fn an_out_of_bounds_index_panics_instead_of_reading_unrelated_memory_when_compil
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(":4:11: index 5 out of bounds for length 3"), "{stderr}");
     assert!(output.stdout.is_empty());
-
-    let _ = fs::remove_file(&binary_path);
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_slice_bounds_check_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

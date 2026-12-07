@@ -1,14 +1,15 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use std::{fs, path::PathBuf};
 
 use clap::Parser;
 use paco_driver::{Cli, DriverOutput, run};
+
+use crate::scratch::{Scratch, write_temp_paco};
 
 const EXAMPLE_PATH: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/conformance/programs/http_server/input.paco");
@@ -65,7 +66,7 @@ fn main() {
     let _ = h2.join();
 }
 "#;
-    let binary = build("http_server_concurrency", source);
+    let (_source, binary) = build("http_server_concurrency", source);
     let (server, port, rest) = start(&binary);
 
     let mut slow = connect(port);
@@ -78,7 +79,6 @@ fn main() {
     assert_eq!(read_exactly(&mut slow, RESPONSE.len()), RESPONSE);
 
     let output = finish(server, rest);
-    let _ = fs::remove_file(&binary);
     assert_eq!(output, "");
 }
 
@@ -141,7 +141,7 @@ fn main() {
     print(failed);
 }
 "#;
-    let binary = build("stream_text_bytes_errors", source);
+    let (_source, binary) = build("stream_text_bytes_errors", source);
     let (server, port, rest) = start(&binary);
 
     let mut split = connect(port);
@@ -162,17 +162,18 @@ fn main() {
     drop(connect(port));
 
     let output = finish(server, rest);
-    let _ = fs::remove_file(&binary);
     assert_eq!(output, "éx\na<invalid data>\n2\nwrote\ntrue\n");
 }
 
 /// Builds `source` into a binary, so a test's timeouts don't cover compiling.
-fn build(name: &str, source: &str) -> PathBuf {
+/// The binary is built next to the source, in the returned scratch space.
+fn build(name: &str, source: &str) -> (Scratch, PathBuf) {
     let file = write_temp_paco(name, source);
     let cli =
         Cli::try_parse_from(["paco", "build", file.to_str().expect("a UTF-8 temp path")]).expect("valid arguments");
     run(cli).expect("the program should build");
-    file.with_extension(std::env::consts::EXE_EXTENSION)
+    let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
+    (file, binary)
 }
 
 /// Starts the server and reads the port it prints first. The rest of its
@@ -226,18 +227,4 @@ fn connect(port: u16) -> TcpStream {
             Err(error) => panic!("could not connect to the test server: {error}"),
         }
     }
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_http_server_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }
