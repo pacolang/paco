@@ -1,0 +1,80 @@
+trait Shape {
+    fn area(&self) -> f64;
+    fn name(&self) -> string;
+}
+
+trait Counter {
+    fn bump(&mut self, by: i64);
+    fn get(&self) -> i64;
+}
+
+struct Square {
+    s: f64,
+
+    fn area(&self) -> f64 { self.s * self.s }
+    fn name(&self) -> string { "square" }
+}
+
+struct Circle {
+    r: f64,
+
+    fn area(&self) -> f64 { 3.0 * self.r * self.r }
+    fn name(&self) -> string { "circle" }
+}
+
+struct Labelled<T> {
+    label: string,
+    value: T,
+
+    fn area(&self) -> f64 { 0.5 }
+    fn name(&self) -> string { self.label.clone() }
+}
+
+struct Tally {
+    n: i64,
+
+    fn bump(&mut self, by: i64) { self.n = self.n + by; }
+    fn get(&self) -> i64 { self.n }
+}
+
+fn total(shapes: &Vec<&dyn Shape>) -> f64 {
+    let mut sum = 0.0;
+    for shape in shapes {
+        sum = sum + shape.area();
+    }
+    sum
+}
+
+fn larger<'a>(a: &'a Square, b: &'a Circle) -> &'a dyn Shape {
+    if a.area() > b.area() {
+        return a;
+    }
+    b
+}
+
+fn bump_twice(counter: &mut dyn Counter) {
+    counter.bump(1);
+    counter.bump(2);
+}
+
+fn main() {
+    let square = Square { s: 2.0 };
+    let circle = Circle { r: 1.0 };
+    let labelled = Labelled { label: "labelled", value: 7 };
+    let mut shapes: Vec<&dyn Shape> = Vec::new();
+    shapes.push(&square);
+    shapes.push(&circle);
+    shapes.push(&labelled);
+    print(total(&shapes));
+    for shape in shapes {
+        print(shape.name());
+    }
+    let local: &dyn Shape = &circle;
+    print(local.area());
+    print(larger(&square, &circle).name());
+    let mut tally = Tally { n: 10 };
+    bump_twice(&mut tally);
+    let mut counters: Vec<&dyn Counter> = Vec::new();
+    counters.push(&tally);
+    print(counters[0].get());
+}

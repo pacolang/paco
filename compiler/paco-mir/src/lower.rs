@@ -3,6 +3,7 @@
 mod hash;
 mod named;
 mod overflow;
+mod vtable;
 
 use std::collections::HashMap;
 
@@ -561,6 +562,7 @@ fn mangle_type(ty: &Type) -> String {
         Type::Tuple(items) => format!("tuple_{}", items.iter().map(mangle_type).collect::<Vec<_>>().join("_")),
         Type::Borrow { mutable, ty } => format!("{}_{}", if *mutable { "refmut" } else { "ref" }, mangle_type(ty)),
         Type::RawPointer { mutable, ty } => format!("{}_{}", if *mutable { "ptrmut" } else { "ptr" }, mangle_type(ty)),
+        Type::Dyn(name) => format!("dyn_{name}"),
         Type::Generic(name) => format!("generic_{name}"),
         Type::Dim(paco_types::Dim::Dyn) => "dyn".to_string(),
         Type::Dim(paco_types::Dim::Const(expr)) => match expr.as_lit() {
@@ -659,6 +661,9 @@ struct Lowerer<'a> {
     /// by the copy of the target that reads it, so `v[next()] += 1` calls
     /// `next` once.
     evaluated_places: HashMap<*const Expr, Place>,
+    /// The coerced expression being lowered as its own `&T`, before the
+    /// vtable is attached.
+    uncoerced: Option<*const Expr>,
 }
 
 impl<'a> Lowerer<'a> {
@@ -700,6 +705,7 @@ impl<'a> Lowerer<'a> {
             evaluated: HashMap::new(),
             source_text,
             evaluated_places: HashMap::new(),
+            uncoerced: None,
         }
     }
 
@@ -973,7 +979,8 @@ impl<'a> Lowerer<'a> {
                             return;
                         }
                     };
-                    let ty = self.type_of(value);
+                    let ty =
+                        if self.typed.coercion(value).is_some() { paco_types::dyn_pair() } else { self.type_of(value) };
                     let rvalue = self.lower_rvalue(value);
                     let local = self.declare_local(Some(name), ty, let_stmt.mutable);
                     self.at(expr_span(value), |this| this.push(Statement::Assign(Place::Local(local), rvalue)));
@@ -3079,6 +3086,12 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_operand(&mut self, expr: &Expr) -> Operand {
+        let typed = self.typed;
+        if let Some(trait_name) = typed.coercion(expr)
+            && self.uncoerced != Some(expr as *const Expr)
+        {
+            return self.lower_dyn_coercion(expr, trait_name);
+        }
         self.at(expr_span(expr), |this| this.lower_operand_at(expr))
     }
 
@@ -3207,6 +3220,12 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_rvalue(&mut self, expr: &Expr) -> Rvalue {
+        let typed = self.typed;
+        if let Some(trait_name) = typed.coercion(expr)
+            && self.uncoerced != Some(expr as *const Expr)
+        {
+            return Rvalue::Use(self.lower_dyn_coercion(expr, trait_name));
+        }
         self.at(expr_span(expr), |this| this.lower_rvalue_at(expr))
     }
 
@@ -3495,6 +3514,9 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_method_call(&mut self, receiver: &Expr, method: &str, args: &[Expr], call_expr: &Expr) -> Operand {
+        if let Some(trait_name) = vtable::dyn_trait_of(&self.symbolic_type_of(receiver)).map(str::to_string) {
+            return self.lower_dyn_method_call(receiver, &trait_name, method, args, call_expr);
+        }
         self.lower_method_call_with(receiver, method, args, call_expr, false, None)
     }
 

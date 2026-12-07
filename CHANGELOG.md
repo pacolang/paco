@@ -40,6 +40,9 @@ language and the toolchain do as a whole is in the README and
 - `Mutex::update` and `RwLock::update`, which run a closure on `&mut` the
   value with the lock held, so concurrent read-modify-writes lose no update
   ([#206](https://github.com/pacolang/paco/issues/206)).
+- `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
+  `T` has the trait's methods, and a method call on it goes through a vtable
+  ([#176](https://github.com/pacolang/paco/issues/176)).
 
 ### Changed
 
@@ -93,7 +96,8 @@ Open in the First beta milestone when this release was cut:
 
 - A directory is not a module: `use util;` reads only `util.paco`
   ([#175](https://github.com/pacolang/paco/issues/175)).
-- `dyn Trait` is not implemented
+- `dyn Trait` works only behind `&` and `&mut`: `Rc<dyn Trait>` and
+  `Arc<dyn Trait>` are not implemented
   ([#176](https://github.com/pacolang/paco/issues/176)).
 - `&pat` and `&mut pat` patterns don't parse
   ([#108](https://github.com/pacolang/paco/issues/108)).
