@@ -835,6 +835,25 @@ fn parser_parses_raw_pointer_types() {
 }
 
 #[test]
+fn parser_parses_dyn_trait_types() {
+    let module = parse_source("fn f(a: &dyn Shape, b: &mut dyn geo::Shape) { }");
+
+    let Item::Fn(function) = &module.items[0] else {
+        panic!("expected function item");
+    };
+    let dyn_path = |ty: &Ty| match ty {
+        Ty::Borrow { ty, .. } => match ty.as_ref() {
+            Ty::Dyn { trait_path, .. } => Some(trait_path.join("::")),
+            _ => None,
+        },
+        _ => None,
+    };
+    assert_eq!(dyn_path(&function.params[0].ty).as_deref(), Some("Shape"));
+    assert!(matches!(&function.params[1].ty, Ty::Borrow { mutable: true, .. }));
+    assert_eq!(dyn_path(&function.params[1].ty).as_deref(), Some("geo::Shape"));
+}
+
+#[test]
 fn parser_rejects_a_raw_pointer_without_const_or_mut() {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", "fn f(a: *i64) { }");
