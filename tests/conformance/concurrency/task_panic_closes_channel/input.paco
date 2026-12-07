@@ -1,0 +1,23 @@
+fn produce(tx: Sender<i64>) {
+    let first = tx.send(10);
+    let second = tx.send(20);
+    panic("producer failed");
+}
+
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 4);
+    let producer = spawn produce(tx);
+    let mut total: i64 = 0;
+    let mut open = true;
+    while open {
+        match rx.recv() {
+            Result::Ok(value) => total = total + value,
+            Result::Err(e) => open = false,
+        }
+    }
+    print(total);
+    match producer.join() {
+        Ok(value) => print("ok"),
+        Err(e) => print(e.message),
+    }
+}

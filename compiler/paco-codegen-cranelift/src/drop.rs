@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use cranelift_codegen::ir::condcodes::IntCC;
 use cranelift_codegen::ir::{AbiParam, AtomicRmwOp, InstBuilder, MemFlagsData, Signature, UserFuncName, Value, types};
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{FuncId, Linkage, Module};
 
 use paco_mir::glue::{
@@ -83,10 +83,16 @@ pub fn build_glue<M: Module>(
             ctx.func.name = UserFuncName::user(0, func_id.as_u32());
             {
                 let mut builder = FunctionBuilder::new(&mut ctx.func, &mut fb_ctx);
-                let mut emitter = Emitter { module, glue: &glue, layouts, free, malloc, handles: &handles };
                 let entry = builder.create_block();
                 builder.append_block_params_for_function_params(entry);
                 builder.switch_to_block(entry);
+                let cleanup = is_drop.then(|| {
+                    let entered = builder.declare_var(types::I8);
+                    let no = builder.ins().iconst(types::I8, 0);
+                    builder.def_var(entered, no);
+                    (crate::Unwinding::declare(module, builder.func), entered)
+                });
+                let mut emitter = Emitter { module, glue: &glue, layouts, free, malloc, handles: &handles, cleanup };
                 let addr = builder.block_params(entry)[0];
                 if is_drop {
                     if let Some(user) = user_drops.get(ty) {
@@ -107,6 +113,7 @@ pub fn build_glue<M: Module>(
                         }
                     }
                     emitter.drop_contents(&mut builder, ty, addr);
+                    emitter.leave_cleanup(&mut builder);
                 } else {
                     emitter.clone_contents(&mut builder, ty, addr);
                 }
@@ -128,13 +135,45 @@ struct Emitter<'a, 'l, M: Module> {
     free: FuncId,
     malloc: FuncId,
     handles: &'a HashMap<Type, (FuncId, FuncId)>,
+    /// In drop glue: once a drop it runs panics, the rest run as cleanup,
+    /// so a later `fn drop` doesn't stop at its first call. The variable is
+    /// set once this glue has entered cleanup.
+    cleanup: Option<(crate::Unwinding, Variable)>,
 }
 
 impl<M: Module> Emitter<'_, '_, M> {
     fn call(&mut self, builder: &mut FunctionBuilder, func_id: FuncId, args: &[Value]) -> Option<Value> {
         let func_ref = self.module.declare_func_in_func(func_id, builder.func);
         let call = builder.ins().call(func_ref, args);
+        if func_id != self.free {
+            self.enter_cleanup_if_unwinding(builder);
+        }
         builder.inst_results(call).first().copied()
+    }
+
+    fn enter_cleanup_if_unwinding(&self, builder: &mut FunctionBuilder) {
+        let Some((unwinding, entered)) = &self.cleanup else { return };
+        let enter = builder.create_block();
+        let resume = builder.create_block();
+        unwinding.branch(builder, enter, resume);
+        builder.switch_to_block(enter);
+        builder.ins().call(unwinding.begin, &[]);
+        let yes = builder.ins().iconst(types::I8, 1);
+        builder.def_var(*entered, yes);
+        builder.ins().jump(resume, &[]);
+        builder.switch_to_block(resume);
+    }
+
+    fn leave_cleanup(&self, builder: &mut FunctionBuilder) {
+        let Some((unwinding, entered)) = &self.cleanup else { return };
+        let leave = builder.create_block();
+        let done = builder.create_block();
+        let entered = builder.use_var(*entered);
+        builder.ins().brif(entered, leave, &[], done, &[]);
+        builder.switch_to_block(leave);
+        builder.ins().call(unwinding.end, &[]);
+        builder.ins().jump(done, &[]);
+        builder.switch_to_block(done);
     }
 
     fn each_owned_field(
@@ -235,6 +274,7 @@ impl<M: Module> Emitter<'_, '_, M> {
                 builder.switch_to_block(drop_captures);
                 let sig = builder.import_signature(glue_signature(self.module));
                 builder.ins().call_indirect(sig, drop_fn, &[env]);
+                self.enter_cleanup_if_unwinding(builder);
                 builder.ins().jump(free_env, &[]);
                 builder.switch_to_block(free_env);
                 self.call(builder, self.free, &[header]);

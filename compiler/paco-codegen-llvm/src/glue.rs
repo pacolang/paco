@@ -37,7 +37,12 @@ pub(crate) fn build(generator: &mut Generator<'_, '_, '_>, bodies: &[(String, Bo
             let entry = generator.block(function);
             generator.builder.position_at_end(entry);
             let address = function.get_first_param().expect("glue parameter").into_pointer_value();
-            let emitter = Emitter { generator, function, entry };
+            let entered = is_drop.then(|| {
+                let flag = generator.entry_alloca(entry, 1, 1);
+                generator.store(flag, 0, generator.i8().const_zero().into());
+                flag
+            });
+            let emitter = Emitter { generator, function, entry, entered };
             if is_drop {
                 if let Some(user) = user_drops.get(ty) {
                     match generator.layouts.live_offset(ty) {
@@ -48,15 +53,18 @@ pub(crate) fn build(generator: &mut Generator<'_, '_, '_>, bodies: &[(String, Bo
                             generator.branch_if(live, call, contents);
                             generator.builder.position_at_end(call);
                             generator.call(*user, &[address.into()]);
+                            emitter.after_call();
                             generator.builder.build_unconditional_branch(contents).expect("br");
                             generator.builder.position_at_end(contents);
                         }
                         None => {
                             generator.call(*user, &[address.into()]);
+                            emitter.after_call();
                         }
                     }
                 }
                 emitter.drop_contents(ty, address);
+                emitter.leave_cleanup();
             } else {
                 emitter.clone_contents(ty, address);
             }
@@ -69,9 +77,38 @@ struct Emitter<'g, 'ctx, 'm, 'a> {
     generator: &'g Generator<'ctx, 'm, 'a>,
     function: FunctionValue<'ctx>,
     entry: inkwell::basic_block::BasicBlock<'ctx>,
+    /// In drop glue: once a drop it runs panics, the rest run as cleanup, so
+    /// a later `fn drop` doesn't stop at its first call. Set once this glue
+    /// has entered cleanup.
+    entered: Option<PointerValue<'ctx>>,
 }
 
 impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
+    fn after_call(&self) {
+        let Some(entered) = self.entered else { return };
+        let g = self.generator;
+        let enter = g.block(self.function);
+        let resume = g.block(self.function);
+        g.branch_if_unwinding(enter, resume);
+        g.builder.position_at_end(enter);
+        g.call_cleanup("paco_rt_cleanup_begin");
+        g.store(entered, 0, g.i8().const_int(1, false).into());
+        g.builder.build_unconditional_branch(resume).expect("br");
+        g.builder.position_at_end(resume);
+    }
+
+    fn leave_cleanup(&self) {
+        let Some(entered) = self.entered else { return };
+        let g = self.generator;
+        let leave = g.block(self.function);
+        let done = g.block(self.function);
+        g.branch_if(g.load(g.i8().into(), entered, 0).into_int_value(), leave, done);
+        g.builder.position_at_end(leave);
+        g.call_cleanup("paco_rt_cleanup_end");
+        g.builder.build_unconditional_branch(done).expect("br");
+        g.builder.position_at_end(done);
+    }
+
     fn glue_fn(&self, ty: &Type, is_drop: bool) -> Option<FunctionValue<'ctx>> {
         self.generator.glue.get(ty).map(|&(drop, clone)| if is_drop { drop } else { clone })
     }
@@ -81,6 +118,7 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
         for (field_ty, offset) in fields {
             if let Some(function) = self.glue_fn(&field_ty, is_drop) {
                 g.call(function, &[g.offset(address, offset as i64).into()]);
+                self.after_call();
             }
         }
     }
@@ -128,6 +166,7 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
         g.builder.position_at_end(body);
         let offset = g.builder.build_int_mul(current, g.int(elem_size as i64), "").expect("mul");
         g.call(function, &[g.offset_by(data, offset).into()]);
+        self.after_call();
         let next = g.builder.build_int_add(current, g.int(1), "").expect("add");
         g.store(counter, 0, next.into());
         g.builder.build_unconditional_branch(header).expect("br");
@@ -169,6 +208,7 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
         if let Some((_, release)) = handle_fns(ty, g.layouts) {
             let handle = g.load(g.i64().into(), address, 0);
             g.call_runtime(release, &[handle], None);
+            self.after_call();
             return;
         }
         match ty {
@@ -183,6 +223,7 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
                     g.builder.position_at_end(drop_captures);
                     let glue_type = g.context.void_type().fn_type(&[g.ptr().into()], false);
                     g.builder.build_indirect_call(glue_type, drop_fn, &[env.into()], "").expect("call");
+                    self.after_call();
                     g.builder.build_unconditional_branch(free_env).expect("br");
                     g.builder.position_at_end(free_env);
                     g.call_runtime("paco_free", &[header.into()], None);
@@ -205,6 +246,7 @@ impl<'ctx> Emitter<'_, 'ctx, '_, '_> {
                         && let Some(inner_drop) = args.first().and_then(|inner| self.glue_fn(inner, true))
                     {
                         g.call(inner_drop, &[g.offset(cell, i64::from(CELL_VALUE_OFFSET)).into()]);
+                        self.after_call();
                     }
                     g.call_runtime("paco_free", &[cell.into()], None);
                 });

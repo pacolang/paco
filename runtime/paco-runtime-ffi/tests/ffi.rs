@@ -268,16 +268,24 @@ fn run_child(test: &str) -> std::process::Output {
         .expect("the test binary runs again as a child")
 }
 
+/// Ends a child as `paco_rt_main` does once a compiled `main` returns
+/// unwinding: with 101, if the panic was recorded with `message`.
+fn exit_unwinding(message: &str) -> ! {
+    let recorded = paco_runtime::take_unwinding();
+    std::process::exit(if recorded.as_deref() == Some(message) { 101 } else { 1 })
+}
+
 #[test]
-fn panic_flushes_stdout_reports_the_location_and_exits_101() {
+fn panic_flushes_stdout_reports_the_location_and_records_the_panic() {
     if std::env::var_os("PACO_PANIC_CHILD").is_some() {
         paco_print_int(7);
         let message = paco_str("boom");
         // SAFETY: `message` covers a live `&'static str`, and the file name is
         // a NUL-terminated literal.
         unsafe { paco_rt_panic(&message, c"input.paco".as_ptr(), 3, 5, 0, 0) };
+        exit_unwinding("boom");
     }
-    let output = run_child("panic_flushes_stdout_reports_the_location_and_exits_101");
+    let output = run_child("panic_flushes_stdout_reports_the_location_and_records_the_panic");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(101), "{stderr}");
     assert!(stderr.contains("panic at input.paco:3:5: boom\n"), "{stderr}");
@@ -289,6 +297,7 @@ fn bounds_panics_name_the_index_and_length() {
     if std::env::var_os("PACO_PANIC_CHILD").is_some() {
         // SAFETY: the file name is a NUL-terminated literal.
         unsafe { paco_rt_panic_bounds(5, 3, c"input.paco".as_ptr(), 4, 7, 0, 0) };
+        exit_unwinding("index 5 out of bounds for length 3");
     }
     let output = run_child("bounds_panics_name_the_index_and_length");
     let stderr = String::from_utf8_lossy(&output.stderr);

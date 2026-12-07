@@ -700,7 +700,65 @@ impl PanicData<'_> {
             function: own.filter(|_| debug).map(|id| module.declare_func_in_func(id, builder.func)),
             frame_pointers: debug,
             here: std::cell::Cell::new(start),
+            unwinding: Unwinding::declare(module, builder.func),
+            unwind: builder.create_block(),
+            unwind_used: std::cell::Cell::new(false),
+            cleaning: std::cell::Cell::new(false),
         }
+    }
+}
+
+/// The runtime's unwinding state, as one function sees it (#144): a panic
+/// returns to its caller with the task marked unwinding, and every frame
+/// checks after each call whether to run its drops and return too.
+pub(crate) struct Unwinding {
+    /// `paco_rt_unwinding_count`: how many tasks unwind right now, so the
+    /// common case costs a load.
+    count: GlobalValue,
+    unwinding: FuncRef,
+    pub(crate) begin: FuncRef,
+    pub(crate) end: FuncRef,
+}
+
+impl Unwinding {
+    pub(crate) fn declare<M: Module>(module: &mut M, func: &mut cranelift_codegen::ir::Function) -> Self {
+        let count = module
+            .declare_data("paco_rt_unwinding_count", Linkage::Import, true, false)
+            .unwrap_or_else(|error| panic!("failed to declare `paco_rt_unwinding_count`: {error}"));
+        let count = module.declare_data_in_func(count, func);
+        let mut declare = |name: &str, returns: &[types::Type]| {
+            let mut sig = module.make_signature();
+            sig.returns.extend(returns.iter().map(|ty| AbiParam::new(*ty)));
+            let func_id = module
+                .declare_function(name, Linkage::Import, &sig)
+                .unwrap_or_else(|error| panic!("failed to declare `{name}`: {error}"));
+            module.declare_func_in_func(func_id, func)
+        };
+        Unwinding {
+            count,
+            unwinding: declare("paco_rt_unwinding", &[types::I32]),
+            begin: declare("paco_rt_cleanup_begin", &[]),
+            end: declare("paco_rt_cleanup_end", &[]),
+        }
+    }
+
+    /// Branches to `unwinding` when the running task unwinds a panic, else
+    /// to `otherwise`.
+    pub(crate) fn branch(
+        &self,
+        builder: &mut FunctionBuilder,
+        unwinding: cranelift_codegen::ir::Block,
+        otherwise: cranelift_codegen::ir::Block,
+    ) {
+        let ask = builder.create_block();
+        builder.set_cold_block(ask);
+        let address = builder.ins().symbol_value(types::I64, self.count);
+        let count = builder.ins().load(types::I32, MemFlagsData::trusted(), address, 0);
+        builder.ins().brif(count, ask, &[], otherwise, &[]);
+        builder.switch_to_block(ask);
+        let call = builder.ins().call(self.unwinding, &[]);
+        let answer = builder.inst_results(call)[0];
+        builder.ins().brif(answer, unwinding, &[], otherwise, &[]);
     }
 }
 
@@ -715,10 +773,27 @@ struct PanicSites {
     function: Option<FuncRef>,
     frame_pointers: bool,
     here: std::cell::Cell<Location>,
+    unwinding: Unwinding,
+    /// Runs the drops the function owes and returns, for a task unwinding.
+    unwind: cranelift_codegen::ir::Block,
+    unwind_used: std::cell::Cell<bool>,
+    /// Set while the unwind block is emitted: its drops check nothing.
+    cleaning: std::cell::Cell<bool>,
 }
 
 impl PanicSites {
-    /// Calls `entry` with `leading` and the current location; never returns.
+    /// Leaves for the unwind block if the task is unwinding.
+    fn check_unwinding(&self, builder: &mut FunctionBuilder) {
+        if self.cleaning.get() {
+            return;
+        }
+        let resume = builder.create_block();
+        self.unwinding.branch(builder, self.unwind, resume);
+        builder.switch_to_block(resume);
+        self.unwind_used.set(true);
+    }
+
+    /// Calls `entry` with `leading` and the current location, then unwinds.
     fn call(&self, builder: &mut FunctionBuilder, entry: FuncRef, leading: &[Value]) {
         let (file, line, column, _) = self.here.get();
         let file = match file {
@@ -738,7 +813,9 @@ impl PanicSites {
         };
         let args: Vec<Value> = leading.iter().copied().chain([file, line, column, frame, function]).collect();
         builder.ins().call(entry, &args);
-        builder.ins().trap(PACO_TRAP);
+        debug_assert!(!self.cleaning.get(), "the unwind block never panics");
+        self.unwind_used.set(true);
+        builder.ins().jump(self.unwind, &[]);
     }
 
     /// Panics with `message` when `condition` is non-zero.
@@ -866,9 +943,37 @@ fn compile_function_with<M: Module>(
             &body.return_ty,
         );
     }
+    if cx.panics.unwind_used.get() {
+        compile_unwind_block(&mut builder, &cx);
+    }
 
     builder.seal_all_blocks();
     builder.finalize(module.target_config());
+}
+
+/// The block a frame leaves through while its task unwinds: it drops what
+/// the frame still owns, as cleanup, and returns.
+fn compile_unwind_block(builder: &mut FunctionBuilder, cx: &Ctx) {
+    let unwinding = &cx.panics.unwinding;
+    builder.switch_to_block(cx.panics.unwind);
+    builder.set_cold_block(cx.panics.unwind);
+    cx.panics.cleaning.set(true);
+    builder.ins().call(unwinding.begin, &[]);
+    drop_all_owned(builder, cx);
+    builder.ins().call(unwinding.end, &[]);
+    // The caller is unwinding too, and never reads what this returns.
+    match (cx.sret_addr, clif_type(&cx.body.return_ty)) {
+        (Some(sret_addr), _) => builder.ins().return_(&[sret_addr]),
+        (None, None) => builder.ins().return_(&[]),
+        (None, Some(ty)) => {
+            let placeholder = match ty {
+                types::F32 => builder.ins().f32const(0.0),
+                types::F64 => builder.ins().f64const(0.0),
+                _ => builder.ins().iconst(ty, 0),
+            };
+            builder.ins().return_(&[placeholder])
+        }
+    };
 }
 
 /// Where each of `body`'s locals lives: nowhere for a unit, a stack slot for
@@ -948,7 +1053,7 @@ fn compile_statement<M: Module>(
                 call_void(module, builder, "paco_free", &[boxed]);
             }
         }
-        Statement::Drop(Place::Local(local)) => drop_local_if_owned(builder, *local, cx),
+        Statement::Drop(Place::Local(local)) => drop_local_if_owned(builder, *local, cx, true),
         Statement::Drop(_) | Statement::StorageDead(_) => {}
     }
 }
@@ -1281,7 +1386,9 @@ fn compile_owned_as(builder: &mut FunctionBuilder, operand: &Operand, expected: 
     compile_owned_operand(builder, operand, cx)
 }
 
-fn drop_local_if_owned(builder: &mut FunctionBuilder, local: paco_mir::Local, cx: &Ctx) {
+/// Drops `local` if it owns a value. A drop that panics unwinds right after
+/// unless `then_unwind` is false, for a caller that checks later itself.
+fn drop_local_if_owned(builder: &mut FunctionBuilder, local: paco_mir::Local, cx: &Ctx, then_unwind: bool) {
     let Some(flag) = cx.flags[local.0 as usize] else { return };
     let owned = builder.use_var(flag);
     let drop_block = builder.create_block();
@@ -1292,6 +1399,9 @@ fn drop_local_if_owned(builder: &mut FunctionBuilder, local: paco_mir::Local, cx
     let value = read_place(builder, &Place::Local(local), cx);
     drop_value(builder, &ty, value, cx);
     cx.set_flag(builder, local, false);
+    if then_unwind {
+        cx.panics.check_unwinding(builder);
+    }
     builder.ins().jump(done, &[]);
     builder.switch_to_block(done);
 }
@@ -1461,9 +1571,13 @@ fn read_place(builder: &mut FunctionBuilder, place: &Place, cx: &Ctx) -> Value {
 fn write_place(builder: &mut FunctionBuilder, place: &Place, value: Value, cx: &Ctx) {
     match place {
         Place::Local(local) => {
-            drop_local_if_owned(builder, *local, cx);
+            drop_local_if_owned(builder, *local, cx, false);
             write_place_unowned(builder, place, value, cx);
             cx.set_flag(builder, *local, true);
+            // After the write, so a drop that panicked doesn't lose `value`.
+            if cx.flags[local.0 as usize].is_some() {
+                cx.panics.check_unwinding(builder);
+            }
         }
         Place::Field { .. } | Place::VariantField { .. } | Place::Index { .. } | Place::Deref { .. } => {
             let (addr, ty) = place_address(builder, place, cx);
@@ -1475,8 +1589,11 @@ fn write_place(builder: &mut FunctionBuilder, place: &Place, value: Value, cx: &
                     builder.ins().load(clif_ty, MemFlagsData::trusted(), addr, 0)
                 };
                 drop_value(builder, &ty, old, cx);
+                store_field(builder, value, &ty, addr, 0, cx.layouts);
+                cx.panics.check_unwinding(builder);
+            } else {
+                store_field(builder, value, &ty, addr, 0, cx.layouts);
             }
-            store_field(builder, value, &ty, addr, 0, cx.layouts);
         }
     }
 }
@@ -1838,6 +1955,46 @@ fn checked_int_op(
     }
 }
 
+/// A call to a Paco or foreign function by name, then the unwinding check.
+fn compile_direct_call<M: Module>(
+    module: &mut M,
+    builder: &mut FunctionBuilder,
+    name: &str,
+    args: &[Operand],
+    destination: Option<&Place>,
+    cx: &Ctx,
+    func_ids: &HashMap<String, FuncId>,
+) {
+    let func_id = *func_ids.get(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
+    let func_ref = module.declare_func_in_func(func_id, builder.func);
+    let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
+    if let Some(place) = destination {
+        let result_ty = place_ty(place, cx);
+        if is_real_aggregate(&result_ty, cx.layouts) {
+            let (size, align) = aggregate_layout_size_align(&result_ty, cx);
+            arg_values.push(allocate_stack_slot(builder, size, align));
+        }
+    }
+    let callee_params = cx.params.get(name);
+    for (index, arg) in args.iter().enumerate() {
+        let param_ty = callee_params.and_then(|params| params.get(index));
+        let auto_ref =
+            matches!(param_ty, Some(Type::Borrow { .. })) && !matches!(operand_ty(arg, cx), Type::Borrow { .. });
+        let value = if let Some(param_ty) = param_ty.filter(|_| !auto_ref) {
+            compile_owned_as(builder, arg, param_ty, cx)
+        } else {
+            compile_operand(builder, arg, cx)
+        };
+        arg_values.push(value);
+    }
+    let call = builder.ins().call(func_ref, &arg_values);
+    cx.panics.check_unwinding(builder);
+    if let Some(place) = destination {
+        let result = builder.inst_results(call)[0];
+        write_place(builder, place, result, cx);
+    }
+}
+
 fn compile_terminator<M: Module>(
     module: &mut M,
     builder: &mut FunctionBuilder,
@@ -1878,33 +2035,7 @@ fn compile_terminator<M: Module>(
                 let place = destination.as_ref().expect("`slice_as_ptr`/`slice_as_mut_ptr` always return a value");
                 compile_slice_as_ptr_call(builder, args, place, cx);
             } else {
-                let func_id = *func_ids.get(&target.0).unwrap_or_else(|| panic!("undeclared function `{}`", target.0));
-                let func_ref = module.declare_func_in_func(func_id, builder.func);
-                let mut arg_values: Vec<Value> = Vec::with_capacity(args.len() + 1);
-                if let Some(place) = destination {
-                    let result_ty = place_ty(place, cx);
-                    if is_real_aggregate(&result_ty, cx.layouts) {
-                        let (size, align) = aggregate_layout_size_align(&result_ty, cx);
-                        arg_values.push(allocate_stack_slot(builder, size, align));
-                    }
-                }
-                let callee_params = cx.params.get(&target.0);
-                for (index, arg) in args.iter().enumerate() {
-                    let param_ty = callee_params.and_then(|params| params.get(index));
-                    let auto_ref = matches!(param_ty, Some(Type::Borrow { .. }))
-                        && !matches!(operand_ty(arg, cx), Type::Borrow { .. });
-                    let value = if let Some(param_ty) = param_ty.filter(|_| !auto_ref) {
-                        compile_owned_as(builder, arg, param_ty, cx)
-                    } else {
-                        compile_operand(builder, arg, cx)
-                    };
-                    arg_values.push(value);
-                }
-                let call = builder.ins().call(func_ref, &arg_values);
-                if let Some(place) = destination {
-                    let result = builder.inst_results(call)[0];
-                    write_place(builder, place, result, cx);
-                }
+                compile_direct_call(module, builder, &target.0, args, destination.as_ref(), cx, func_ids);
             }
             builder.ins().jump(clif_blocks[block_index(*resume)], &[]);
         }
@@ -1985,6 +2116,7 @@ fn compile_call_indirect<M: Module>(
     }
     let sig_ref = builder.import_signature(sig);
     let call = builder.ins().call_indirect(sig_ref, callee, &arg_values);
+    cx.panics.check_unwinding(builder);
     if let Some(place) = destination {
         let result = builder.inst_results(call)[0];
         write_place(builder, place, result, cx);
@@ -1993,7 +2125,7 @@ fn compile_call_indirect<M: Module>(
 
 fn drop_all_owned(builder: &mut FunctionBuilder, cx: &Ctx) {
     for index in (0..cx.body.locals.len()).rev() {
-        drop_local_if_owned(builder, paco_mir::Local(index as u32), cx);
+        drop_local_if_owned(builder, paco_mir::Local(index as u32), cx, true);
     }
 }
 
@@ -2304,6 +2436,7 @@ fn compile_cell_call<M: Module>(
                     && let Some(&(drop_ref, _)) = cx.glue_refs.get(&ty)
                 {
                     builder.ins().call(drop_ref, &[old]);
+                    cx.panics.check_unwinding(builder);
                 }
             }
         }

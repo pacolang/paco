@@ -325,42 +325,14 @@ pub struct GeneratorOpaque {
     _captures: Bytes,
 }
 
-/// # Safety
-/// `slot` points at the live `AtomicUsize` holding the `Yielder<bool, ()>`
-/// address of the generator coroutine running on this thread, and the
-/// caller runs on that coroutine.
-unsafe fn suspend_generator(slot: *const ()) {
-    // SAFETY: the caller guarantees `slot` points at a live `AtomicUsize`.
-    let yielder = unsafe { &*slot.cast::<AtomicUsize>() }.load(Ordering::Acquire) as *const Yielder<bool, ()>;
-    // SAFETY: the coroutine stores its `Yielder`'s address in the slot before
-    // running any code that can get here, and the `Yielder` lives in its
-    // initial frame until it returns; the caller runs on that coroutine.
-    unsafe { &*yielder }.suspend(());
-}
-
 impl GeneratorOpaque {
-    /// A panic in the generator's body is raised again in its caller.
+    /// A Paco panic in the body unwinds it to its end, which returns to the
+    /// caller, still unwinding.
     fn resume(&self, coroutine: &mut GenCoroutine, cancel: bool) -> std::thread::Result<CoroutineResult<(), ()>> {
         let slot: *const () = std::ptr::from_ref(self.yielder.as_ref()).cast();
         let outer = paco_runtime::replace_current_generator(slot);
-        // SAFETY: `self.yielder` is boxed and outlives the guard, and
-        // `coroutine`, resumed next, stores its `Yielder`'s address there
-        // before running anything else.
-        let isolated = unsafe { paco_runtime::isolate(slot, suspend_generator) };
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| coroutine.resume(cancel)));
-        drop(isolated);
         paco_runtime::replace_current_generator(outer);
-        if let Some(message) = paco_runtime::take_abandoned() {
-            // SAFETY: `abandon` suspended the generator for good from inside a
-            // Paco panic. Its stack holds Paco frames and the closure from
-            // `paco_rt_generator_new`, which owns nothing with a destructor;
-            // the Paco values are leaked, not dropped, and none is pinned or
-            // referenced by address from outside, so discarding the stack is a
-            // `mem::forget` of each (#144; corosensei's contract is stricter: no
-            // `Drop` values at all).
-            unsafe { coroutine.force_reset() };
-            panic::raise(message);
-        }
         outcome
     }
 }
@@ -380,9 +352,10 @@ impl Drop for GeneratorOpaque {
             // SAFETY: the generator is suspended inside
             // `paco_rt_generator_yield`, whose frame owns nothing with a
             // destructor (the yielded bytes went to `CURRENT_YIELD_BUF`), under
-            // Paco frames and the closure from `paco_rt_generator_new`, as in
-            // `resume`: discarding the stack leaks the Paco values and nothing
-            // on it is pinned or referenced by address from outside.
+            // Paco frames and the closure from `paco_rt_generator_new`, which
+            // hold no Rust value with a destructor: discarding the stack leaks
+            // the Paco values, and nothing on it is pinned or referenced by
+            // address from outside.
             unsafe { coroutine.force_reset() };
         }
     }
@@ -483,9 +456,10 @@ pub unsafe extern "C" fn paco_rt_generator_yield(elem: *const u8, elem_len: usiz
 
 /// Resumes `handle`. Returns `0` with `elem_out` filled (`elem_len` bytes)
 /// if the thunk yielded a value, `1` if the thunk ran to completion (no
-/// more values — every later call also returns `1`), `2` if the thunk
-/// panicked (also terminal — every later call returns `1`, matching a
-/// finished generator, since there is nothing left to resume).
+/// more values — every later call also returns `1`; a Paco panic ends it
+/// this way too, leaving the caller unwinding), `2` if a Rust panic ended the
+/// thunk (also terminal — every later call returns `1`, matching a finished
+/// generator, since there is nothing left to resume).
 ///
 /// # Safety
 /// `handle` must be a live pointer from [`paco_rt_generator_new`], and
@@ -500,7 +474,7 @@ pub unsafe extern "C" fn paco_rt_generator_next(
     // keeps the generator alive for this call.
     let handle = unsafe { &*handle };
     // A Rust panic in the body is caught inside `resume`, and a Paco panic
-    // leaves by abandoning the stack rather than unwinding through this frame.
+    // returns through this frame like any other end of the body.
     let mut guard = handle.coroutine.lock().expect("generator lock is never held across an unwinding panic");
     let Some(coroutine) = guard.as_mut() else {
         return 1;
