@@ -273,7 +273,9 @@ fn a_static_binary_runs_alone_in_an_empty_root() {
     let binary = build(&[], &input);
     let root = dir.path().join("root");
     fs::create_dir(&root).unwrap();
-    fs::copy(&binary, root.join("program")).unwrap();
+    // A hard link: a copy would hold a write fd that a process forked by
+    // another test thread inherits, so running it could fail with ETXTBSY (#234).
+    fs::hard_link(&binary, root.join("program")).unwrap();
     let output =
         Command::new("unshare").args(["--user", "--map-root-user", "chroot"]).arg(&root).arg("/program").output();
     match output {
