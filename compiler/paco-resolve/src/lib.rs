@@ -25,6 +25,7 @@ const PRELUDE_VALUES: &[&str] = &[
     "slice_of_zeros",
     "hash_of",
     "slice_sort_native",
+    "slice_take",
     "slice_as_ptr",
     "slice_as_mut_ptr",
     "ptr_null",

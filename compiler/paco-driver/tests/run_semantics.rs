@@ -403,3 +403,18 @@ fn u64_addition_still_detects_real_overflow_past_i64_max() {
     let error = run_err("fn main() { let big: u64 = -1 as u64; print(big + 1 as u64); }");
     assert!(error.contains("overflow"), "{error}");
 }
+
+#[test]
+fn vec_remove_and_insert_out_of_range_panic_with_the_index_and_length() {
+    let three = "let mut v: Vec<i64> = Vec::new(); v.push(1); v.push(2); v.push(3);";
+    for (call, message) in [
+        ("print(v.remove(3));", "index 3 out of bounds for length 3"),
+        ("print(v.remove(-1));", "index -1 out of bounds for length 3"),
+        ("v.insert(4, 0);", "index 4 out of bounds for length 3"),
+        ("v.truncate(-2);", "cannot truncate to negative length -2"),
+    ] {
+        let (_, stderr, status) = run_status(&format!("fn main() {{ {three} {call} }}"));
+        assert_eq!(status, Some(101), "{call}: {stderr}");
+        assert!(stderr.contains(message), "{call}: {stderr}");
+    }
+}

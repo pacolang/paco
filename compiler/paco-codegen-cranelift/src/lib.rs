@@ -1842,6 +1842,9 @@ fn compile_terminator<M: Module>(
             } else if target.0 == "slice_of_zeros" {
                 let place = destination.as_ref().expect("`slice_of_zeros` always returns a value");
                 compile_slice_of_zeros_call(module, builder, args, place, cx);
+            } else if target.0 == "slice_take" {
+                let place = destination.as_ref().expect("`slice_take` always returns a value");
+                compile_slice_take_call(builder, args, place, cx);
             } else if target.0 == "slice_as_ptr" || target.0 == "slice_as_mut_ptr" {
                 let place = destination.as_ref().expect("`slice_as_ptr`/`slice_as_mut_ptr` always return a value");
                 compile_slice_as_ptr_call(builder, args, place, cx);
@@ -2427,6 +2430,33 @@ fn compile_slice_as_ptr_call(builder: &mut FunctionBuilder, args: &[Operand], de
     let base_addr = compile_operand(builder, &args[0], cx);
     let data_ptr = builder.ins().load(types::I64, MemFlagsData::trusted(), base_addr, SLICE_DATA_OFFSET);
     write_place(builder, destination, data_ptr, cx);
+}
+
+/// `slice_take(xs, i)`: copies `xs[i]`'s bytes out without cloning them,
+/// then zeroes the slot, so the element has exactly one owner afterwards.
+fn compile_slice_take_call(builder: &mut FunctionBuilder, args: &[Operand], destination: &Place, cx: &Ctx) {
+    let elem_ty = slice_elem_of(&operand_ty(&args[0], cx));
+    let base_addr = compile_operand(builder, &args[0], cx);
+    let addr = compile_slice_element_address(builder, base_addr, &args[1], &elem_ty, cx);
+    let size = element_size(&elem_ty, cx);
+    let value = if is_real_aggregate(&elem_ty, cx.layouts) {
+        let (_, align) = layout_size_align(&elem_ty, cx.layouts);
+        let copy = allocate_stack_slot(builder, size, align);
+        copy_words(builder, addr, copy, size);
+        copy
+    } else {
+        let Some(clif_ty) = clif_type(&elem_ty) else { return };
+        builder.ins().load(clif_ty, MemFlagsData::trusted(), addr, 0)
+    };
+    let zero = builder.ins().iconst(types::I64, 0);
+    let zero_byte = builder.ins().iconst(types::I8, 0);
+    for offset in (0..size / 8).map(|word| word * 8) {
+        builder.ins().store(MemFlagsData::trusted(), zero, addr, offset as i32);
+    }
+    for offset in size / 8 * 8..size {
+        builder.ins().store(MemFlagsData::trusted(), zero_byte, addr, offset as i32);
+    }
+    write_place(builder, destination, value, cx);
 }
 
 fn block_index(id: BasicBlockId) -> usize {

@@ -1467,6 +1467,14 @@ it, and `k.clone()` keeps a copy when the key is needed again. `Vec<T>` and `[]T
 have `sort()` for `T: Ord` and `sort_by(compare)`, both stable and O(n log n);
 `sort()` orders floats by the IEEE total order.
 
+`Vec<T>` also has `pop() -> Option<T>`, `remove(i) -> T`, `insert(i, value)`,
+`truncate(len)`, `clear()`, `is_empty()`, `last() -> Option<T>` (a copy, like
+`get`) and, for `T: Eq`, `contains(&value)`. `pop` and `remove` move the element
+out to the caller, and `truncate` and `clear` drop what they remove, so each
+element is dropped exactly once. `remove` and `insert` shift the later elements
+and panic with the index and the length when `i` is out of range (`insert`
+accepts `i == len()`, which appends).
+
 A prelude name may be shadowed by a module-level declaration, and the local
 definition wins without a warning. The exception is the operator traits:
 shadowing `Add` does not change what `+` means, because the operator binds to the

@@ -11,10 +11,6 @@ looping
 close 1
 close 2
 close cell-1
-close v0
-close v1
-close v2
-close v3
 5
 end
 token dropped
