@@ -1305,9 +1305,7 @@ impl<'p, 'b> Machine<'p, 'b> {
             }
             "rt_wait_fd" => return Err(not_allowed("waiting on a file descriptor")),
             "rt_exit" => return Err(not_allowed("ending the process")),
-            "tcp_listen" | "TcpListener::accept" | "TcpStream::read" | "TcpStream::write" => {
-                return Err(not_allowed("network I/O"));
-            }
+            _ if name.starts_with("rt_tcp_") || name.starts_with("rt_net_") => return Err(not_allowed("network I/O")),
             "paco_rt_spawn" | "paco_rt_spawn_blocking" | "paco_rt_join" => return Err(not_allowed("spawning a task")),
             "paco_rt_channel"
             | "paco_rt_send"

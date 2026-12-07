@@ -1448,8 +1448,8 @@ problem the language creates.
 | Free functions | `print`, `panic` |
 
 Not in the prelude, and imported like anything else: `Duration` (`stdlib::time`),
-I/O (`stdlib::io`), maths (`stdlib::math`) and gradients (`stdlib::autodiff`). `Tensor`
-(`stdlib::numerics`), `Matrix` and `DataFrame` (`stdlib::math`) still ship inside
+I/O (`stdlib::io`), TCP sockets (`stdlib::net`), maths (`stdlib::math`) and gradients
+(`stdlib::autodiff`). `Tensor` (`stdlib::numerics`), `Matrix` and `DataFrame` (`stdlib::math`) still ship inside
 `stdlib` today, but are marked for extraction to official libraries outside `stdlib`
 (`github.com/pacolang/tensor`, `github.com/pacolang/math`) — RFC 0030 keeps them
 unprivileged, and a prelude entry is a privilege; see `docs/ecosystem.md` for

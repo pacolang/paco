@@ -21,7 +21,6 @@ const PRELUDE_VALUES: &[&str] = &[
     "Err",
     "channel",
     "spawn_blocking",
-    "tcp_listen",
     "slice_of_zeros",
     "hash_of",
     "slice_sort_native",
@@ -73,6 +72,14 @@ const PRELUDE_VALUES: &[&str] = &[
     "rt_wall_ns",
     "rt_wait_fd",
     "rt_exit",
+    "rt_tcp_listen",
+    "rt_tcp_port",
+    "rt_tcp_accept",
+    "rt_tcp_read",
+    "rt_tcp_read_string",
+    "rt_tcp_write",
+    "rt_net_error_kind",
+    "rt_net_error_message",
 ];
 
 pub fn resolve_module(module: &Module, reporter: &mut Reporter) -> Result<(), ResolveError> {

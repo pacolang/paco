@@ -200,7 +200,7 @@ const PANIC_MESSAGES: [&str; 10] = [
 ];
 
 /// The builtins a call to which becomes a call to the runtime's `paco_<name>`.
-const RUNTIME_INTRINSICS: [&str; 29] = [
+const RUNTIME_INTRINSICS: [&str; 37] = [
     "string_len_bytes",
     "string_next_char_boundary",
     "string_char_at",
@@ -230,6 +230,14 @@ const RUNTIME_INTRINSICS: [&str; 29] = [
     "rt_wall_ns",
     "rt_wait_fd",
     "rt_exit",
+    "rt_tcp_listen",
+    "rt_tcp_port",
+    "rt_tcp_accept",
+    "rt_tcp_read",
+    "rt_tcp_read_string",
+    "rt_tcp_write",
+    "rt_net_error_kind",
+    "rt_net_error_message",
 ];
 
 struct Frame<'ctx, 'b> {
@@ -1772,30 +1780,6 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             self.cell(frame, op, args, destination);
             return true;
         }
-        if let Some(entry) = network_entry(name) {
-            let first = if name == "tcp_listen" {
-                self.operand(frame, &args[0])
-            } else {
-                self.cell_pointer(frame, &args[0]).into()
-            };
-            match name {
-                "tcp_listen" | "TcpListener::accept" => {
-                    let handle = self.call_runtime(entry, &[first], Some(self.ptr().into())).expect("a handle");
-                    self.write_place(frame, destination.expect("returns a handle"), handle);
-                }
-                "TcpStream::read" => {
-                    let max_len = self.operand(frame, &args[1]);
-                    let out = self.entry_alloca(frame.entry, 16, 8);
-                    self.call_runtime(entry, &[first, max_len, out.into()], None);
-                    self.write_place(frame, destination.expect("returns a string"), out.into());
-                }
-                _ => {
-                    let text = self.as_ptr(self.operand(frame, &args[1]));
-                    self.call_runtime(entry, &[first, text.into()], None);
-                }
-            }
-            return true;
-        }
         if !RUNTIME_INTRINSICS.contains(&name) {
             return false;
         }
@@ -1816,7 +1800,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 let len = self.load(self.i64().into(), self.as_ptr(values[0]), i64::from(SLICE_LEN_OFFSET));
                 self.write_place(frame, destination(), len);
             }
-            "string_next_char_boundary" | "arg_count" | "string_hash" | "rt_monotonic_ns" | "rt_wall_ns" => {
+            "string_next_char_boundary"
+            | "arg_count"
+            | "string_hash"
+            | "rt_monotonic_ns"
+            | "rt_wall_ns"
+            | "rt_tcp_port"
+            | "rt_net_error_kind" => {
                 let next = self.call_runtime(&runtime_name, &values, Some(self.i64().into())).expect("i64");
                 self.write_place(frame, destination(), next);
             }
@@ -1836,8 +1826,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             | "stdin_read_to_string"
             | "stdin_read_line"
             | "string_from_bytes"
-            | "string_parse_float" => {
-                self.option_builtin(frame, &runtime_name, values, destination());
+            | "string_parse_float"
+            | "rt_tcp_listen"
+            | "rt_tcp_accept"
+            | "rt_tcp_read"
+            | "rt_tcp_read_string"
+            | "rt_tcp_write" => {
+                self.enum_builtin(frame, &runtime_name, values, destination());
             }
             "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => {
                 self.call_runtime(&runtime_name, &values, None);
@@ -1852,7 +1847,11 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         true
     }
 
-    fn option_builtin(
+    /// Calls a runtime function that writes its value at the payload's
+    /// address and returns a status choosing the variant: nonzero for
+    /// `Some`/`Ok`. Every variant's one field sits at the same offset, so
+    /// `Result`'s `Err` payload goes there too.
+    fn enum_builtin(
         &self,
         frame: &Frame<'ctx, '_>,
         runtime_name: &str,
@@ -1860,19 +1859,20 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         destination: &Place,
     ) {
         let (name, args) = enum_name_of(&self.place_ty(frame, destination));
+        let (found_variant, missing_variant) = if name == "Result" { ("Ok", "Err") } else { ("Some", "None") };
         let layout = self.layouts.enum_layout(&name, &args);
         let address = self.entry_alloca(frame.entry, layout.size, layout.align);
-        let (_, payload) = self.layouts.enum_variant_field(&name, &args, "Some", 0);
+        let (_, payload) = self.layouts.enum_variant_field(&name, &args, found_variant, 0);
         values.push(self.offset(address, payload as i64).into());
         let found = self
             .call_runtime(runtime_name, &values, Some(self.context.i32_type().into()))
             .expect("status")
             .into_int_value();
-        let some = self.int(self.layouts.enum_variant_index(&name, &args, "Some") as i64);
-        let none = self.int(self.layouts.enum_variant_index(&name, &args, "None") as i64);
+        let found_tag = self.int(self.layouts.enum_variant_index(&name, &args, found_variant) as i64);
+        let missing_tag = self.int(self.layouts.enum_variant_index(&name, &args, missing_variant) as i64);
         let is_found =
             self.builder.build_int_compare(IntPredicate::NE, found, found.get_type().const_zero(), "").expect("icmp");
-        let tag = self.builder.build_select(is_found, some, none, "").expect("select");
+        let tag = self.builder.build_select(is_found, found_tag, missing_tag, "").expect("select");
         self.store(address, 0, tag);
         self.write_place(frame, destination, address.into());
     }
@@ -2045,16 +2045,6 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
         self.write_place(frame, destination, value);
     }
-}
-
-fn network_entry(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "tcp_listen" => "paco_rt_tcp_listen",
-        "TcpListener::accept" => "paco_rt_tcp_accept",
-        "TcpStream::read" => "paco_rt_tcp_read",
-        "TcpStream::write" => "paco_rt_tcp_write",
-        _ => return None,
-    })
 }
 
 fn float_format_code(width: FloatWidth) -> u64 {

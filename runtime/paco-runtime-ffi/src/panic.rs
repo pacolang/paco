@@ -91,9 +91,3 @@ pub unsafe extern "C" fn paco_rt_panic_bounds(
     let message = format!("index {index} out of bounds for length {len}");
     panic_with(message, PanicSite { file, line, column, frame, function })
 }
-
-/// A runtime failure with no Paco source location.
-pub(crate) fn panic_without_location(message: String) -> ! {
-    report(&message, &PanicSite { file: std::ptr::null(), line: 0, column: 0, frame: 0, function: 0 });
-    raise(message)
-}
