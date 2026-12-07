@@ -1,0 +1,5 @@
+error[PACO-E0301] input.paco:12:11: type mismatch: expected a borrow or raw pointer, found Rc<Tree>
+error[PACO-E0301] input.paco:19:11: type mismatch: expected a borrow or raw pointer, found Rc<(i64, i64)>
+error[PACO-E0301] input.paco:25:18: type mismatch: expected a borrow or raw pointer, found Rc<(i64, i64)>
+error[PACO-E0301] input.paco:30:11: type mismatch: expected a borrow or raw pointer, found Rc<Point>
+error[PACO-E0301] input.paco:36:11: type mismatch: expected a borrow or raw pointer, found Rc<i64>

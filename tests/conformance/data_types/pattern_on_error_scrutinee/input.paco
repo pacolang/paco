@@ -1,0 +1,44 @@
+enum Tree {
+    Leaf(i64),
+    Node(Rc<Tree>, Rc<Tree>),
+}
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn sum(t: Rc<Tree>) -> i64 {
+    match *t {
+        Tree::Leaf(n) => n,
+        Tree::Node(l, r) => sum(l) + sum(r),
+    }
+}
+
+fn pair(t: Rc<(i64, i64)>) -> i64 {
+    match *t {
+        (a, b) => a + b,
+    }
+}
+
+fn unpack(t: Rc<(i64, i64)>) -> i64 {
+    let (a, b) = *t;
+    a + b
+}
+
+fn coords(p: Rc<Point>) -> i64 {
+    match *p {
+        Point { x, y } => x + y,
+    }
+}
+
+fn digit(n: Rc<i64>) -> i64 {
+    match *n {
+        0..=9 => 1,
+        _ => 0,
+    }
+}
+
+fn main() {
+    print(sum(Rc::new(Tree::Leaf(1))));
+}

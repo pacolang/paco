@@ -1,6 +1,10 @@
 //! Paco driver command-line interface.
 
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+};
 
 pub mod cache;
 pub mod git;
@@ -166,6 +170,12 @@ fn emit(reporter: &Reporter, sources: &SourceMap) -> String {
         Format::Human => reporter.emit_to_string(sources),
         Format::Json => reporter.emit_json(sources),
     }
+}
+
+/// `emit` after the hints that need to see past the failing file (`apply_stdlib_method_hint`).
+fn emit_with_hints(reporter: &mut Reporter, sources: &SourceMap) -> String {
+    apply_stdlib_method_hint(reporter);
+    emit(reporter, sources)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, clap::ValueEnum)]
@@ -970,6 +980,60 @@ fn apply_tensor_missing_library_hint(reporter: &mut Reporter, project: Option<&R
     }
 }
 
+/// A method E0314 reports missing may be defined by a `stdlib` module the
+/// file does not import (`string`'s `len` lives in `stdlib::string`); the
+/// note names the `use` that brings it into scope.
+fn apply_stdlib_method_hint(reporter: &mut Reporter) {
+    let mut defined_in: Option<HashMap<(String, String), String>> = None;
+    for diagnostic in reporter.diagnostics_mut() {
+        if diagnostic.code() != "PACO-E0314" {
+            continue;
+        }
+        let Some((method, type_name)) = diagnostic
+            .primary()
+            .message
+            .strip_prefix("method `")
+            .and_then(|rest| rest.strip_suffix('`'))
+            .and_then(|rest| rest.split_once("` not found for `"))
+        else {
+            continue;
+        };
+        let key = (type_name.rsplit("::").next().unwrap_or(type_name).to_string(), method.to_string());
+        let Some(module) = defined_in.get_or_insert_with(stdlib_methods).get(&key) else { continue };
+        let note =
+            format!("`{method}` for `{type_name}` is defined in `stdlib::{module}`; add `use stdlib::{module};`");
+        *diagnostic = diagnostic.clone().with_note(note);
+    }
+}
+
+/// `(type, method)` for every `pub` method of a `methods` block in a
+/// `stdlib` module, mapped to that module. The prelude (`core/`) is always
+/// in scope and the moved modules are libraries now, so neither is listed.
+fn stdlib_methods() -> HashMap<(String, String), String> {
+    let mut defined_in = HashMap::new();
+    let Ok(entries) = fs::read_dir(stdlib_root()) else { return defined_in };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    files.sort();
+    for file in files {
+        let Some(name) = file.file_stem().and_then(|stem| stem.to_str()) else { continue };
+        if file.extension().and_then(|extension| extension.to_str()) != Some("paco")
+            || MOVED_STD_MODULES.iter().any(|(old, _)| *old == name)
+        {
+            continue;
+        }
+        let Some(module) = parse_file_quietly(&file) else { continue };
+        for item in &module.items {
+            let Item::Methods(block) = item else { continue };
+            let (Ty::Path(path, _) | Ty::Generic { path, .. }) = &block.target else { continue };
+            let Some(type_name) = path.last() else { continue };
+            for method in block.methods.iter().filter(|method| method.is_pub) {
+                defined_in.entry((type_name.clone(), method.name.clone())).or_insert_with(|| name.to_string());
+            }
+        }
+    }
+    defined_in
+}
+
 fn parse_file(
     path: &std::path::Path,
     sources: &mut SourceMap,
@@ -1707,7 +1771,7 @@ fn compile_parsed_module(
     let mut comptime_output = lowering::ComptimeOutput::default();
     let expanded = expand_derives_with_output(&module, &imports, &mut reporter, &mut comptime_output);
     apply_tensor_missing_library_hint(&mut reporter, project.as_ref());
-    let module = expanded.map_err(|_| emit(&reporter, &sources))?;
+    let module = expanded.map_err(|_| emit_with_hints(&mut reporter, &sources))?;
 
     if !module.items.iter().any(|item| matches!(item, Item::Fn(function) if function.name == "main")) {
         reporter.push(Diagnostic::error("PACO-E0001", module.span, "main function was not found"));
@@ -1725,7 +1789,7 @@ fn compile_parsed_module(
         externs.extend(extern_signatures(&discovered_file.module));
     }
     let mut module_contexts = module_contexts(&module, &imports, &discovered, prelude.as_ref(), &mut reporter)
-        .map_err(|_| emit(&reporter, &sources))?;
+        .map_err(|_| emit_with_hints(&mut reporter, &sources))?;
     label_origins(&mut module_contexts, &sources);
     let mut modules: Vec<&Module> = vec![&module];
     modules.extend(discovered.iter().map(|file| &file.module));
@@ -2139,7 +2203,7 @@ fn check_parsed_module(
     let mut output = lowering::ComptimeOutput::default();
     let expanded = expand_derives_with_output(&module, &imports, &mut reporter, &mut output);
     apply_tensor_missing_library_hint(&mut reporter, project.as_ref());
-    let module = expanded.map_err(|_| emit(&reporter, &sources))?;
+    let module = expanded.map_err(|_| emit_with_hints(&mut reporter, &sources))?;
     for discovered_file in &discovered {
         let mut file_imports = visible_imports(&discovered_file.module, &discovered);
         if discovered_file.qualifier != "core"
@@ -2148,7 +2212,7 @@ fn check_parsed_module(
             file_imports.push((String::new(), prelude_module));
         }
         let typed = paco_types::infer_module_with_imports(&discovered_file.module, &file_imports, &mut reporter)
-            .map_err(|_| emit(&reporter, &sources))?;
+            .map_err(|_| emit_with_hints(&mut reporter, &sources))?;
         paco_borrow::check_typed_module(&discovered_file.module, &file_imports, &typed, &mut reporter)
             .map_err(|_| emit(&reporter, &sources))?;
     }
@@ -2681,21 +2745,26 @@ fn moved_std_modules_used(paco_files: &[PathBuf]) -> Vec<&'static str> {
 }
 
 fn file_moved_std_modules(file_path: &std::path::Path) -> Vec<&'static str> {
-    let Ok(source) = fs::read_to_string(file_path) else { return Vec::new() };
-    let mut sources = SourceMap::new();
-    let mut reporter = Reporter::new();
-    let file_id = sources.add_file(file_path.display().to_string(), source);
-    let tokens = lex(sources.source(file_id).unwrap_or(""), file_id, &mut reporter);
-    if reporter.has_errors() {
-        return Vec::new();
-    }
-    let Ok(module) = parse_module(&tokens, &mut reporter) else { return Vec::new() };
+    let Some(module) = parse_file_quietly(file_path) else { return Vec::new() };
     module
         .items
         .iter()
         .filter_map(|item| if let Item::Use(decl) = item { moved_std_module(&decl.path) } else { None })
         .map(|(_, new)| new)
         .collect()
+}
+
+/// `file_path` parsed on its own, with its diagnostics dropped: `None` when it cannot be read or parsed.
+fn parse_file_quietly(file_path: &std::path::Path) -> Option<Module> {
+    let source = fs::read_to_string(file_path).ok()?;
+    let mut sources = SourceMap::new();
+    let mut reporter = Reporter::new();
+    let file_id = sources.add_file(file_path.display().to_string(), source);
+    let tokens = lex(sources.source(file_id).unwrap_or(""), file_id, &mut reporter);
+    if reporter.has_errors() {
+        return None;
+    }
+    parse_module(&tokens, &mut reporter).ok()
 }
 
 /// Every `.paco` file under `dir`, scanned recursively (`collect_domain_use_paths`'s own walk).
@@ -3602,6 +3671,36 @@ mod domain_resolution_tests {
         apply_tensor_missing_library_hint(&mut reporter, None);
 
         assert_eq!(reporter.diagnostics()[0].code(), "PACO-E0306");
+    }
+
+    fn e0314(sources: &mut SourceMap, method: &str, type_name: &str) -> Diagnostic {
+        let file = sources.add_file("main.paco", "fn main() {}\n".to_string());
+        Diagnostic::error("PACO-E0314", Span::new(file, 0, 1), format!("method `{method}` not found for `{type_name}`"))
+    }
+
+    #[test]
+    fn stdlib_method_hint_names_the_module_that_defines_the_method() {
+        let mut sources = SourceMap::new();
+        let mut reporter = Reporter::new();
+        reporter.push(e0314(&mut sources, "len", "string"));
+
+        apply_stdlib_method_hint(&mut reporter);
+
+        assert_eq!(
+            reporter.diagnostics()[0].notes(),
+            ["`len` for `string` is defined in `stdlib::string`; add `use stdlib::string;`"]
+        );
+    }
+
+    #[test]
+    fn stdlib_method_hint_leaves_a_method_no_stdlib_module_defines_alone() {
+        let mut sources = SourceMap::new();
+        let mut reporter = Reporter::new();
+        reporter.push(e0314(&mut sources, "frobnicate", "string"));
+
+        apply_stdlib_method_hint(&mut reporter);
+
+        assert!(reporter.diagnostics()[0].notes().is_empty(), "{:?}", reporter.diagnostics()[0].notes());
     }
 
     // --- `extract-domain-libraries` task 4.3: `paco fix` ---

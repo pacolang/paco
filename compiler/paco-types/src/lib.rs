@@ -4596,7 +4596,7 @@ fn bind_pattern_types(
             }
         }
         Pat::Range { start, end, span, .. } => {
-            if !matches!(expected, Type::Int(_)) {
+            if !matches!(expected, Type::Int(_) | Type::Error) {
                 reporter.push(Diagnostic::error(
                     "PACO-E0302",
                     *span,
@@ -4628,6 +4628,13 @@ fn bind_pattern_types(
                 _ => None,
             };
             let Some(expected_fields) = expected_fields else {
+                if *expected == Type::Error {
+                    // The scrutinee's own error is reported; bind the fields so their uses add none.
+                    for (_, pattern) in fields {
+                        bind_pattern_types(pattern, &Type::Error, program, context, reporter);
+                    }
+                    return;
+                }
                 reporter.push(Diagnostic::error(
                     "PACO-E0302",
                     *span,
@@ -4727,6 +4734,13 @@ fn bind_tuple_pattern(
     reporter: &mut Reporter,
 ) {
     let Type::Tuple(expected_items) = expected else {
+        if *expected == Type::Error {
+            // The value's own error is reported; bind the elements so their uses add none.
+            for element in elements {
+                bind_let_pattern(element, &Type::Error, mutable, program, context, reporter);
+            }
+            return;
+        }
         reporter.push(Diagnostic::error(
             "PACO-E0302",
             span,
