@@ -5450,6 +5450,7 @@ fn infer_function_signature_call(
             }
         }
     }
+    hint_literal_args(call, args, &signature.return_ty, &mut substitutions, context);
     check_args(
         args,
         &signature.params,
@@ -5894,6 +5895,7 @@ fn infer_associated_call(
             }
         }
     }
+    hint_literal_args(call, args, &signature.return_ty, &mut substitutions, context);
     check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let callee = format!("{type_name}::{function}");
     named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
@@ -5908,6 +5910,26 @@ fn infer_associated_call(
     }
     let result = substitute_generics(&signature.return_ty, &substitutions);
     named::open_existentials(result, function, span, program, context)
+}
+
+/// Untyped literals alone (`id(4)`, `Range::new(1, 4)`) fix none of a call's
+/// type parameters, so the type the context expects fixes them first, as for
+/// a struct literal: `1..4` passed as a `Range<i32>` makes `T` `i32` before
+/// the literals take a type.
+fn hint_literal_args(
+    call: &Expr,
+    args: &[Expr],
+    return_ty: &Type,
+    substitutions: &mut HashMap<String, Type>,
+    context: &FunctionContext<'_>,
+) {
+    if !args.is_empty()
+        && args.iter().all(is_untyped_literal)
+        && let Some(hint) = named::peek_hint(call, context)
+        && !type_has_foreign_generic(&hint, &context.generics)
+    {
+        unify_type(return_ty, &hint, substitutions);
+    }
 }
 
 fn infer_struct_literal(

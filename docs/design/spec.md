@@ -385,6 +385,15 @@ after the loop. `Map<K, V>::iter` yields each entry as a `(K, V)` pair and
 insertion nor key order is promised, so a program that needs one sorts the
 entries itself.
 
+A range is a value like any other. `a..b` is a `Range<T>`, each value from `a`
+up to `b` without `b`, and `a..=b` a `RangeInclusive<T>`, `b` included even when
+it is `T`'s largest value. Both are in the prelude, with public `start` and `end`
+fields and a `next`, so a range can be stored (`let r = 0..n;`), passed
+(`total(0..n)`) and walked later (`for i in r`). `..` binds looser than `+` and
+`-` and tighter than `<<` (`1 + 2..n` starts at 3), and does not chain. A literal
+bound takes the other bound's type or, when both are literals, the type the
+context expects.
+
 `PAT` is any irrefutable pattern, as in `let`: a name, a tuple, a struct.
 
 ```paco
@@ -1495,7 +1504,7 @@ problem the language creates.
 
 | Group | Names |
 |---|---|
-| Desugaring targets | `Option`, `Some`, `None`, `Result`, `Ok`, `Err` |
+| Desugaring targets | `Option`, `Some`, `None`, `Result`, `Ok`, `Err`, `Range`, `RangeInclusive` |
 | Traits the compiler resolves | `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `IndexMut`, `Iter`, `Call`, `Numeric` |
 | Collections | `Vec`, `Map`, `Set`, `StringBuf` |
 | Ownership escape hatches | `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
