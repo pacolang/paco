@@ -8,10 +8,10 @@ fn show(path: &string) {
 }
 
 fn main() {
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8/valid.txt");
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8/bad_byte.txt");
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8/overlong.txt");
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8/surrogate.txt");
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8/truncated.txt");
-    show(&"../../tests/conformance/stdlib/io_read_file_invalid_utf8");
+    show(&"valid.txt");
+    show(&"bad_byte.txt");
+    show(&"overlong.txt");
+    show(&"surrogate.txt");
+    show(&"truncated.txt");
+    show(&".");
 }

@@ -1,0 +1,25 @@
+use stdlib::io;
+
+fn bracketed(text: string) -> string {
+    let mut out: StringBuf = StringBuf::new();
+    out.push_str("[");
+    out.push_str(text);
+    out.push_str("]");
+    out.to_string()
+}
+
+fn main() {
+    match io::read_line() {
+        Ok(Some(line)) => print(bracketed(line)),
+        Ok(None) => print("no input"),
+        Err(e) => print(e.message),
+    }
+    match io::read_stdin() {
+        Ok(rest) => print(bracketed(rest)),
+        Err(e) => print(e.message),
+    }
+    match io::read_stdin() {
+        Ok(rest) => print(bracketed(rest)),
+        Err(e) => print(e.message),
+    }
+}

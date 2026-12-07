@@ -1,5 +1,7 @@
 //! Builds every compiled conformance program with AddressSanitizer and runs
-//! it: any leak, double free or use-after-free fails the test. A panic
+//! it the way the conformance runner does, in a copy of its case directory
+//! with the case's `input.stdin` piped in: any leak, double free or
+//! use-after-free fails the test. A panic
 //! (in `main` or in a task) ends its stack without running destructors, so
 //! only memory errors are checked for a program that panics.
 
@@ -90,11 +92,13 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
             let panics =
                 expected.exit != 0 || expected.stderr.as_deref().is_some_and(|stderr| stderr.contains("panic at "));
             let detect_leaks = if panics || !cfg!(target_os = "linux") { "detect_leaks=0" } else { "detect_leaks=1" };
-            let run = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
-                .current_dir(manifest_dir)
-                .env("ASAN_OPTIONS", detect_leaks)
-                .output()
-                .unwrap();
+            let run = paco_driver::output_with_stdin(
+                Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
+                    .current_dir(&work)
+                    .env("ASAN_OPTIONS", detect_leaks),
+                &crate::conformance::stdin_of(&test.path),
+            )
+            .unwrap();
             let stderr = String::from_utf8_lossy(&run.stderr);
             if run.status.code() != Some(expected.exit) || stderr.contains("Sanitizer") {
                 failures.push(format!("{} ({leg}): {}\n{stderr}", test.path.display(), run.status));

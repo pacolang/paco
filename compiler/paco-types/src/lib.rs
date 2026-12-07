@@ -1584,58 +1584,35 @@ impl Program {
     }
 
     fn register_prelude_runtime_builtins(&mut self) {
-        self.functions.insert(
-            "stderr_write".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::String],
-                body_params: vec![Type::String],
-                return_ty: Type::Unit,
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "rt_sleep_ns".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Int(IntWidth::U64)],
-                body_params: vec![Type::Int(IntWidth::U64)],
-                return_ty: Type::Unit,
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "rt_monotonic_ns".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: Vec::new(),
-                body_params: Vec::new(),
-                return_ty: Type::Int(IntWidth::U64),
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "rt_wall_ns".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: Vec::new(),
-                body_params: Vec::new(),
-                return_ty: Type::Int(IntWidth::U64),
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
+        let string_ref = Type::Borrow { mutable: false, ty: Box::new(Type::String) };
+        let optional_string = Type::Enum("Option".to_string(), vec![Type::String]);
+        let u64_ty = Type::Int(IntWidth::U64);
+        let safe_builtins = [
+            ("stderr_write", vec![Type::String], Type::Unit),
+            ("rt_sleep_ns", vec![u64_ty.clone()], Type::Unit),
+            ("rt_monotonic_ns", Vec::new(), u64_ty.clone()),
+            ("rt_wall_ns", Vec::new(), u64_ty),
+            ("rt_exit", vec![Type::Int(IntWidth::I32)], Type::Unit),
+            ("fs_read_to_string", vec![string_ref.clone()], optional_string.clone()),
+            ("fs_write_string", vec![string_ref.clone(), string_ref], Type::Bool),
+            ("stdin_read_to_string", Vec::new(), optional_string.clone()),
+            ("stdin_read_line", Vec::new(), optional_string),
+        ];
+        for (name, params, return_ty) in safe_builtins {
+            self.functions.insert(
+                name.to_string(),
+                FunctionSig {
+                    generics: Vec::new(),
+                    params: params.clone(),
+                    body_params: params,
+                    return_ty,
+                    receiver: None,
+                    requires_unsafe: false,
+                    requires_comptime: false,
+                    extern_abi: None,
+                },
+            );
+        }
         self.functions.insert(
             "rt_wait_fd".to_string(),
             FunctionSig {
@@ -1645,32 +1622,6 @@ impl Program {
                 return_ty: Type::Int(IntWidth::I32),
                 receiver: None,
                 requires_unsafe: true,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "rt_exit".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Int(IntWidth::I32)],
-                body_params: vec![Type::Int(IntWidth::I32)],
-                return_ty: Type::Unit,
-                receiver: None,
-                requires_unsafe: false,
-                requires_comptime: false,
-                extern_abi: None,
-            },
-        );
-        self.functions.insert(
-            "fs_read_to_string".to_string(),
-            FunctionSig {
-                generics: Vec::new(),
-                params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }],
-                body_params: vec![Type::Borrow { mutable: false, ty: Box::new(Type::String) }],
-                return_ty: Type::Enum("Option".to_string(), vec![Type::String]),
-                receiver: None,
-                requires_unsafe: false,
                 requires_comptime: false,
                 extern_abi: None,
             },

@@ -199,6 +199,39 @@ const PANIC_MESSAGES: [&str; 10] = [
     "attempt to shift right with overflow",
 ];
 
+/// The builtins a call to which becomes a call to the runtime's `paco_<name>`.
+const RUNTIME_INTRINSICS: [&str; 29] = [
+    "string_len_bytes",
+    "string_next_char_boundary",
+    "string_char_at",
+    "string_byte_at",
+    "string_slice_utf8",
+    "fs_read_to_string",
+    "fs_write_string",
+    "stdin_read_to_string",
+    "stdin_read_line",
+    "stderr_write",
+    "string_concat",
+    "int_to_string",
+    "uint_to_string",
+    "bool_to_string",
+    "float_to_string",
+    "char_to_string",
+    "arg_count",
+    "arg_at",
+    "string_to_bytes",
+    "string_from_bytes",
+    "bytes_write_string",
+    "string_hash",
+    "string_parse_float",
+    "slice_sort",
+    "rt_sleep_ns",
+    "rt_monotonic_ns",
+    "rt_wall_ns",
+    "rt_wait_fd",
+    "rt_exit",
+];
+
 struct Frame<'ctx, 'b> {
     body: &'b Body,
     function: FunctionValue<'ctx>,
@@ -1756,35 +1789,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             }
             return true;
         }
-        if !matches!(
-            name,
-            "string_len_bytes"
-                | "string_next_char_boundary"
-                | "string_char_at"
-                | "string_byte_at"
-                | "string_slice_utf8"
-                | "fs_read_to_string"
-                | "stderr_write"
-                | "string_concat"
-                | "int_to_string"
-                | "uint_to_string"
-                | "bool_to_string"
-                | "float_to_string"
-                | "char_to_string"
-                | "arg_count"
-                | "arg_at"
-                | "string_to_bytes"
-                | "string_from_bytes"
-                | "bytes_write_string"
-                | "string_hash"
-                | "string_parse_float"
-                | "slice_sort"
-                | "rt_sleep_ns"
-                | "rt_monotonic_ns"
-                | "rt_wall_ns"
-                | "rt_wait_fd"
-                | "rt_exit"
-        ) {
+        if !RUNTIME_INTRINSICS.contains(&name) {
             return false;
         }
         let runtime_name = format!("paco_{name}");
@@ -1808,7 +1813,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 let next = self.call_runtime(&runtime_name, &values, Some(self.i64().into())).expect("i64");
                 self.write_place(frame, destination(), next);
             }
-            "bytes_write_string" => {
+            "bytes_write_string" | "fs_write_string" => {
                 let written = self.call_runtime(&runtime_name, &values, Some(self.i8().into())).expect("i8");
                 self.write_place(frame, destination(), written);
             }
@@ -1817,7 +1822,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     self.call_runtime(&runtime_name, &values, Some(self.context.i32_type().into())).expect("i32");
                 self.write_place(frame, destination(), status);
             }
-            "string_char_at" | "string_byte_at" | "string_slice_utf8" | "fs_read_to_string" | "string_from_bytes"
+            "string_char_at"
+            | "string_byte_at"
+            | "string_slice_utf8"
+            | "fs_read_to_string"
+            | "stdin_read_to_string"
+            | "stdin_read_line"
+            | "string_from_bytes"
             | "string_parse_float" => {
                 self.option_builtin(frame, &runtime_name, values, destination());
             }

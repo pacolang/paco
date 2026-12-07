@@ -1,0 +1,26 @@
+use stdlib::io;
+
+fn bracketed(text: string) -> string {
+    let mut out: StringBuf = StringBuf::new();
+    out.push_str("[");
+    out.push_str(text);
+    out.push_str("]");
+    out.to_string()
+}
+
+fn write_and_read_back(path: &string, contents: &string) {
+    match io::write_file(path, contents) {
+        Ok(_) => match io::read_file(path) {
+            Ok(read) => print(bracketed(read)),
+            Err(e) => print(e.message),
+        },
+        Err(e) => print(e.message),
+    }
+}
+
+fn main() {
+    write_and_read_back(&"out.txt", &"first version, longer\nover two lines");
+    write_and_read_back(&"out.txt", &"olá");
+    write_and_read_back(&"missing/out.txt", &"never written");
+    write_and_read_back(&".", &"a directory");
+}

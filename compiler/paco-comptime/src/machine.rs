@@ -1297,7 +1297,8 @@ impl<'p, 'b> Machine<'p, 'b> {
             }
             "print" => self.print(args)?,
             "stderr_write" => self.stderr_write(args)?,
-            "fs_read_to_string" => return Err(not_allowed("file I/O")),
+            "fs_read_to_string" | "fs_write_string" => return Err(not_allowed("file I/O")),
+            "stdin_read_to_string" | "stdin_read_line" => return Err(not_allowed("reading stdin")),
             "arg_count" | "arg_at" => return Err(not_allowed("reading the process arguments")),
             "rt_sleep_ns" | "rt_monotonic_ns" | "rt_wall_ns" => {
                 return Err(not_allowed("reading the clock or sleeping"));

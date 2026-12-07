@@ -1508,8 +1508,6 @@ main task runs them through a model and reports. It exercises modules, `pub`,
 ```paco
 module server;
 
-use stdlib::io;
-
 pub const MAX_BATCH: i64 = 32;
 
 // `Error` is not a prelude type. Every example that propagates one declares it,
@@ -1571,7 +1569,7 @@ pub fn serve(model: &dyn Model, rx: Receiver<Request>) -> Result<i64, Error> {
         match req {
             Request::Predict(input) => {
                 let output = model.infer(&input)?;
-                io::print(output.len().to_string());
+                print(output.len().to_string());
                 served += 1
             }
             Request::Shutdown => break,
@@ -1586,14 +1584,14 @@ fn main() {
     let model = Linear::new(load_weights(), load_bias());
 
     match serve(&model, rx) {
-        Ok(n)  => io::print("served " + n.to_string()),
-        Err(e) => io::print("failed: " + e.to_string()),
+        Ok(n)  => print("served " + n.to_string()),
+        Err(e) => print("failed: " + e.to_string()),
     }
 
     // A panic in the producer kills that task only; we recover it here.
     match producer.join() {
-        Ok(sent)   => io::print("produced " + sent.to_string()),
-        Err(panic) => io::print("producer died: " + panic.message()),
+        Ok(sent)   => print("produced " + sent.to_string()),
+        Err(panic) => print("producer died: " + panic.message()),
     }
 }
 ```

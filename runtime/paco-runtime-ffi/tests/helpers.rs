@@ -222,6 +222,25 @@ fn read_to_string_rejects_invalid_utf8_and_missing_files() {
 }
 
 #[test]
+fn write_string_creates_or_replaces_a_file_and_rejects_bad_paths() {
+    let dir = std::env::temp_dir().join(format!("paco-write-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("out.txt");
+    let path = file.to_str().unwrap().as_bytes();
+    // SAFETY: every argument is `str_of` over a live byte string.
+    unsafe {
+        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("first, longer".as_bytes())), 1);
+        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("olá".as_bytes())), 1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "olá");
+        let missing = dir.join("none").join("out.txt");
+        assert_eq!(paco_fs_write_string(&str_of(missing.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
+        assert_eq!(paco_fs_write_string(&str_of(dir.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
+        assert_eq!(paco_fs_write_string(&str_of(b"a\0b"), &str_of(b"x")), 0);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn allocation_functions_allocate_grow_and_free() {
     let p = paco_alloc(16).cast::<u8>();
     assert!(!p.is_null());
