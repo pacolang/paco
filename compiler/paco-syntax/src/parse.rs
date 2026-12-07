@@ -911,6 +911,11 @@ impl Parser<'_, '_> {
             let span = Span::new(star.file_id(), start, ty_span(&ty).end());
             return Ok(Ty::RawPointer { mutable, ty: Box::new(ty), span });
         }
+        if self.matches(TokenKind::Dyn) {
+            let trait_path = self.path()?;
+            let span = Span::new(self.previous().span.file_id(), start, self.previous().span.end());
+            return Ok(Ty::Dyn { trait_path, span });
+        }
         let path = self.path()?;
         if self.matches(TokenKind::Less) {
             let mut args = Vec::new();
