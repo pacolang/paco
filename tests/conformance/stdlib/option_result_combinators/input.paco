@@ -1,0 +1,123 @@
+use stdlib::string;
+
+fn show(label: string, value: Option<string>) {
+    match value {
+        Some(text) => print(label + " Some(" + text + ")"),
+        None => print(label + " None"),
+    }
+}
+
+fn show_result(label: string, value: Result<i64, string>) {
+    match value {
+        Ok(v) => print(label + " Ok(" + v.to_string() + ")"),
+        Err(e) => print(label + " Err(" + e + ")"),
+    }
+}
+
+fn half(x: i64) -> Option<i64> {
+    if x % 2 == 0 {
+        Option::Some(x / 2)
+    } else {
+        Option::None
+    }
+}
+
+fn checked_half(x: i64) -> Result<i64, string> {
+    if x % 2 == 0 {
+        Result::Ok(x / 2)
+    } else {
+        Result::Err("odd " + x.to_string())
+    }
+}
+
+fn first_word_len(words: Option<string>) -> Result<i64, string> {
+    let word = words.ok_or("no words")?;
+    Ok(word.len())
+}
+
+fn main() {
+    // Option
+    let some: Option<i64> = Option::Some(4);
+    let none: Option<i64> = Option::None;
+    print(some.unwrap_or(7));
+    print(none.unwrap_or(7));
+
+    let base: i64 = 40;
+    let some: Option<i64> = Option::Some(4);
+    let none: Option<i64> = Option::None;
+    print(some.unwrap_or_else(|| base + 2));
+    print(none.unwrap_or_else(|| base + 2));
+
+    let some: Option<i64> = Option::Some(4);
+    let none: Option<i64> = Option::None;
+    show("map", some.map(|x| "n=" + (x * 10).to_string()));
+    show("map", none.map(|x| "n=" + (x * 10).to_string()));
+
+    let n: Option<i64> = Option::Some(12);
+    let odd: Option<i64> = Option::Some(3);
+    let none: Option<i64> = Option::None;
+    print(n.and_then(|x| half(x)).and_then(|x| half(x)).unwrap_or(-1));
+    print(odd.and_then(|x| half(x)).unwrap_or(-1));
+    print(none.and_then(|x| half(x)).unwrap_or(-1));
+
+    // Built at run time, so the unused argument is a heap value to drop.
+    let n = 7;
+    let name: Option<string> = Option::Some("paco" + n.to_string());
+    let missing: Option<string> = Option::None;
+    show("unwrap_or", Option::Some(name.unwrap_or("anon" + n.to_string())));
+    show("unwrap_or", Option::Some(missing.unwrap_or("anon" + n.to_string())));
+
+    let found: Option<i64> = Option::Some(9);
+    let missing: Option<i64> = Option::None;
+    show_result("ok_or", found.ok_or("missing " + n.to_string()));
+    show_result("ok_or", missing.ok_or("missing " + n.to_string()));
+
+    let found: Option<i64> = Option::Some(9);
+    let missing: Option<i64> = Option::None;
+    let key = "id";
+    let other_key = key.clone();
+    show_result("ok_or_else", found.ok_or_else(|| "no " + key));
+    show_result("ok_or_else", missing.ok_or_else(|| "no " + other_key));
+
+    show_result("?", first_word_len(Option::Some("hello")));
+    show_result("?", first_word_len(Option::None));
+
+    // Result
+    let good: Result<i64, string> = Result::Ok(5);
+    let bad: Result<i64, string> = Result::Err("boom" + n.to_string());
+    print(good.unwrap_or(0));
+    print(bad.unwrap_or(0));
+    let good: Result<string, string> = Result::Ok("kept" + n.to_string());
+    let bad: Result<string, string> = Result::Err("lost" + n.to_string());
+    show("unwrap_or", Option::Some(good.unwrap_or("fallback" + n.to_string())));
+    show("unwrap_or", Option::Some(bad.unwrap_or("fallback" + n.to_string())));
+
+    let good: Result<i64, string> = Result::Ok(5);
+    let bad: Result<i64, string> = Result::Err("boom" + n.to_string());
+    print(good.unwrap_or_else(|e| e.len() * 100));
+    print(bad.unwrap_or_else(|e| e.len() * 100));
+
+    let good: Result<i64, string> = Result::Ok(5);
+    let bad: Result<i64, string> = Result::Err("boom" + n.to_string());
+    show_result("map", good.map(|x| x + 1));
+    show_result("map", bad.map(|x| x + 1));
+
+    let good: Result<i64, string> = Result::Ok(5);
+    let bad: Result<i64, string> = Result::Err("boom" + n.to_string());
+    show_result("map_err", good.map_err(|e| "wrapped: " + e));
+    show_result("map_err", bad.map_err(|e| "wrapped: " + e));
+    let coded: Result<i64, i64> = Result::Err(404);
+    show_result("map_err", coded.map_err(|code| "status " + code.to_string()));
+
+    let twelve: Result<i64, string> = Result::Ok(12);
+    let odd: Result<i64, string> = Result::Ok(6);
+    let bad: Result<i64, string> = Result::Err("boom" + n.to_string());
+    show_result("and_then", twelve.and_then(|x| checked_half(x)).and_then(|x| checked_half(x)));
+    show_result("and_then", odd.and_then(|x| checked_half(x)).and_then(|x| checked_half(x)));
+    show_result("and_then", bad.and_then(|x| checked_half(x)));
+
+    let good: Result<string, string> = Result::Ok("value" + n.to_string());
+    let bad: Result<string, string> = Result::Err("boom" + n.to_string());
+    show("ok", good.ok());
+    show("ok", bad.ok());
+}

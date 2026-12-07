@@ -453,6 +453,26 @@ fn first_admin(us: &[]User) -> Option<&User> {
 }
 ```
 
+### Combinators
+
+Both types carry their combinators in the prelude, written in Paco
+(`stdlib/core/option.paco`, `stdlib/core/result.paco`). Each takes `self`, and
+the closures are plain `fn(..) -> ..` parameters:
+
+| `Option<T>` | `Result<T, E>` |
+|---|---|
+| `unwrap_or(default: T) -> T` | `unwrap_or(default: T) -> T` |
+| `unwrap_or_else(f: fn() -> T) -> T` | `unwrap_or_else(f: fn(E) -> T) -> T` |
+| `map(f: fn(T) -> U) -> Option<U>` | `map(f: fn(T) -> U) -> Result<U, E>` |
+| `and_then(f: fn(T) -> Option<U>) -> Option<U>` | `and_then(f: fn(T) -> Result<U, E>) -> Result<U, E>` |
+| `ok_or(err: E) -> Result<T, E>` | `map_err(f: fn(E) -> F) -> Result<T, F>` |
+| `ok_or_else(f: fn() -> E) -> Result<T, E>` | `ok() -> Option<T>` |
+
+```paco
+let port = env_var("PORT").and_then(|s| s.parse_int()).unwrap_or(8080);
+let cfg = read_file(path).map_err(|e| ConfigError::Io(e))?;
+```
+
 Decision: **no implicit panics.** `panic` exists, but only for unrecoverable bugs
 (invariant violations), never for normal control flow.
 

@@ -28,4 +28,61 @@ pub enum Option<T> {
     pub fn is_none(&self) -> bool {
         !self.is_some()
     }
+
+    /// The value, or `default` when there is none. `default` is evaluated
+    /// even when unused; use `unwrap_or_else` when it is costly to build.
+    pub fn unwrap_or(self, default: T) -> T {
+        match self {
+            Option::Some(value) => value,
+            Option::None => default,
+        }
+    }
+
+    /// The value, or what `f` returns when there is none. `f` runs only in
+    /// the `None` case.
+    pub fn unwrap_or_else(self, f: fn() -> T) -> T {
+        match self {
+            Option::Some(value) => value,
+            Option::None => f(),
+        }
+    }
+
+    /// `f` applied to the value, if there is one:
+    /// `Some(2).map(|x| x * 10)` is `Some(20)`.
+    pub fn map<U>(self, f: fn(T) -> U) -> Option<U> {
+        match self {
+            Option::Some(value) => Option::Some(f(value)),
+            Option::None => Option::None,
+        }
+    }
+
+    /// `f` applied to the value, if there is one, for a step that can
+    /// itself find nothing: `None` from either side is `None`.
+    pub fn and_then<U>(self, f: fn(T) -> Option<U>) -> Option<U> {
+        match self {
+            Option::Some(value) => f(value),
+            Option::None => Option::None,
+        }
+    }
+
+    /// `Ok` with the value, or `Err(err)` when there is none, so `?` can
+    /// propagate the absence as an error.
+    pub fn ok_or<E>(self, err: E) -> Result<T, E> {
+        match self {
+            Option::Some(value) => {
+                // shortcut: moves `err` on this arm too, since a value moved on only some arms is refused; remove with #200.
+                let _: E = err;
+                Result::Ok(value)
+            }
+            Option::None => Result::Err(err),
+        }
+    }
+
+    /// Like `ok_or`, with the error built by `f` only in the `None` case.
+    pub fn ok_or_else<E>(self, f: fn() -> E) -> Result<T, E> {
+        match self {
+            Option::Some(value) => Result::Ok(value),
+            Option::None => Result::Err(f()),
+        }
+    }
 }

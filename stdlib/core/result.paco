@@ -28,4 +28,56 @@ pub enum Result<T, E> {
     pub fn is_err(&self) -> bool {
         !self.is_ok()
     }
+
+    /// The value, or `default` on an error, which is dropped. `default` is
+    /// evaluated even when unused; see `unwrap_or_else`.
+    pub fn unwrap_or(self, default: T) -> T {
+        match self {
+            Result::Ok(value) => value,
+            Result::Err(_) => default,
+        }
+    }
+
+    /// The value, or what `f` makes of the error. `f` runs only in the
+    /// `Err` case.
+    pub fn unwrap_or_else(self, f: fn(E) -> T) -> T {
+        match self {
+            Result::Ok(value) => value,
+            Result::Err(error) => f(error),
+        }
+    }
+
+    /// `f` applied to the value; an error passes through unchanged.
+    pub fn map<U>(self, f: fn(T) -> U) -> Result<U, E> {
+        match self {
+            Result::Ok(value) => Result::Ok(f(value)),
+            Result::Err(error) => Result::Err(error),
+        }
+    }
+
+    /// `f` applied to the error; a value passes through unchanged. Use it
+    /// to turn a callee's error into the caller's before `?`.
+    pub fn map_err<F>(self, f: fn(E) -> F) -> Result<T, F> {
+        match self {
+            Result::Ok(value) => Result::Ok(value),
+            Result::Err(error) => Result::Err(f(error)),
+        }
+    }
+
+    /// `f` applied to the value, for a step that can itself fail: the first
+    /// error, from either side, is the result.
+    pub fn and_then<U>(self, f: fn(T) -> Result<U, E>) -> Result<U, E> {
+        match self {
+            Result::Ok(value) => f(value),
+            Result::Err(error) => Result::Err(error),
+        }
+    }
+
+    /// `Some` with the value, or `None` on an error, which is dropped.
+    pub fn ok(self) -> Option<T> {
+        match self {
+            Result::Ok(value) => Option::Some(value),
+            Result::Err(_) => Option::None,
+        }
+    }
 }
