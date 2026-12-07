@@ -298,8 +298,13 @@ mod target_run_tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let qemu = dir.path().join(format!("qemu-{}", foreign_arch()));
-        fs::write(&qemu, "#!/bin/sh\necho \"$QEMU_LD_PREFIX $1 $(pwd -P)\"\n").unwrap();
-        fs::set_permissions(&qemu, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = dir.path().join("qemu.sh");
+        fs::write(&script, "#!/bin/sh\necho \"$QEMU_LD_PREFIX $1 $(pwd -P)\"\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        // `cp` writes the stub, not this process: a write fd held here would
+        // pass to any process another test thread forks meanwhile, and running
+        // the stub could then fail with ETXTBSY (#234).
+        assert!(std::process::Command::new("cp").arg(&script).arg(&qemu).status().unwrap().success());
         let target = format!("{}-unknown-linux-gnu", foreign_arch());
         let cwd = dir.path().canonicalize().unwrap();
         let run = run_for_target_with_path(
