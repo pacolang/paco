@@ -640,6 +640,9 @@ struct Lowerer<'a> {
     in_comptime: bool,
     /// The run-time value of each dimension name read so far.
     atom_values: HashMap<String, Operand>,
+    /// A `spawn f(args)` thunk's arguments, already evaluated by the spawner
+    /// and loaded from the captures buffer, keyed by the argument expression.
+    evaluated: HashMap<*const Expr, Local>,
     /// Raw source text for a call to any of `stdlib::test`'s
     /// `#[builtin(assert)]`-family functions' own argument sub-expressions
     /// (`unit-testing`'s design.md), keyed by that sub-expression's own
@@ -688,6 +691,7 @@ impl<'a> Lowerer<'a> {
             outlined: Vec::new(),
             in_comptime: false,
             atom_values: HashMap::new(),
+            evaluated: HashMap::new(),
             source_text,
             evaluated_places: HashMap::new(),
         }
@@ -1474,22 +1478,57 @@ impl<'a> Lowerer<'a> {
         self.switch_to(continue_id);
     }
 
+    /// `spawn f(args)` evaluates `args` here, in the spawner, like an
+    /// ordinary call (paco-borrow's `check_spawn`): an argument that only
+    /// reads a local (`a.clone()`) leaves it owned by the spawner, and the
+    /// task receives the argument's value, not the locals it was computed
+    /// from. Only the callee's own free variables are captured.
     fn lower_spawn(&mut self, operand: &Expr) -> Operand {
-        self.lower_spawn_via(operand, "paco_rt_spawn")
+        match operand {
+            Expr::Call { callee, args, .. } if self.lowers_arguments_as_operands(callee) => {
+                self.lower_spawn_via(operand, callee, args, "paco_rt_spawn")
+            }
+            _ => self.lower_spawn_via(operand, operand, &[], "paco_rt_spawn"),
+        }
     }
 
-    fn lower_spawn_via(&mut self, operand: &Expr, entry: &str) -> Operand {
-        let captures = self.free_variables(operand);
+    /// Whether `lower_call` lowers every argument of a call to `callee`
+    /// through `lower_operand`, where `evaluated` can stand in for it.
+    fn lowers_arguments_as_operands(&self, callee: &Expr) -> bool {
+        let Expr::Ident(name, _) = callee else { return true };
+        if self.try_resolve(callee).is_some() {
+            return true;
+        }
+        match self.registry.function(name) {
+            Some(function) => {
+                !is_comptime_only(function) && !is_builtin_grad(function) && !is_builtin_test_assert(function)
+            }
+            None => !matches!(name.as_str(), "hash_of" | "slice_sort_native"),
+        }
+    }
+
+    /// Outlines `operand` into a task. `captured` is the part of it whose
+    /// free variables move into the task; `args` are evaluated here and
+    /// handed to the task by value.
+    fn lower_spawn_via(&mut self, operand: &Expr, captured: &Expr, args: &[Expr], entry: &str) -> Operand {
+        let arg_values: Vec<(Type, Operand)> =
+            args.iter().map(|arg| (self.type_of(arg), self.lower_operand(arg))).collect();
+        let captures = self.free_variables(captured);
         let dims = self.dimension_captures();
         let result_ty = self.type_of(operand);
 
         let thunk_name = fresh_thunk_name("spawn");
-        let thunk_body = self.outline_thunk(operand, &captures, &dims, &result_ty);
+        let thunk_body = self.outline_thunk(operand, &captures, args, &dims, &result_ty);
         self.outlined.push((thunk_name.clone(), thunk_body));
 
-        let captures_size = ((captures.len() + dims.len()) as i64) * 8;
+        let slots = captures.len() + args.len();
+        let captures_size = ((slots + dims.len()) as i64) * 8;
         let buffer = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(Place::Local(buffer), Rvalue::RawAlloc { size: captures_size as u64 }));
+        for (index, (ty, value)) in arg_values.into_iter().enumerate() {
+            let slot_addr = self.offset_address(buffer, ((captures.len() + index) as i64) * 8);
+            self.push(Statement::Store { address: Operand::Copy(Place::Local(slot_addr)), value, ty });
+        }
         for (index, (_, local)) in captures.iter().enumerate() {
             let capture_ty = self.locals[local.0 as usize].ty.clone();
             let slot_addr = self.offset_address(buffer, (index as i64) * 8);
@@ -1500,7 +1539,7 @@ impl<'a> Lowerer<'a> {
             };
             self.push(Statement::Store { address: Operand::Copy(Place::Local(slot_addr)), value, ty: capture_ty });
         }
-        self.store_dimension_captures(buffer, (captures.len() as i64) * 8, &dims);
+        self.store_dimension_captures(buffer, (slots as i64) * 8, &dims);
 
         let thunk_addr = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(Place::Local(thunk_addr), Rvalue::FuncAddr(thunk_name)));
@@ -1570,6 +1609,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         operand: &Expr,
         captures: &[(LocalId, Local)],
+        args: &[Expr],
         dims: &[(String, Operand)],
         result_ty: &Type,
     ) -> Body {
@@ -1588,13 +1628,18 @@ impl<'a> Lowerer<'a> {
         thunk.span = expr_span(operand);
         let captures_param = thunk.declare_local(Some("__captures".to_string()), Type::Int(IntWidth::I64), false);
         let result_param = thunk.declare_local(Some("__result_out".to_string()), Type::Int(IntWidth::I64), false);
-        thunk.load_dimension_captures(captures_param, (captures.len() as i64) * 8, dims);
+        thunk.load_dimension_captures(captures_param, ((captures.len() + args.len()) as i64) * 8, dims);
 
         for (index, (id, outer_local)) in captures.iter().enumerate() {
             let outer = &self.locals[outer_local.0 as usize];
             let slot_addr = thunk.offset_address(captures_param, (index as i64) * 8);
             let value_local = thunk.load_owned(outer.name.clone(), slot_addr, outer.ty.clone());
             thunk.bind(*id, value_local);
+        }
+        for (index, arg) in args.iter().enumerate() {
+            let slot_addr = thunk.offset_address(captures_param, ((captures.len() + index) as i64) * 8);
+            let value_local = thunk.load_owned(None, slot_addr, self.type_of(arg));
+            thunk.evaluated.insert(std::ptr::from_ref(arg), value_local);
         }
 
         let result_operand = thunk.lower_operand(operand);
@@ -1838,7 +1883,7 @@ impl<'a> Lowerer<'a> {
             && let [Expr::Closure { params, body, .. }] = args.as_slice()
             && params.is_empty()
         {
-            return self.lower_spawn_via(body, "paco_rt_spawn_blocking");
+            return self.lower_spawn_via(body, body, &[], "paco_rt_spawn_blocking");
         }
         if self.registry.function(name).is_none() && self.registry.find_enum_by_variant(name).is_some() {
             return self.lower_enum_variant_construction(name, args, expr);
@@ -3002,6 +3047,10 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_operand_at(&mut self, expr: &Expr) -> Operand {
+        if let Some(local) = self.evaluated.remove(&std::ptr::from_ref(expr)) {
+            let place = Place::Local(local);
+            return if is_copy(&self.type_of(expr)) { Operand::Copy(place) } else { Operand::Move(place) };
+        }
         match expr {
             Expr::Literal(literal, _) => Operand::Constant(lower_literal(literal, &self.type_of(expr))),
             Expr::Ident(name, _) => self.lower_ident(name, expr),

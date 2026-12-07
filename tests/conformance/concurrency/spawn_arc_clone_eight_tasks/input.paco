@@ -1,0 +1,23 @@
+fn hold(a: Arc<i64>) {
+}
+
+fn main() {
+    let a = Arc::new(7);
+    let h0 = spawn hold(a.clone());
+    let h1 = spawn hold(a.clone());
+    let h2 = spawn hold(a.clone());
+    let h3 = spawn hold(a.clone());
+    let h4 = spawn hold(a.clone());
+    let h5 = spawn hold(a.clone());
+    let h6 = spawn hold(a.clone());
+    let h7 = spawn hold(a.clone());
+    let _ = h0.join();
+    let _ = h1.join();
+    let _ = h2.join();
+    let _ = h3.join();
+    let _ = h4.join();
+    let _ = h5.join();
+    let _ = h6.join();
+    let _ = h7.join();
+    print(a.get());
+}
