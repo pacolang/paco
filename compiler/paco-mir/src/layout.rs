@@ -33,7 +33,7 @@ pub fn scalar_layout(ty: &Type) -> Option<Layout> {
         Type::Slice(_) => leaf(16, 8),
         Type::RawPointer { .. } | Type::Fn(..) => leaf(8, 8),
         Type::Borrow { ty, .. } => {
-            if matches!(ty.as_ref(), Type::Slice(_)) {
+            if matches!(ty.as_ref(), Type::Slice(_) | Type::Dyn(_)) {
                 leaf(16, 8)
             } else {
                 leaf(8, 8)
@@ -48,7 +48,13 @@ pub fn scalar_layout(ty: &Type) -> Option<Layout> {
         // `TypeValue` above — comptime-only, never actually materialized
         // in compiled code.
         Type::TypeValue(_) | Type::Code => leaf(8, 8),
-        Type::Struct(_, _) | Type::Enum(_, _) | Type::Tuple(_) | Type::Generic(_) | Type::Unknown | Type::Error => None,
+        Type::Struct(_, _)
+        | Type::Enum(_, _)
+        | Type::Tuple(_)
+        | Type::Generic(_)
+        | Type::Dyn(_)
+        | Type::Unknown
+        | Type::Error => None,
     }
 }
 

@@ -1167,6 +1167,22 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 .as_global_value()
                 .as_pointer_value()
                 .into(),
+            Rvalue::Vtable(functions) => {
+                let addresses: Vec<PointerValue<'ctx>> = functions
+                    .iter()
+                    .map(|name| {
+                        let function = self.module.get_function(name);
+                        function.unwrap_or_else(|| panic!("undeclared function `{name}`")).as_global_value()
+                    })
+                    .map(|function| function.as_pointer_value())
+                    .collect();
+                let table = self.ptr().const_array(&addresses);
+                let global = self.module.add_global(table.get_type(), None, "vtable");
+                global.set_initializer(&table);
+                global.set_constant(true);
+                global.set_linkage(Linkage::Private);
+                global.as_pointer_value().into()
+            }
         }
     }
 
@@ -2191,6 +2207,6 @@ fn rvalue_strings(rvalue: &Rvalue, out: &mut Vec<String>) {
             fields.iter().for_each(|field| operand_strings(field, out))
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Quote { .. } => {}
+        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) | Rvalue::Quote { .. } => {}
     }
 }

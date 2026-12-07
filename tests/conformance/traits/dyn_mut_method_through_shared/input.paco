@@ -1,0 +1,16 @@
+trait Counter {
+    fn bump(&mut self);
+}
+
+struct C {
+    n: i64,
+
+    fn bump(&mut self) { self.n = self.n + 1; }
+}
+
+fn f(c: &dyn Counter) { c.bump(); }
+
+fn main() {
+    let c = C { n: 0 };
+    f(&c);
+}

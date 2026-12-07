@@ -1,0 +1,2 @@
+error[PACO-E0307] input.paco:11:25: mutable method receiver requires a mutable binding
+  note: `bump` takes `&mut self`, so it needs a `&mut dyn Counter`

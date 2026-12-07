@@ -1,0 +1,7 @@
+trait Grow {
+    fn grow(self) -> i64;
+}
+
+fn f(g: &dyn Grow) {}
+
+fn main() {}
