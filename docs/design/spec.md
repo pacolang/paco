@@ -325,7 +325,8 @@ owning it:
 
 A moved-out binding is not dropped, including when the move happened on only
 some paths. Reading a non-`Copy` value out of a field, an element or a borrow
-yields a copy, which is dropped on its own. A panic does not run drops.
+yields a copy, which is dropped on its own. A panic runs the drops of every
+frame it unwinds (§8).
 
 A type opts into custom cleanup with the prelude trait `Drop`:
 
@@ -830,10 +831,19 @@ Notes:
   Paco function calls that led there.
 - Because the result comes back typed in a `Result`, you are *encouraged* to handle
   it — it isn't a loose, easy-to-forget recover.
-- A panic unwinds nothing: locals the panicking task owned at that point (a `Vec`,
-  a `string`, anything on the heap) are not dropped. This matches an aborting panic
-  in most native languages, and is the reason a panic should signal "this task's
-  work is unrecoverable," not be used for ordinary control flow.
+- A panic unwinds its task: each frame it leaves drops what it still owns, in
+  the order a normal exit would, so the task's heap memory, sockets, files and
+  channel ends are released. Nothing inside the task can stop it; it ends at the
+  task's boundary, where `join` returns `Err`, or at `main`'s, which exits with
+  status 101 once its drops have run. A panic still signals "this task's work is
+  unrecoverable," not ordinary control flow.
+- A `drop` that panics while the task is already unwinding ends the process with
+  status 101. A `drop` that panics during normal execution starts unwinding like
+  any other panic, and the remaining drops still run.
+- Two cases leak the value in flight: a value being returned, when a drop at the
+  `return` panics; and the result of a Paco function called from C (a callback or
+  an exported `extern "C" fn`) that panics, which returns zero to its C caller.
+  Paco frames above that C caller unwind once it returns to them.
 
 ### Channels (communication between tasks)
 

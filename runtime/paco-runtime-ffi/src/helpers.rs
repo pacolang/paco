@@ -528,6 +528,9 @@ pub unsafe extern "C" fn paco_rt_main(argc: i32, argv: *const *const u8, _envp: 
     // build on Windows routes it to `paco_rt_no_program`, the same shape).
     let result = unsafe { __paco_entry() };
     flush_stdout();
+    if paco_runtime::take_unwinding().is_some() {
+        std::process::exit(101);
+    }
     // SAFETY: the same program defines `__paco_entry_returns_value` as an
     // initialized, never-written `i8` (or the test build routes it to
     // `paco_rt_no_program_value`), so the read is in bounds and races nothing.
@@ -536,8 +539,7 @@ pub unsafe extern "C" fn paco_rt_main(argc: i32, argv: *const *const u8, _envp: 
 
 /// Flushes buffered stdout and ends the process with `code`, without
 /// running any pending Paco destructor (`std::process::exit`'s own
-/// documented behavior — the same one `panic.rs`'s `raise` relies on for a
-/// panic that reaches the top of the process).
+/// documented behavior).
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_rt_exit(code: i32) -> ! {
     flush_stdout();

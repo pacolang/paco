@@ -50,7 +50,7 @@ pub(crate) fn defer_free(ptr: *mut c_void) -> bool {
 
 /// # Safety
 /// `tape` must be a live `Box<Tape>` that nothing will use again.
-unsafe fn release_abandoned(tape: *mut ()) {
+unsafe fn release_unfinished(tape: *mut ()) {
     // SAFETY: the caller guarantees `tape` is a live box nothing else uses.
     release(*unsafe { Box::from_raw(tape.cast::<Tape>()) });
 }
@@ -87,9 +87,9 @@ pub extern "C" fn paco_ad_tape_new() -> i64 {
     // SAFETY: the box is live and its handle the only other owner;
     // `paco_ad_tape_free` and `paco_ad_tape_retire` stop recording it before
     // freeing it or moving it into its outer tape, so an entry still recording
-    // when the task's locals end belongs to a gradient a panic abandoned,
-    // whose stack nothing uses again.
-    unsafe { paco_runtime::start_recording(tape.cast(), release_abandoned) };
+    // when the task's locals end belongs to a gradient a panic unwound out of,
+    // which nothing uses again.
+    unsafe { paco_runtime::start_recording(tape.cast(), release_unfinished) };
     tape as i64
 }
 

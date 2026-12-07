@@ -175,6 +175,11 @@ pub(crate) struct Generator<'ctx, 'm, 'a> {
     locations: Vec<(Vec<Location<'ctx>>, Location<'ctx>)>,
     here: std::cell::Cell<Location<'ctx>>,
     debug_info: Option<DebugInfo<'ctx>>,
+    /// The current function's unwind block, made when first needed: it runs
+    /// the drops the function owes and returns, for a task unwinding (#144).
+    unwind: std::cell::Cell<Option<BasicBlock<'ctx>>>,
+    /// Set while the unwind block is emitted: its drops check nothing.
+    cleaning: std::cell::Cell<bool>,
 }
 
 struct DebugInfo<'ctx> {
@@ -272,6 +277,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             locations: Vec::new(),
             here: std::cell::Cell::new((None, 0, 0)),
             debug_info: None,
+            unwind: std::cell::Cell::new(None),
+            cleaning: std::cell::Cell::new(false),
         };
         if frame_pointers && locator.is_some() {
             let (builder, unit) = module.create_debug_info_builder(
@@ -303,11 +310,14 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             ("paco_rt_panic_bounds", vec![i64_, i64_, ptr, i32_, i32_, ptr, ptr]),
         ] {
             let function = module.add_function(name, generator.fn_type(&params, None), Some(Linkage::External));
-            for attribute in ["noreturn", "cold"] {
-                let kind = inkwell::attributes::Attribute::get_named_enum_kind_id(attribute);
-                function
-                    .add_attribute(inkwell::attributes::AttributeLoc::Function, context.create_enum_attribute(kind, 0));
-            }
+            let cold = inkwell::attributes::Attribute::get_named_enum_kind_id("cold");
+            function.add_attribute(inkwell::attributes::AttributeLoc::Function, context.create_enum_attribute(cold, 0));
+        }
+        let count = module.add_global(context.i32_type(), None, "paco_rt_unwinding_count");
+        count.set_linkage(Linkage::External);
+        module.add_function("paco_rt_unwinding", context.i32_type().fn_type(&[], false), Some(Linkage::External));
+        for name in ["paco_rt_cleanup_begin", "paco_rt_cleanup_end"] {
+            module.add_function(name, context.void_type().fn_type(&[], false), Some(Linkage::External));
         }
         generator
     }
@@ -395,7 +405,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     /// Calls the runtime panic entry `name` with `leading` and the current
-    /// location; never returns.
+    /// location, then unwinds.
     fn panic_call(&self, name: &str, leading: &[BasicValueEnum<'ctx>]) {
         let (file, line, column) = self.here.get();
         let null = self.ptr().const_null();
@@ -422,7 +432,48 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             function.into(),
         ]);
         self.call(self.module.get_function(name).expect("panic entry declared"), &args);
-        self.builder.build_unreachable().expect("unreachable");
+        self.builder.build_unconditional_branch(self.unwind_block()).expect("br");
+    }
+
+    fn current_function(&self) -> FunctionValue<'ctx> {
+        self.builder.get_insert_block().and_then(|block| block.get_parent()).expect("inside a function")
+    }
+
+    fn unwind_block(&self) -> BasicBlock<'ctx> {
+        debug_assert!(!self.cleaning.get(), "the unwind block never unwinds");
+        let block = self.unwind.get().unwrap_or_else(|| self.block(self.current_function()));
+        self.unwind.set(Some(block));
+        block
+    }
+
+    /// Branches to `unwinding` when the running task unwinds a panic, else
+    /// to `otherwise`. The runtime is asked only while some task unwinds.
+    pub(crate) fn branch_if_unwinding(&self, unwinding: BasicBlock<'ctx>, otherwise: BasicBlock<'ctx>) {
+        let ask = self.block(self.current_function());
+        let count = self.module.get_global("paco_rt_unwinding_count").expect("declared").as_pointer_value();
+        let load = self.builder.build_load(self.context.i32_type(), count, "").expect("load");
+        let instruction = load.as_instruction_value().expect("load instruction");
+        instruction.set_alignment(4).expect("alignment");
+        instruction.set_atomic_ordering(AtomicOrdering::Monotonic).expect("atomic");
+        self.branch_if(load.into_int_value(), ask, otherwise);
+        self.builder.position_at_end(ask);
+        let unwinding_fn = self.module.get_function("paco_rt_unwinding").expect("declared");
+        let answer = self.call(unwinding_fn, &[]).expect("returns whether the task unwinds");
+        self.branch_if(answer.into_int_value(), unwinding, otherwise);
+    }
+
+    /// Leaves for the unwind block if the task is unwinding.
+    fn check_unwinding(&self) {
+        if self.cleaning.get() {
+            return;
+        }
+        let resume = self.block(self.current_function());
+        self.branch_if_unwinding(self.unwind_block(), resume);
+        self.builder.position_at_end(resume);
+    }
+
+    pub(crate) fn call_cleanup(&self, name: &str) {
+        self.call(self.module.get_function(name).expect("declared"), &[]);
     }
 
     /// Panics with `message` when `condition` holds, then continues in a
@@ -754,8 +805,29 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             self.set_debug_location(here.1, here.2);
             self.terminator(&frame, &block.terminator);
         }
+        if let Some(unwind) = self.unwind.take() {
+            self.unwind_through(&frame, unwind);
+        }
         frame.flags.clear();
         self.builder.unset_current_debug_location();
+    }
+
+    /// Fills `unwind`, the block a frame leaves through while its task
+    /// unwinds: it drops what the frame still owns, as cleanup, and returns.
+    fn unwind_through(&self, frame: &Frame<'ctx, '_>, unwind: BasicBlock<'ctx>) {
+        self.builder.position_at_end(unwind);
+        self.cleaning.set(true);
+        self.call_cleanup("paco_rt_cleanup_begin");
+        self.drop_all_owned(frame);
+        self.call_cleanup("paco_rt_cleanup_end");
+        self.cleaning.set(false);
+        // The caller is unwinding too, and never reads what this returns.
+        match (frame.sret, self.llvm_ty(&frame.body.return_ty)) {
+            (Some(sret), _) => self.builder.build_return(Some(&sret)),
+            (None, None) => self.builder.build_return(None),
+            (None, Some(ty)) => self.builder.build_return(Some(&ty.const_zero())),
+        }
+        .expect("ret");
     }
 
     fn set_flag(&self, frame: &Frame<'ctx, '_>, local: Local, owned: bool) {
@@ -878,9 +950,13 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     fn write_place(&self, frame: &Frame<'ctx, '_>, place: &Place, value: BasicValueEnum<'ctx>) {
         match place {
             Place::Local(local) => {
-                self.drop_local_if_owned(frame, *local);
+                self.drop_local_if_owned(frame, *local, false);
                 self.write_unowned(frame, place, value);
                 self.set_flag(frame, *local, true);
+                // After the write, so a drop that panicked doesn't lose `value`.
+                if frame.flags[local.0 as usize].is_some() {
+                    self.check_unwinding();
+                }
             }
             _ => {
                 let (address, ty) = self.place_address(frame, place);
@@ -891,8 +967,11 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                         self.load(self.llvm_ty(&ty).expect("owning types are never unit"), address, 0)
                     };
                     self.drop_value(frame, &ty, old);
+                    self.store_field(value, &ty, address, 0);
+                    self.check_unwinding();
+                } else {
+                    self.store_field(value, &ty, address, 0);
                 }
-                self.store_field(value, &ty, address, 0);
             }
         }
     }
@@ -992,7 +1071,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         self.owned_operand(frame, operand)
     }
 
-    fn drop_local_if_owned(&self, frame: &Frame<'ctx, '_>, local: Local) {
+    /// Drops `local` if it owns a value. A drop that panics unwinds right
+    /// after unless `then_unwind` is false, for a caller that checks later.
+    fn drop_local_if_owned(&self, frame: &Frame<'ctx, '_>, local: Local, then_unwind: bool) {
         let Some(flag) = frame.flags[local.0 as usize] else { return };
         let owned = self.load(self.i8().into(), flag, 0).into_int_value();
         let drop_block = self.block(frame.function);
@@ -1003,13 +1084,16 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         let value = self.read_place(frame, &Place::Local(local));
         self.drop_value(frame, &ty, value);
         self.set_flag(frame, local, false);
+        if then_unwind {
+            self.check_unwinding();
+        }
         self.builder.build_unconditional_branch(done).expect("br");
         self.builder.position_at_end(done);
     }
 
     fn drop_all_owned(&self, frame: &Frame<'ctx, '_>) {
         for index in (0..frame.body.locals.len()).rev() {
-            self.drop_local_if_owned(frame, Local(index as u32));
+            self.drop_local_if_owned(frame, Local(index as u32), true);
         }
     }
 
@@ -1102,7 +1186,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     self.call_runtime("paco_free", &[boxed], None);
                 }
             }
-            Statement::Drop(Place::Local(local)) => self.drop_local_if_owned(frame, *local),
+            Statement::Drop(Place::Local(local)) => self.drop_local_if_owned(frame, *local, true),
             Statement::Drop(_) | Statement::StorageDead(_) => {}
         }
     }
@@ -1634,6 +1718,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 let fn_type = self.fn_type(&param_tys, result_ty.as_ref().and_then(|ty| self.llvm_ty(ty)));
                 let args: Vec<BasicMetadataValueEnum<'ctx>> = values.iter().map(|value| (*value).into()).collect();
                 let call = builder.build_indirect_call(fn_type, callee, &args, "").expect("call");
+                self.check_unwinding();
                 if let Some(place) = destination {
                     let result = call.try_as_basic_value().basic().expect("indirect call returns a value");
                     self.write_place(frame, place, result);
@@ -1689,6 +1774,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             });
         }
         let result = self.call(function, &values);
+        self.check_unwinding();
         if let Some(place) = destination {
             self.write_place(frame, place, result.expect("call returns a value"));
         }
@@ -1987,6 +2073,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     self.unlock_cell(cell);
                     if let (Some(old), Some(&(drop, _))) = (old, self.glue.get(&ty)) {
                         self.call(drop, &[old.into()]);
+                        self.check_unwinding();
                     }
                 }
             }
