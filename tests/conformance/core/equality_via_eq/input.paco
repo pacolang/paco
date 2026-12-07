@@ -1,0 +1,73 @@
+use stdlib::test;
+
+// `==` calls `eq` and `!=` negates it. `eq` taking `&Self` borrows the right
+// operand; taking `Self` moves it, as any overloaded operator does.
+struct Version {
+    major: i64,
+    minor: i64,
+
+    fn eq(&self, other: &Version) -> bool {
+        self.major == other.major && self.minor == other.minor
+    }
+}
+
+struct Name {
+    text: string,
+
+    fn eq(&self, other: Name) -> bool {
+        self.text == other.text
+    }
+}
+
+#[derive(Copy)]
+enum Shape {
+    Dot,
+    Line(i64),
+
+    fn eq(&self, other: &Shape) -> bool {
+        match self {
+            Shape::Dot => match *other {
+                Shape::Dot => true,
+                Shape::Line(_) => false,
+            },
+            Shape::Line(a) => match *other {
+                Shape::Dot => false,
+                Shape::Line(b) => a == b,
+            },
+        }
+    }
+}
+
+fn differ<T: Eq>(a: &T, b: &T) -> bool {
+    *a != *b
+}
+
+fn main() {
+    let a = Version { major: 1, minor: 2 };
+    let b = Version { major: 1, minor: 10 };
+    print(a == b);
+    print(a != b);
+    print(a == Version { major: 1, minor: 2 });
+    print(differ(&a, &b));
+    print(differ(&a, &a));
+
+    let n = Name { text: "ann" };
+    print(n == Name { text: "ann" });
+    print(n != Name { text: "bob" });
+
+    print(Shape::Line(3) == Shape::Line(3));
+    print(Shape::Line(3) == Shape::Line(4));
+    print(Shape::Dot != Shape::Line(3));
+
+    let mut v: Vec<Version> = Vec::new();
+    v.push(b);
+    v.push(a);
+    print(v.contains(&Version { major: 1, minor: 2 }));
+    print(v.contains(&Version { major: 2, minor: 0 }));
+    print(v[0] == v[1]);
+
+    test::assert(v[1] == Version { major: 1, minor: 2 });
+    test::assert_eq(Version { major: 3, minor: 0 }, Version { major: 3, minor: 0 });
+    test::assert_ne(Version { major: 3, minor: 0 }, Version { major: 3, minor: 1 });
+    print("asserts passed");
+}

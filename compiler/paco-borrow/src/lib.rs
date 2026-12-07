@@ -1368,7 +1368,8 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
             check_associated_call(ty, function, args, program, state, reporter)
         }
         Expr::Binary { op, left, right, .. }
-            if let Some(method) = operator_method(*op).or_else(|| ordering_method(*op))
+            if let Some(method) =
+                operator_method(*op).or_else(|| ordering_method(*op)).or_else(|| equality_method(*op))
                 && method_signature(left, method, program, state).is_some() =>
         {
             check_method_call(left, method, std::slice::from_ref(right.as_ref()), program, state, reporter);
@@ -3477,6 +3478,11 @@ fn match_subject(scrutinee: &Expr, program: &Program, state: &OwnershipState) ->
 /// so it never moves the scrutinee.
 fn matches_referent(scrutinee: &Expr, program: &Program) -> bool {
     program.referent_matches.contains(&(scrutinee as *const Expr))
+}
+
+fn equality_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {
+    use paco_syntax::ast::BinaryOp;
+    matches!(op, BinaryOp::Eq | BinaryOp::Ne).then_some("eq")
 }
 
 fn ordering_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {
