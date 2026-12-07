@@ -108,6 +108,19 @@ fn lexer_tokenizes_question_mark_as_its_own_token() {
 }
 
 #[test]
+fn lexer_tokenizes_dyn_as_a_keyword_not_an_identifier() {
+    let mut sources = SourceMap::new();
+    let file = sources.add_file("main.paco", "dyn dynamic Dyn");
+    let mut reporter = Reporter::new();
+
+    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
+    let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+
+    assert_eq!(kinds, vec![TokenKind::Dyn, TokenKind::Identifier, TokenKind::Identifier, TokenKind::Eof]);
+    assert!(!reporter.has_errors());
+}
+
+#[test]
 fn lexer_tokenizes_extern_and_unsafe_as_keywords_not_identifiers() {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", "extern unsafe const externally unsafely constant");

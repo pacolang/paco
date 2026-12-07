@@ -3242,7 +3242,7 @@ fn type_is_copy(ty: &paco_types::Type, copy_names: &HashSet<String>) -> Option<b
         // is a bare code address with no environment to own — copied just
         // like `RawPointer`/`Borrow` above.
         Type::Fn(_, _, extern_abi, _) => extern_abi.is_some(),
-        Type::String | Type::Slice(_) => false,
+        Type::String | Type::Slice(_) | Type::Dyn(_) => false,
     })
 }
 

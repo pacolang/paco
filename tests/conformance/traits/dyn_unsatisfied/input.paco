@@ -1,0 +1,16 @@
+trait Shape {
+    fn area(&self) -> f64;
+}
+
+struct Line {
+    n: i64,
+
+    fn area(&self) -> i64 { 0 }
+}
+
+fn describe(s: &dyn Shape) -> f64 { s.area() }
+
+fn main() {
+    let l = Line { n: 1 };
+    print(describe(&l));
+}

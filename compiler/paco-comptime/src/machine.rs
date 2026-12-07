@@ -948,6 +948,15 @@ impl<'p, 'b> Machine<'p, 'b> {
             Rvalue::RawAlloc { size } => Ok(self.scratch(*size as usize).to_le_bytes().to_vec()),
             Rvalue::Ref { place, .. } => Ok(self.place_address(place)?.0.to_le_bytes().to_vec()),
             Rvalue::FuncAddr(name) => Ok(self.function_pointer(name).to_le_bytes().to_vec()),
+            Rvalue::Vtable(functions) => {
+                // Read-only and never freed, like the table compiled code gets.
+                let table = self.memory.alloc(8 * functions.len(), true);
+                for (index, name) in functions.iter().enumerate() {
+                    let pointer = self.function_pointer(name);
+                    self.memory.write(table + 8 * index as u64, &pointer.to_le_bytes())?;
+                }
+                Ok(table.to_le_bytes().to_vec())
+            }
             Rvalue::Quote { template, splices } => {
                 let mut values = HashMap::new();
                 for (span, operand) in splices {

@@ -1,0 +1,2 @@
+error[PACO-E0364] input.paco:27:10: `&Row<open.dim0>` cannot coerce to `&dyn Measure`: `Row<open.dim0>` takes its extent `N` as a hidden argument
+  note: a call through `dyn` passes only the value's address and the trait's arguments

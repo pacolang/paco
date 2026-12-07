@@ -176,6 +176,9 @@ pub enum Type {
         mutable: bool,
         ty: Box<Type>,
     },
+    /// `dyn Trait`: a value whose concrete type is known only at run time,
+    /// only ever the pointee of a `Borrow` (`&dyn Trait`, `&mut dyn Trait`).
+    Dyn(String),
     /// `[]T` (ADR 0020): an owned, fixed-length buffer. Source-level syntax
     /// for it is not parsed yet (deferred to Phase 2b per ADR 0020's own
     /// consequences); this variant exists so `paco-mir`'s `Layout` engine
@@ -229,6 +232,8 @@ pub struct TypedModule<'a> {
     call_generics: HashMap<*const Expr, Vec<Type>>,
     call_targets: HashMap<*const Expr, Type>,
     self_types: HashMap<*const FnDecl, Type>,
+    coercions: HashMap<*const Expr, String>,
+    dyn_methods: HashMap<String, Vec<String>>,
     locals: paco_resolve::Locals,
     atoms: HashMap<String, AtomInfo>,
     atoms_by_local: HashMap<LocalId, Vec<String>>,
@@ -270,6 +275,17 @@ impl<'a> TypedModule<'a> {
         self.call_targets.get(&(call as *const Expr))
     }
 
+    /// The trait a `&T`/`&mut T` expression coerces to `&dyn Trait` for,
+    /// where it is passed or bound as one.
+    pub fn coercion(&self, expr: &Expr) -> Option<&str> {
+        self.coercions.get(&(expr as *const Expr)).map(String::as_str)
+    }
+
+    /// A trait's methods in vtable order (declaration order).
+    pub fn dyn_methods(&self, trait_name: &str) -> &[String] {
+        self.dyn_methods.get(trait_name).map_or(&[], Vec::as_slice)
+    }
+
     /// The `Self` type a struct/enum/`methods` function was declared on,
     /// with the owner's generic parameters left as `Type::Generic`.
     pub fn self_type_of(&self, function: &FnDecl) -> Option<&Type> {
@@ -303,12 +319,22 @@ impl<'a> TypedModule<'a> {
     }
 }
 
+/// A `&dyn Trait` or `&mut dyn Trait` as code generation sees it: the
+/// address of the value, then the address of its type's table of the
+/// trait's methods, in [`TypedModule::dyn_methods`] order.
+pub fn dyn_pair() -> Type {
+    let address = Type::RawPointer { mutable: false, ty: Box::new(Type::Unit) };
+    Type::Tuple(vec![address.clone(), address])
+}
+
 /// `ty` as code generation sees it: every dimension known only at run time
 /// (a name, an existential, an expression over names) is `Dyn`, so all of
-/// them share one layout and one instance.
+/// them share one layout and one instance, and every `&dyn Trait` is its
+/// [`dyn_pair`].
 pub fn erase_symbolic(ty: &Type) -> Type {
     let symbolic = |name: &str| is_atom(name) || is_existential(name);
     match ty {
+        Type::Borrow { ty, .. } if matches!(ty.as_ref(), Type::Dyn(_)) => dyn_pair(),
         Type::Generic(name) if symbolic(name) => Type::Dim(Dim::Dyn),
         Type::Dim(Dim::Const(expr)) if expr.any_name(symbolic) => Type::Dim(Dim::Dyn),
         Type::Struct(name, items) => Type::Struct(name.clone(), items.iter().map(erase_symbolic).collect()),
@@ -391,6 +417,8 @@ pub fn infer_module_with_imports<'a>(
             return_types: program.return_types.into_inner(),
             call_generics: program.call_generics.into_inner(),
             call_targets: program.call_targets.into_inner(),
+            coercions: program.coercions.into_inner(),
+            dyn_methods: program.traits.iter().map(|(name, info)| (name.clone(), info.method_order.clone())).collect(),
             self_types: program.self_types.into_inner(),
             locals: program.locals,
             _module: PhantomData,
@@ -678,14 +706,18 @@ struct ConstInfo {
 struct TraitInfo {
     generics: Vec<String>,
     methods: HashSet<String>,
-    /// Each own-module method's resolved signature (`Self`, the trait's own
+    /// `methods` in declaration order: the order of a `dyn` vtable.
+    method_order: Vec<String>,
+    /// Each method's resolved signature (`Self`, the trait's own
     /// generics and `Self::Assoc` projections already substituted to
-    /// `Type::Generic` placeholders). Keyed the same as `methods`; empty
-    /// for an imported trait until that module's own signatures are
-    /// resolved too (a separate map so the existing name-only `satisfies`
-    /// structural check is unaffected).
+    /// `Type::Generic` placeholders), an imported trait's resolved in its own
+    /// module. Keyed the same as `methods` (a separate map so the existing
+    /// name-only `satisfies` structural check is unaffected).
     method_sigs: HashMap<String, FunctionSig>,
     assoc_types: HashSet<String>,
+    /// The first method a vtable cannot hold, and why, which makes `dyn`
+    /// of this trait an error.
+    vtable_unsafe: Option<(String, &'static str)>,
 }
 
 #[derive(Default)]
@@ -711,6 +743,8 @@ struct Program {
     return_types: RefCell<HashMap<*const FnDecl, Type>>,
     call_generics: RefCell<HashMap<*const Expr, Vec<Type>>>,
     call_targets: RefCell<HashMap<*const Expr, Type>>,
+    /// Each `&T` expression coerced to `&dyn Trait`, with the trait.
+    coercions: RefCell<HashMap<*const Expr, String>>,
     self_types: RefCell<HashMap<*const FnDecl, Type>>,
     private_imports: HashSet<String>,
     instantiations: RefCell<Vec<InstantiationEdge>>,
@@ -2152,8 +2186,12 @@ impl Program {
                 .map(|method| (method.name.clone(), self.trait_method_sig(method, &trait_generics, reporter)))
                 .collect();
 
-            self.traits
-                .insert(decl.name.clone(), TraitInfo { generics: trait_generics, methods, method_sigs, assoc_types });
+            let method_order = decl.methods.iter().map(|method| method.name.clone()).collect();
+            let vtable_unsafe = vtable_unsafe_method(decl);
+            self.traits.insert(
+                decl.name.clone(),
+                TraitInfo { generics: trait_generics, methods, method_order, method_sigs, assoc_types, vtable_unsafe },
+            );
         }
     }
 
@@ -2222,8 +2260,10 @@ impl Program {
             let info = TraitInfo {
                 generics,
                 methods: decl.methods.iter().map(|method| method.name.clone()).collect(),
+                method_order: decl.methods.iter().map(|method| method.name.clone()).collect(),
                 method_sigs,
                 assoc_types: decl.assoc_types.iter().map(|assoc| assoc.name.clone()).collect(),
+                vtable_unsafe: vtable_unsafe_method(decl),
             };
             if !qualifier.is_empty() {
                 self.traits.entry(format!("{qualifier}::{}", decl.name)).or_insert_with(|| info.clone());
@@ -2636,8 +2676,23 @@ impl Program {
             Ty::Path(path, _) if path.as_slice() == ["Code"] => Type::Code,
             Ty::Borrow { mutable, ty, .. } => Type::Borrow {
                 mutable: *mutable,
-                ty: Box::new(self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter)),
+                ty: Box::new(match ty.as_ref() {
+                    Ty::Dyn { trait_path, span } => self.dyn_trait(trait_path, *span, reporter),
+                    ty => self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter),
+                }),
             },
+            Ty::Dyn { trait_path, span } => {
+                let name = trait_path.join("::");
+                reporter.push(
+                    Diagnostic::error(
+                        "PACO-E0361",
+                        *span,
+                        format!("`dyn {name}` is only usable behind a borrow: `&dyn {name}` or `&mut dyn {name}`"),
+                    )
+                    .with_note("its size depends on the value's concrete type, known only at run time"),
+                );
+                Type::Error
+            }
             Ty::Slice(ty, _) => Type::Slice(Box::new(self.ty_from_ast_omitted(ty, generics, allow_omitted, reporter))),
             Ty::Tuple(items, _) if items.is_empty() => Type::Unit,
             Ty::Tuple(items, _) => Type::Tuple(
@@ -2665,6 +2720,31 @@ impl Program {
                 Type::Error
             }
         }
+    }
+
+    /// The trait `dyn path` names, checked to fit a vtable.
+    fn dyn_trait(&self, path: &[String], span: Span, reporter: &mut Reporter) -> Type {
+        let name = path.join("::");
+        let Some(info) = self.traits.get(&name) else {
+            reporter.push(Diagnostic::error("PACO-E0349", span, format!("`{name}` is not a trait")));
+            return Type::Error;
+        };
+        let reason = if info.generics.is_empty() {
+            info.vtable_unsafe.as_ref().map(|(method, why)| format!("method `{method}` {why}"))
+        } else {
+            Some("it has type parameters".to_string())
+        };
+        if let Some(reason) = reason {
+            reporter.push(
+                Diagnostic::error("PACO-E0362", span, format!("trait `{name}` cannot be used as `dyn`: {reason}"))
+                    .with_note(
+                        "a call through `dyn` passes only the value's address, so each method needs a `&self` or \
+                         `&mut self` receiver, no type parameters, and no `Self` outside the receiver",
+                    ),
+            );
+            return Type::Error;
+        }
+        Type::Dyn(name)
     }
 
     /// A bare type path that isn't a primitive: a generic in scope, an
@@ -3751,9 +3831,10 @@ fn check_function_body(
     // means the generator is exhausted) — so it is checked per-`yield`
     // above, not against the body's own trailing type here.
     if !function.is_iter {
-        let actual = resolve_against_expected(&return_ty, actual, &context);
+        let mut actual = resolve_against_expected(&return_ty, actual, &context);
         if let Some(tail) = &function.body.tail {
             recache(program, tail, &actual);
+            actual = coerce_to_dyn(tail, &return_ty, actual, program, reporter);
         }
         named::check_return(
             function.span,
@@ -4004,6 +4085,7 @@ fn check_let(statement: &LetStmt, program: &Program, context: &mut FunctionConte
         value_ty = resolve_against_expected(declared_ty, value_ty, context);
         if let Some(value) = &statement.value {
             recache(program, value, &value_ty);
+            value_ty = coerce_to_dyn(value, declared_ty, value_ty, program, reporter);
         }
     }
 
@@ -4258,9 +4340,10 @@ fn infer_return(
         named::set_hint(value, expected_return, context);
         infer_expr(value, program, context, reporter)
     });
-    let actual = resolve_against_expected(context.expected_return, actual, context);
+    let mut actual = resolve_against_expected(context.expected_return, actual, context);
     if let Some(value) = value {
         recache(program, value, &actual);
+        actual = coerce_to_dyn(value, context.expected_return, actual, program, reporter);
     }
     named::check_return(span, value, context.expected_return, &actual, program, context, reporter);
     Type::Never
@@ -5427,6 +5510,9 @@ fn infer_method_call(
     if matches!(receiver_ty, Type::Slice(_)) && method == "len" && args.is_empty() {
         return Type::Int(IntWidth::I64);
     }
+    if let Some((trait_name, mutable)) = dyn_receiver(&receiver_ty, receiver_borrow) {
+        return infer_dyn_method_call(&trait_name, mutable, method, args, span, program, context, reporter);
+    }
     if let Type::RawPointer { mutable, ty: pointee } = &receiver_ty {
         return infer_pointer_method(&receiver_ty, *mutable, pointee, method, args, span, program, context, reporter);
     }
@@ -5703,6 +5789,51 @@ fn infer_bound_method_call(
     check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let result = substitute_generics(&signature.return_ty, &substitutions);
     named::open_existentials(result, method, span, program, context)
+}
+
+/// The trait of a `&dyn Trait` receiver behind any number of borrows, and
+/// whether the innermost borrow is `&mut`.
+fn dyn_receiver(ty: &Type, borrow: Option<bool>) -> Option<(String, bool)> {
+    match ty {
+        Type::Dyn(name) => Some((name.clone(), borrow.unwrap_or(false))),
+        Type::Borrow { mutable, ty } => dyn_receiver(ty, Some(*mutable)),
+        _ => None,
+    }
+}
+
+/// A method call through a vtable: the trait's own signature is the
+/// callee's, since the concrete type is known only at run time.
+#[allow(clippy::too_many_arguments)]
+fn infer_dyn_method_call(
+    trait_name: &str,
+    mutable: bool,
+    method: &str,
+    args: &[Expr],
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    let Some(signature) = program.traits.get(trait_name).and_then(|info| info.method_sigs.get(method)).cloned() else {
+        for arg in args {
+            infer_expr(arg, program, context, reporter);
+        }
+        reporter.push(Diagnostic::error(
+            "PACO-E0314",
+            span,
+            format!("method `{method}` not found for `dyn {trait_name}`"),
+        ));
+        return Type::Error;
+    };
+    if signature.receiver.as_ref().is_some_and(|receiver| receiver.mutable) && !mutable {
+        reporter.push(
+            Diagnostic::error("PACO-E0307", span, "mutable method receiver requires a mutable binding")
+                .with_note(format!("`{method}` takes `&mut self`, so it needs a `&mut dyn {trait_name}`")),
+        );
+    }
+    let mut substitutions = HashMap::new();
+    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
+    substitute_generics(&signature.return_ty, &substitutions)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6734,6 +6865,7 @@ fn check_args(
             infer_expr(arg, program, context, reporter)
         };
         let actual = named::subsume_dyn(expected, actual, program);
+        let actual = coerce_to_dyn(arg, &substitute_generics(expected, substitutions), actual, program, reporter);
         take_unproved();
         if !unify_type(expected, &actual, substitutions) {
             if matches!(arg, Expr::Closure { .. }) && matches!(expected, Type::Fn(_, _, Some(_), _)) {
@@ -7456,6 +7588,38 @@ fn receiver_from_param(param: &Param) -> Option<Receiver> {
     }
 }
 
+/// The first method of `decl` a vtable cannot hold, and why: a call
+/// through `dyn` passes the value's address and nothing about its type.
+fn vtable_unsafe_method(decl: &ast::TraitDecl) -> Option<(String, &'static str)> {
+    decl.methods.iter().find_map(|method| {
+        let reason = match method.params.first() {
+            Some(Param { pattern: Pat::Ident(name, _), ty, .. }) if name == "self" => {
+                (!matches!(ty, Ty::Borrow { .. })).then_some("takes `self` by value")
+            }
+            _ => Some("has no `self` receiver"),
+        };
+        let reason = reason.or_else(|| (!method.generics.is_empty()).then_some("is generic")).or_else(|| {
+            let mut types = method.params.iter().skip(1).map(|param| &param.ty).chain(method.return_ty.as_ref());
+            types.any(ty_mentions_self).then_some("mentions `Self` outside its receiver")
+        });
+        reason.map(|reason| (method.name.clone(), reason))
+    })
+}
+
+fn ty_mentions_self(ty: &Ty) -> bool {
+    let is_self = |path: &[String]| path.first().is_some_and(|first| first == "Self");
+    match ty {
+        Ty::Path(path, _) => is_self(path),
+        Ty::Generic { path, args, .. } => is_self(path) || args.iter().any(ty_mentions_self),
+        Ty::Tuple(items, _) => items.iter().any(ty_mentions_self),
+        Ty::Slice(ty, _) | Ty::Borrow { ty, .. } | Ty::RawPointer { ty, .. } => ty_mentions_self(ty),
+        Ty::Fn { params, return_ty, .. } => {
+            params.iter().any(ty_mentions_self) || return_ty.as_deref().is_some_and(ty_mentions_self)
+        }
+        _ => false,
+    }
+}
+
 /// The name `ty`'s methods are registered under, if it can have any.
 pub fn target_type_name(ty: &Type) -> Option<String> {
     match ty {
@@ -7620,6 +7784,111 @@ fn bind_local(pattern: &Pat, ty: Type, mutable: bool, program: &Program, context
     }
 }
 
+/// `actual` as the `&dyn Trait` that `expected` asks for (spec §6): a
+/// borrow of a type that satisfies the trait coerces to it, and `expr` is
+/// recorded for code generation to attach the vtable. Anything else comes
+/// back unchanged, for the caller's own mismatch check.
+fn coerce_to_dyn(expr: &Expr, expected: &Type, actual: Type, program: &Program, reporter: &mut Reporter) -> Type {
+    let (Type::Borrow { mutable, ty: target }, Type::Borrow { mutable: actual_mutable, ty: pointee }) =
+        (expected, &actual)
+    else {
+        return actual;
+    };
+    let Type::Dyn(trait_name) = target.as_ref() else { return actual };
+    if mutable != actual_mutable
+        || matches!(pointee.as_ref(), Type::Dyn(_) | Type::Generic(_) | Type::Error | Type::Unknown)
+    {
+        return actual;
+    }
+    if let Err(reason) = dyn_methods_match(pointee, trait_name, program) {
+        let ty = pointee.name();
+        reporter.push(
+            Diagnostic::error(
+                "PACO-E0363",
+                paco_syntax::parse::expr_span(expr),
+                format!(
+                    "`{ty}` does not satisfy `{trait_name}`, so `{}` cannot coerce to `{}`",
+                    actual.name(),
+                    expected.name()
+                ),
+            )
+            .with_note(reason),
+        );
+        return expected.clone();
+    }
+    if let Some(param) = hidden_extent(pointee, program) {
+        reporter.push(
+            Diagnostic::error(
+                "PACO-E0364",
+                paco_syntax::parse::expr_span(expr),
+                format!(
+                    "`{}` cannot coerce to `{}`: `{}` takes its extent `{param}` as a hidden argument",
+                    actual.name(),
+                    expected.name(),
+                    pointee.name()
+                ),
+            )
+            .with_note("a call through `dyn` passes only the value's address and the trait's arguments"),
+        );
+        return expected.clone();
+    }
+    program.coercions.borrow_mut().insert(expr as *const Expr, trait_name.clone());
+    expected.clone()
+}
+
+/// The parameter of `ty` whose value its methods take as a hidden `i64`
+/// argument (spec §9): a `dim` parameter, or a `const` one that is not a
+/// literal extent here. A parameter of the enclosing item counts, since an
+/// instance may bind it to `Dyn`.
+fn hidden_extent(ty: &Type, program: &Program) -> Option<String> {
+    let (Type::Struct(name, args) | Type::Enum(name, args)) = ty else { return None };
+    let (generics, kinds) = match (program.structs.get(name), program.enums.get(name)) {
+        (Some(info), _) => (&info.generics, &info.kinds),
+        (None, Some(info)) => (&info.generics, &info.kinds),
+        (None, None) => return None,
+    };
+    let literal = |arg: &Type| matches!(arg, Type::Dim(Dim::Const(expr)) if expr.as_lit().is_some());
+    generics
+        .iter()
+        .zip(kinds)
+        .zip(args)
+        .find(|((_, kind), arg)| match kind {
+            ParamKind::Type => false,
+            ParamKind::Dim => true,
+            ParamKind::Const => !literal(arg),
+            ParamKind::Pack => !matches!(arg, Type::Pack(items) if items.iter().all(literal)),
+        })
+        .map(|((name, _), _)| name.clone())
+}
+
+/// Whether `ty` has each of the trait's methods with the trait's own
+/// signature, which a call through the vtable relies on; `Err` says which
+/// one does not.
+fn dyn_methods_match(ty: &Type, trait_name: &str, program: &Program) -> Result<(), String> {
+    let Some(info) = program.traits.get(trait_name) else { return Ok(()) };
+    let type_name = target_type_name(ty).unwrap_or_else(|| ty.name());
+    for method in &info.method_order {
+        let Some(own) = program.methods.get(&(type_name.clone(), method.clone())) else {
+            return Err(format!("`{type_name}` has no method `{method}`"));
+        };
+        let Some(wanted) = info.method_sigs.get(method) else { continue };
+        let mut substitutions = HashMap::new();
+        if let Some(receiver) = own.body_params.first() {
+            unify_type(receiver, ty, &mut substitutions);
+            take_unproved();
+        }
+        let own_params: Vec<Type> = own.params.iter().map(|param| substitute_generics(param, &substitutions)).collect();
+        let matches = own.generics.is_empty()
+            && own.receiver == wanted.receiver
+            && own_params == wanted.params
+            && substitute_generics(&own.return_ty, &substitutions) == wanted.return_ty;
+        if !matches {
+            return Err(format!("`{type_name}::{method}` does not have the signature `{trait_name}` declares"));
+        }
+    }
+    Ok(())
+}
+
 fn compatible(actual: &Type, expected: &Type) -> bool {
     actual == expected
         || matches!(actual, Type::Unknown | Type::Error)
@@ -7743,6 +8012,7 @@ impl Type {
             Type::Borrow { ty, .. } => format!("&{}", ty.name()),
             Type::RawPointer { mutable, ty } if *mutable => format!("*mut {}", ty.name()),
             Type::RawPointer { ty, .. } => format!("*const {}", ty.name()),
+            Type::Dyn(name) => format!("dyn {}", display_name(name)),
             Type::Slice(ty) => format!("[]{}", ty.name()),
             Type::Tuple(items) => {
                 format!("({})", items.iter().map(Type::name).collect::<Vec<_>>().join(", "))
