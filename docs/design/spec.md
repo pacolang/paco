@@ -1361,6 +1361,15 @@ The `module` line is redundant with the directory name by design. It costs one
 line and makes every file self-describing: you can open a single file and know
 where you are without inspecting the filesystem.
 
+In a project, the directory holding `paco.mod`, the root module is every `.paco`
+file next to `paco.mod`, and those files declare the same module. A `use` path
+that starts with the project's module path loads a subdirectory as one module:
+with `module = "hello"` in `paco.mod`, `use hello/util;` loads every `.paco` file
+in `util/`, and each must declare `module util` (`PACO-E1005`). `_test.paco`
+files are not part of the module a build loads. A file built on its own, with no
+`paco.mod` beside it, is a module by itself, and its `use geo;` loads the
+sibling file `geo.paco`.
+
 ### Visibility: private by default, `pub` exports
 
 - No marker means **private to the module**.

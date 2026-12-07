@@ -116,6 +116,17 @@ fn editing_an_imported_module_invalidates_the_entry() {
 }
 
 #[test]
+fn adding_a_file_to_a_projects_root_module_invalidates_the_entry() {
+    let project = Project::new(&[("paco.mod", "module = \"app\"\n"), ("main.paco", "fn main() {\n    print(1)\n}\n")]);
+    let (_dir, cache) = fresh_cache(Policy::default());
+    let links = link_count();
+    build_cached(&project.path("main.paco"), &cache, "test").unwrap();
+    fs::write(project.path("extra.paco"), "fn extra() -> i64 {\n    2\n}\n").unwrap();
+    build_cached(&project.path("main.paco"), &cache, "test").unwrap();
+    assert_eq!(link_count() - links, 2);
+}
+
+#[test]
 fn a_different_compiler_version_does_not_reuse_entries() {
     let project = Project::new(&[("main.paco", MAIN), ("helper.paco", &helper(3))]);
     let (_dir, cache) = fresh_cache(Policy::default());

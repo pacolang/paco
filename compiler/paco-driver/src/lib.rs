@@ -979,6 +979,74 @@ fn parse_file(
     parse_source(path, source, sources, reporter)
 }
 
+/// Every `.paco` file in `dir` except `_test.paco` files and `skip`, merged
+/// into one module (spec §13: a directory is a module). A file declaring a
+/// `module` other than `expected` is `PACO-E1005`.
+fn parse_module_dir(
+    dir: &std::path::Path,
+    skip: Option<&std::ffi::OsStr>,
+    expected: Option<&str>,
+    sources: &mut SourceMap,
+    reporter: &mut Reporter,
+) -> Result<(Module, Vec<(String, Span)>), String> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|error| format!("failed to read `{}`: {error}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "paco") && !is_test_file(path))
+        .filter(|path| skip.is_none_or(|skip| path.file_name() != Some(skip)))
+        .collect();
+    paths.sort();
+    let mut merged = Module { name: None, items: Vec::new(), span: Span::new_root(0, 0) };
+    let mut heads = Vec::new();
+    for path in paths {
+        let (module, file_heads) = parse_file(&path, sources, reporter)?;
+        if let (Some(decl), Some(expected)) = (&module.name, expected)
+            && decl.name != expected
+        {
+            reporter.push(Diagnostic::error(
+                "PACO-E1005",
+                decl.span,
+                format!("this file declares `module {}`, but it is part of module `{expected}`", decl.name),
+            ));
+        }
+        merged.name = merged.name.or(module.name);
+        merged.items.extend(module.items);
+        heads.extend(file_heads);
+    }
+    if reporter.has_errors() {
+        return Err(emit(reporter, sources));
+    }
+    Ok((merged, heads))
+}
+
+/// In a project (a directory holding `paco.mod`), the entry file's module is
+/// every `.paco` file next to it; a lone file is a module of its own.
+fn merge_project_siblings(
+    file: &std::path::Path,
+    mut module: Module,
+    mut heads: Vec<(String, Span)>,
+    sources: &mut SourceMap,
+    reporter: &mut Reporter,
+) -> Result<(Module, Vec<(String, Span)>), String> {
+    let dir = file.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    if !dir.join("paco.mod").is_file() {
+        return Ok((module, heads));
+    }
+    let expected = module.name.as_ref().map(|decl| decl.name.clone());
+    let (siblings, sibling_heads) = parse_module_dir(dir, file.file_name(), expected.as_deref(), sources, reporter)?;
+    module.items.extend(siblings.items);
+    heads.extend(sibling_heads);
+    Ok((module, heads))
+}
+
+/// `use <project module path>/<dir>/...` names a subdirectory of the project,
+/// loaded as one module; `None` for any other path.
+fn project_module_dir(project: Option<&Result<ProjectManifest, String>>, path: &[String]) -> Option<PathBuf> {
+    let project = project?.as_ref().ok()?;
+    let rest = path.strip_prefix(manifest::key_segments(&project.manifest.module).as_slice())?;
+    (!rest.is_empty()).then(|| rest.iter().fold(project.project_dir.clone(), |dir, segment| dir.join(segment)))
+}
+
 /// The first segment of every `a::b` path in a file, outside its `use` lines.
 fn qualified_heads(tokens: &[Token], module: &Module) -> Vec<(String, Span)> {
     let use_spans: Vec<Span> = module
@@ -1115,12 +1183,17 @@ fn discover_one(
         return Ok(());
     }
 
-    let file_path = match decl.kind {
-        UsePathKind::Plain => match moved_std_module(use_path) {
+    let module_dir = match decl.kind {
+        UsePathKind::Domain => project_module_dir(ctx.project, use_path),
+        UsePathKind::Plain => None,
+    };
+    let file_path = match (&module_dir, decl.kind) {
+        (Some(dir), _) => dir.clone(),
+        (None, UsePathKind::Plain) => match moved_std_module(use_path) {
             Some((old, new)) => resolve_moved_std_module(old, new, decl.span, ctx, sources, reporter)?,
             None => use_path_to_file(use_path, ctx.entry_dir),
         },
-        UsePathKind::Domain => resolve_domain_use_path(ctx.project, use_path)?,
+        (None, UsePathKind::Domain) => resolve_domain_use_path(ctx.project, use_path)?,
     };
     if resolved.contains(&file_path) {
         return Ok(());
@@ -1128,16 +1201,20 @@ fn discover_one(
     if on_stack.contains(&file_path) {
         return Err(format!("circular `use` involving `{}`", file_path.display()));
     }
-    if !file_path.exists() {
+    if !(if module_dir.is_some() { file_path.is_dir() } else { file_path.exists() }) {
         return Err(format!(
-            "cannot find module `{}`: expected a file at `{}`",
+            "cannot find module `{}`: expected {} at `{}`",
             use_path.join("::"),
+            if module_dir.is_some() { "a directory" } else { "a file" },
             file_path.display()
         ));
     }
 
     on_stack.push(file_path.clone());
-    let (module, qualified_heads) = parse_file(&file_path, sources, reporter)?;
+    let (module, qualified_heads) = match &module_dir {
+        Some(dir) => parse_module_dir(dir, None, use_path.last().map(String::as_str), sources, reporter)?,
+        None => parse_file(&file_path, sources, reporter)?,
+    };
     for item in &module.items {
         if let Item::Use(decl) = item {
             discover_one(decl, ctx, discovered, resolved, on_stack, sources, reporter)?;
@@ -1572,6 +1649,7 @@ fn compile(file: &std::path::Path, options: BuildOptions, output: &std::path::Pa
         return Err(emit(&reporter, &sources));
     }
     let heads = qualified_heads(&tokens, &module);
+    let (module, heads) = merge_project_siblings(&file, module, heads, &mut sources, &mut reporter)?;
 
     compile_parsed_module(module, heads, &file, sources, reporter, None, options, output)
 }
@@ -1693,6 +1771,12 @@ fn compile_parsed_module(
         let id = paco_span::FileId::new(index);
         let (Some(name), Some(text)) = (sources.file_name(id), sources.source(id)) else { break };
         let path = fs::canonicalize(name).unwrap_or_else(|_| PathBuf::from(name));
+        // A file added next to it can join its module (spec §13), so its directory's listing is an input too.
+        if let Some(dir) = path.parent().filter(|dir| dir.is_dir())
+            && !inputs.iter().any(|input| input.path == dir)
+        {
+            inputs.push(cache::Input::directory(dir.to_path_buf()));
+        }
         if !inputs.iter().any(|input| input.path == path) {
             inputs.push(cache::Input::file(path, text.as_bytes()));
         }
@@ -1997,6 +2081,7 @@ fn check_program_at(file: PathBuf, use_resolution_dir: Option<PathBuf>) -> Resul
         return Err(emit(&reporter, &sources));
     }
     let heads = qualified_heads(&tokens, &module);
+    let (module, heads) = merge_project_siblings(&file, module, heads, &mut sources, &mut reporter)?;
 
     check_parsed_module(module, heads, &file, sources, reporter, use_resolution_dir)
 }
