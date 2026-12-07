@@ -1,0 +1,1 @@
+error[shared-without-sync] input.paco:10:11: `h` is a bare reference; wrap it in `Arc` to share it with another task

@@ -1,0 +1,11 @@
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 1);
+    let a = 2;
+    let t = spawn tx.send(a + 3);
+    let _ = t.join();
+    match rx.recv() {
+        Result::Ok(v) => print(v),
+        Result::Err(e) => print(-1),
+    }
+    print(a);
+}

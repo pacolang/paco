@@ -780,6 +780,10 @@ cheap (stacks that grow on demand), so spawning thousands is normal.
 `spawn f(args)` evaluates `args` in the spawning task, as an ordinary call
 would, and the new task runs `f` with their values. `spawn hold(a.clone())`
 hands the task a clone of `a`; `a` itself stays with the spawner.
+`spawn h.m(args)` also evaluates `h` in the spawning task, and `h`'s value moves
+into the new task even when `m` takes `&self`: the task can outlive the
+spawner's frame, so it owns what `m` borrows. `spawn h.hold(a.clone())` moves
+`h` and leaves `a`, and `spawn copy_of(&h).show()` only borrows `h`.
 
 ### Panic in tasks: isolate, don't crash
 
