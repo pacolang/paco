@@ -18,7 +18,7 @@ pub use body::{
 pub use comptime::{ComptimeKey, ComptimeValue, splice_sites};
 pub use layout::{FieldLayout, Layout, Repr, scalar_layout, struct_layout};
 pub use lower::{
-    ComptimeSite, GRAD_PREFIX, InstantiationRegistry, PANIC_SYMBOL, TRY_TEMP, TypeRegistry, is_comptime_only,
+    ComptimeSite, GRAD_PREFIX, InstantiationRegistry, PANIC_SYMBOL, TypeRegistry, is_comptime_only,
     is_primitive_type_name, lower_function, lower_function_with_substitutions, lower_instance, lower_iter_fn,
     lower_iter_fn_with_substitutions, mangled_name,
 };

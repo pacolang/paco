@@ -324,9 +324,13 @@ owning it:
 - a temporary, at the end of the statement that created it.
 
 A moved-out binding is not dropped, including when the move happened on only
-some paths. Reading a non-`Copy` value out of a field, an element or a borrow
-yields a copy, which is dropped on its own. A panic runs the drops of every
-frame it unwinds (§8).
+some paths. Moving a field or a payload out of a binding the function owns
+(`let x = p.a`, `match opt { Some(v) => .. }`, `let (a, b) = t`) moves that
+part and leaves the binding unusable; its other parts are still dropped with
+it. Reading a non-`Copy` value through a borrow, out of an element, out of a
+closure's capture or out of a type with its own `Drop` yields a copy, which is
+dropped on its own, and so does a binding in a `match` arm with a guard or in
+an or-pattern. A panic runs the drops of every frame it unwinds (§8).
 
 A type opts into custom cleanup with the prelude trait `Drop`:
 
