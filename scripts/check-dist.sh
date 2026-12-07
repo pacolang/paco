@@ -2,8 +2,10 @@
 # Checks a distribution from scripts/dist.sh: its file list, and that its
 # `paco` builds and runs a program with only the distribution on PATH and
 # no rustup in HOME, taking the platform's own SDK from the Xcode command
-# line tools on macOS and the MSVC build tools on Windows. On Linux it also
-# builds for the other architecture.
+# line tools on macOS and the MSVC build tools on Windows. `paco build
+# --release` must build with LLVM, or, with PACO_NO_LLVM set as for dist.sh,
+# print the note that it built with Cranelift. On Linux it also builds for
+# the other architecture.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,6 +61,16 @@ if [ "$actual" != "$(echo "$expected" | LC_ALL=C sort)" ]; then
   exit 1
 fi
 
+if [ "$os" = linux ]; then
+  # Only what every glibc system has: a static LLVM must not bring zlib, zstd, libxml2, terminfo or libffi.
+  unexpected="$(readelf -d "$dist/bin/paco-compile" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' \
+    | grep -v -E '^(ld-linux.*|lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so\.[0-9]+)$' || true)"
+  if [ -n "$unexpected" ]; then
+    echo "paco-compile needs shared libraries a system may not have: $unexpected" >&2
+    exit 1
+  fi
+fi
+
 home="$(mktemp -d)"
 trap 'rm -rf "$home"' EXIT
 printf 'fn main() {\n    print(42)\n}\n' > "$home/main.paco"
@@ -74,6 +86,16 @@ dist_paco() {
 dist_paco build "$home/main.paco"
 [ "$("$home/main$exe" | tr -d '\r')" = 42 ]
 [ "$(dist_paco run "$home/main.paco" | tr -d '\r')" = 42 ]
+rm "$home/main$exe"
+dist_paco build --release "$home/main.paco" 2> "$home/release.stderr"
+[ "$("$home/main$exe" | tr -d '\r')" = 42 ]
+if [ -n "${PACO_NO_LLVM:-}" ]; then
+  grep -q "no LLVM backend" "$home/release.stderr"
+elif [ -s "$home/release.stderr" ]; then
+  cat "$home/release.stderr" >&2
+  echo "paco build --release did not build with LLVM" >&2
+  exit 1
+fi
 if [ "$os" = linux ]; then
   other_arch="aarch64"
   [ "$host_arch" != aarch64 ] || other_arch="x86_64"

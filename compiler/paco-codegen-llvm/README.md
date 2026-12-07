@@ -16,6 +16,10 @@ install prefix.
 - CI builds with LLVM 18 from Ubuntu's `llvm-18-dev` on one Linux x86_64 row,
   which runs clippy and every test leg through this backend. The other rows
   build without it (`--no-default-features`) and skip the LLVM legs.
+- The release archives link LLVM statically: `scripts/build-llvm.sh <prefix>`
+  builds LLVM 18.1.8 with static libraries only, and with
+  `LLVM_SYS_181_PREFIX=<prefix>` `llvm-sys` falls back from its preferred
+  dynamic link to the static one.
 
 The backend is behind this crate's `llvm` feature, which `paco-driver`
 enables by default; building the driver with `--no-default-features` drops

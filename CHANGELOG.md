@@ -18,6 +18,11 @@ language and the toolchain do as a whole is in the README and
 - Release archives for Linux (`x86_64`, `aarch64`), macOS (Apple silicon,
   Intel) and Windows (`x86_64`), with their SHA-256 sums in `SHA256SUMS`
   ([#152](https://github.com/pacolang/paco/issues/152)).
+- The release archives carry the LLVM backend: LLVM 18.1.8, built by
+  `scripts/build-llvm.sh` and linked statically into `paco-compile`, so
+  `paco build --release` builds through LLVM on every platform. On an Intel
+  Mac paco needs macOS 11 or later
+  ([#157](https://github.com/pacolang/paco/issues/157)).
 - `paco --version` ([#153](https://github.com/pacolang/paco/issues/153)).
 - `paco new <name>` and `paco mod init <module-path>`
   ([#149](https://github.com/pacolang/paco/issues/149)).
@@ -86,9 +91,6 @@ language and the toolchain do as a whole is in the README and
 
 Open in the First beta milestone when this release was cut:
 
-- The release archives have no LLVM backend
-  ([#157](https://github.com/pacolang/paco/issues/157)), and CI never
-  compiles it ([#192](https://github.com/pacolang/paco/issues/192)).
 - A directory is not a module: `use util;` reads only `util.paco`
   ([#175](https://github.com/pacolang/paco/issues/175)).
 - `dyn Trait` is not implemented
