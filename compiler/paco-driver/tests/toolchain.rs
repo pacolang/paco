@@ -78,7 +78,7 @@ fn dynamic_info(binary: &Path) -> (bool, Vec<String>, u16) {
 }
 
 fn run_output(binary: &Path, target: &str, sysroot: Option<&Path>) -> Option<String> {
-    match run_for_target(binary, target, sysroot) {
+    match run_for_target(binary, target, sysroot, std::process::Command::output) {
         TargetRun::Ran(output) => {
             assert!(output.status.success(), "{} exited with {:?}", binary.display(), output.status);
             Some(String::from_utf8(output.stdout).expect("program output should be UTF-8"))

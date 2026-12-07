@@ -187,11 +187,24 @@ pub enum TargetRun {
 /// Runs `binary`, built for `target`, natively when it targets the host's
 /// OS and architecture, else, on a Linux host, a Linux binary under
 /// `qemu-<arch>` from `PATH` (with `sysroot` as the dynamic loader prefix).
-pub fn run_for_target(binary: &Path, target: &str, sysroot: Option<&Path>) -> TargetRun {
-    run_for_target_with_path(binary, target, sysroot, &std::env::var_os("PATH").unwrap_or_default())
+/// `run` runs the command built for it (`Command::output`, or one that also
+/// sets its working directory and stdin).
+pub fn run_for_target(
+    binary: &Path,
+    target: &str,
+    sysroot: Option<&Path>,
+    run: impl FnMut(&mut std::process::Command) -> std::io::Result<std::process::Output>,
+) -> TargetRun {
+    run_for_target_with_path(binary, target, sysroot, &std::env::var_os("PATH").unwrap_or_default(), run)
 }
 
-fn run_for_target_with_path(binary: &Path, target: &str, sysroot: Option<&Path>, path: &std::ffi::OsStr) -> TargetRun {
+fn run_for_target_with_path(
+    binary: &Path,
+    target: &str,
+    sysroot: Option<&Path>,
+    path: &std::ffi::OsStr,
+    mut run: impl FnMut(&mut std::process::Command) -> std::io::Result<std::process::Output>,
+) -> TargetRun {
     let arch = target.split('-').next().unwrap_or(target);
     let target_os = if target.contains("-linux") {
         "linux"
@@ -221,7 +234,7 @@ fn run_for_target_with_path(binary: &Path, target: &str, sysroot: Option<&Path>,
     };
     let mut attempts = 0;
     loop {
-        match command.output() {
+        match run(&mut command) {
             Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 50 => {
                 attempts += 1;
                 std::thread::sleep(std::time::Duration::from_millis(20));
@@ -250,8 +263,13 @@ mod target_run_tests {
     #[test]
     fn runs_host_binaries_natively() {
         let program = if cfg!(windows) { "C:/Windows/System32/hostname.exe" } else { "/usr/bin/true" };
-        let TargetRun::Ran(output) = run_for_target_with_path(Path::new(program), &host_target(), None, "".as_ref())
-        else {
+        let TargetRun::Ran(output) = run_for_target_with_path(
+            Path::new(program),
+            &host_target(),
+            None,
+            "".as_ref(),
+            std::process::Command::output,
+        ) else {
             panic!("a host binary must run natively");
         };
         assert!(output.status.success());
@@ -266,7 +284,8 @@ mod target_run_tests {
     #[test]
     fn skips_linux_binaries_on_other_hosts() {
         let target = format!("{}-unknown-linux-musl", std::env::consts::ARCH);
-        let run = run_for_target_with_path(Path::new("/prog"), &target, None, "".as_ref());
+        let run =
+            run_for_target_with_path(Path::new("/prog"), &target, None, "".as_ref(), std::process::Command::output);
         let TargetRun::Skipped(message) = run else {
             panic!("a Linux binary must not run on {}", std::env::consts::OS)
         };
@@ -279,13 +298,19 @@ mod target_run_tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let qemu = dir.path().join(format!("qemu-{}", foreign_arch()));
-        fs::write(&qemu, "#!/bin/sh\necho \"$QEMU_LD_PREFIX $1\"\n").unwrap();
+        fs::write(&qemu, "#!/bin/sh\necho \"$QEMU_LD_PREFIX $1 $(pwd -P)\"\n").unwrap();
         fs::set_permissions(&qemu, fs::Permissions::from_mode(0o755)).unwrap();
         let target = format!("{}-unknown-linux-gnu", foreign_arch());
-        let run =
-            run_for_target_with_path(Path::new("/prog"), &target, Some(Path::new("/root")), dir.path().as_os_str());
+        let cwd = dir.path().canonicalize().unwrap();
+        let run = run_for_target_with_path(
+            Path::new("/prog"),
+            &target,
+            Some(Path::new("/root")),
+            dir.path().as_os_str(),
+            |command| command.current_dir(&cwd).output(),
+        );
         let TargetRun::Ran(output) = run else { panic!("qemu on PATH must be used") };
-        assert_eq!(String::from_utf8_lossy(&output.stdout), "/root /prog\n");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), format!("/root /prog {}\n", cwd.display()));
     }
 
     #[cfg(target_os = "linux")]
@@ -293,7 +318,13 @@ mod target_run_tests {
     fn skips_foreign_binaries_without_qemu() {
         let dir = tempfile::tempdir().unwrap();
         let target = format!("{}-unknown-linux-musl", foreign_arch());
-        let run = run_for_target_with_path(Path::new("/prog"), &target, None, dir.path().as_os_str());
+        let run = run_for_target_with_path(
+            Path::new("/prog"),
+            &target,
+            None,
+            dir.path().as_os_str(),
+            std::process::Command::output,
+        );
         let TargetRun::Skipped(message) = run else { panic!("no qemu must skip") };
         assert_eq!(message, format!("skipped: qemu-{} not installed", foreign_arch()));
     }

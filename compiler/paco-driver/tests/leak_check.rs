@@ -27,19 +27,6 @@ fn address_sanitizer_available(scratch: &Path) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).expect("copy destination should be creatable");
-    for entry in fs::read_dir(from).expect("copy source should be a readable directory") {
-        let entry = entry.expect("directory entry should be readable");
-        let target = to.join(entry.file_name());
-        if entry.file_type().expect("file type should be readable").is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).expect("file should be copyable");
-        }
-    }
-}
-
 #[test]
 fn compiled_conformance_programs_free_everything_exactly_once() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -65,8 +52,7 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
         let legs: &[(&str, &[&str])] =
             if crate::llvm_backend() { &[("cranelift", &[]), ("llvm", &["--release"])] } else { &[("cranelift", &[])] };
         for &(leg, flags) in legs {
-            let work = scratch.join(format!("{}-{leg}", test.path.file_name().unwrap().to_string_lossy()));
-            copy_dir(&test.path, &work);
+            let work = crate::conformance::work_dir(&test.path, &format!("leak-{leg}"));
             let input = work.join("input.paco");
             let build = Command::new(env!("CARGO_BIN_EXE_paco"))
                 .arg("build")
@@ -76,6 +62,7 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 .output()
                 .unwrap();
             if !build.status.success() {
+                let _ = fs::remove_dir_all(&work);
                 let stderr = String::from_utf8_lossy(&build.stderr);
                 if !crate::llvm_backend() && stderr.contains(crate::conformance::LLVM_MISSING) {
                     eprintln!("skipping {} ({leg}): needs the LLVM backend", test.path.display());
@@ -99,6 +86,7 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 &crate::conformance::stdin_of(&test.path),
             )
             .unwrap();
+            let _ = fs::remove_dir_all(&work);
             let stderr = String::from_utf8_lossy(&run.stderr);
             if run.status.code() != Some(expected.exit) || stderr.contains("Sanitizer") {
                 failures.push(format!("{} ({leg}): {}\n{stderr}", test.path.display(), run.status));

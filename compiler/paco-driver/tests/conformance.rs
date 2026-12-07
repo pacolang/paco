@@ -245,7 +245,7 @@ fn build_and_run(
 /// A fresh copy of the case directory for one run, which is also the
 /// program's working directory: the program reads its fixture files by
 /// their own names, and what it writes stays apart from the other runs.
-fn work_dir(test_dir: &Path, leg: &str) -> std::path::PathBuf {
+pub fn work_dir(test_dir: &Path, leg: &str) -> std::path::PathBuf {
     let work = std::env::temp_dir().join(format!(
         "paco-conformance-{}-{}-{leg}",
         std::process::id(),
