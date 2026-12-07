@@ -4586,12 +4586,9 @@ fn bind_pattern_types(
             bind_local(pattern, expected.clone(), false, program, context);
             bind_pattern_types(inner, expected, program, context, reporter);
         }
-        Pat::Reference { span, .. } => {
-            reporter.push(Diagnostic::error(
-                "PACO-E0359",
-                *span,
-                "reference patterns (`&pat`, `&mut pat`) are not supported yet",
-            ));
+        Pat::Reference { mutable, pattern: inner, span } => {
+            let referent = reference_pattern_referent(*mutable, *span, expected, reporter);
+            bind_pattern_types(inner, &referent, program, context, reporter);
         }
         Pat::Wildcard(_) => {}
         Pat::Literal(literal, span) => {
@@ -4782,7 +4779,32 @@ fn bind_let_pattern(
         Pat::Tuple(elements, span) => {
             bind_tuple_pattern(elements, *span, expected, mutable, program, context, reporter);
         }
+        Pat::Reference { mutable: reference_mutable, pattern: inner, span } => {
+            let referent = reference_pattern_referent(*reference_mutable, *span, expected, reporter);
+            bind_let_pattern(inner, &referent, mutable, program, context, reporter);
+        }
         _ => bind_pattern_types(pattern, expected, program, context, reporter),
+    }
+}
+
+/// The type `&pat` (`&mut pat`) matches its inner pattern against: what a
+/// `&T` (`&mut T`) value borrows. Anything else is reported, and the inner
+/// pattern is bound to the error type so its names add no errors of their own.
+fn reference_pattern_referent(mutable: bool, span: Span, expected: &Type, reporter: &mut Reporter) -> Type {
+    match expected {
+        Type::Borrow { mutable: borrow_mutable, ty } if *borrow_mutable == mutable => (**ty).clone(),
+        // The value's own error is reported, and a closure parameter's type may not be inferred yet.
+        Type::Error | Type::Unknown => expected.clone(),
+        _ => {
+            let (pattern, borrow) =
+                if mutable { ("&mut", "a mutable borrow `&mut T`") } else { ("&", "a shared borrow `&T`") };
+            reporter.push(Diagnostic::error(
+                "PACO-E0302",
+                span,
+                format!("`{pattern}` pattern requires {borrow}, found {}", expected.name()),
+            ));
+            Type::Error
+        }
     }
 }
 
@@ -4877,6 +4899,8 @@ impl Signature for TypeShapes<'_> {
                 )
             }),
             Type::Tuple(items) => Shape::Closed(vec![Constructor { name: String::new(), fields: items.clone() }]),
+            // `&pat` matches what the borrow points to, so a borrow has its referent's constructors.
+            Type::Borrow { ty, .. } => self.shape(ty),
             Type::Int(_) | Type::Float(_) | Type::String | Type::Char => Shape::Open,
             _ => Shape::Unknown,
         }
