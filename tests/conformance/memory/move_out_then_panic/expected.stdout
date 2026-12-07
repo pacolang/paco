@@ -1,0 +1,26 @@
+drop field a
+drop field b
+after a field move
+drop payload y
+drop payload x
+after a payload move
+drop option
+after an if-let move
+drop tuple 1
+drop tuple 0
+after a destructure
+drop argument a
+drop argument b
+in the callee
+drop deep inner
+drop deeper a
+drop deeper b
+deeper down
+kept field a
+drop field a
+drop field b
+drop deep inner
+kept deeper a
+drop deeper a
+drop deeper b
+7

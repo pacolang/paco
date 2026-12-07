@@ -1,0 +1,149 @@
+// Binding or moving a field or payload out of a value this function owns
+// moves it, so each value is dropped exactly once (spec §3, "Drop"). What
+// is read through a borrow, an element, a closure capture or a type with its
+// own `Drop`, and what an arm with a guard binds, is still a copy.
+use stdlib::string;
+
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print("drop " + self.name);
+    }
+}
+
+struct Pair {
+    a: Noisy,
+    b: Noisy,
+
+    fn into_a(self) -> Noisy {
+        self.a
+    }
+}
+
+enum Two {
+    Both(Noisy, Noisy),
+    Nothing,
+}
+
+struct Counted {
+    key: i64,
+    drops: Cell<i64>,
+
+    fn drop(&mut self) {
+        self.drops.set(self.drops.get() + 1);
+    }
+}
+
+fn noisy(prefix: string, i: i64) -> Noisy {
+    Noisy { name: prefix + i.to_string() }
+}
+
+fn some(i: i64) -> Option<Noisy> {
+    Option::Some(noisy("t", i))
+}
+
+fn pair(i: i64) -> Pair {
+    Pair { a: noisy("a", i), b: noisy("b", i) }
+}
+
+fn both(i: i64) -> Two {
+    Two::Both(noisy("x", i), noisy("y", i))
+}
+
+fn counted(key: i64, drops: &Cell<i64>) -> Counted {
+    Counted { key: key, drops: *drops }
+}
+
+fn passthrough(r: Result<Noisy, string>) -> Result<Noisy, string> {
+    let n = r?;
+    print("ok " + n.name);
+    Ok(n)
+}
+
+/// Sorts `n` values and reports how many were dropped during the sort.
+fn sort_drops(n: i64, drops: &Cell<i64>) {
+    let mut v: Vec<Counted> = Vec::new();
+    for i in 0..n {
+        v.push(counted((i * 7) % n, drops));
+    }
+    v.sort_by(|a, b| a.key - b.key);
+    let mut in_order = true;
+    for i in 0..n {
+        if v[i].key != i {
+            in_order = false;
+        }
+    }
+    print("sorted " + n.to_string() + " in order: " + in_order.to_string() + ", dropped while sorting: " + drops.get().to_string());
+}
+
+fn main() {
+    print("-- match on a temporary");
+    match some(1) {
+        Some(n) => print("got " + n.name),
+        None => print("none"),
+    }
+    print("-- match on a local");
+    let o = some(2);
+    match o {
+        Some(n) => print("got " + n.name),
+        None => print("none"),
+    }
+    print("-- if let");
+    if let Some(n) = some(3) {
+        print("got " + n.name);
+    }
+    print("-- one payload of two");
+    match both(4) {
+        Two::Both(x, _) => print("got " + x.name),
+        Two::Nothing => print("nothing"),
+    }
+    print("-- a guard binds a copy, the arm it selects moves");
+    match some(5) {
+        Some(n) if n.name == "nope" => print("guard " + n.name),
+        Some(n) => print("got " + n.name),
+        None => print("none"),
+    }
+    print("-- field of a local");
+    let p = pair(6);
+    let a6 = p.a;
+    print("got " + a6.name);
+    print("-- field of self");
+    let a7 = pair(7).into_a();
+    print("got " + a7.name);
+    print("-- destructuring");
+    let Pair { a, b } = pair(8);
+    print("got " + a.name + " " + b.name);
+    let (l, r) = (noisy("l", 9), noisy("r", 9));
+    print("got " + l.name + " " + r.name);
+    print("-- ? and unwrap");
+    match passthrough(Ok(noisy("q", 10))) {
+        Ok(n) => print("back " + n.name),
+        Err(e) => print(e),
+    }
+    let u = some(11).unwrap();
+    print("got " + u.name);
+    print("-- reassigning after a move");
+    let mut m = pair(12);
+    let a12 = m.a;
+    m = pair(13);
+    print("got " + a12.name + " " + m.a.name);
+    print("-- sort moves elements");
+    let drops = Cell::new(0);
+    sort_drops(20, &drops);
+    print("dropped after: " + drops.get().to_string());
+    drops.set(0);
+    sort_drops(40, &drops);
+    print("dropped after: " + drops.get().to_string());
+    print("-- comptime moves too");
+    let joined = comptime {
+        let t = ("comp" + "time", "!");
+        let (left, right) = t;
+        match Option::Some(left + right) {
+            Some(s) => s,
+            None => "",
+        }
+    };
+    print(joined);
+    print("-- end");
+}

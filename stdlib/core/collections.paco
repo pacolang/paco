@@ -428,7 +428,8 @@ const SORT_RUN: i64 = 16;
 
 /// Sorts `xs[0..n]`: primitives in the runtime, anything else by a
 /// bottom-up merge sort (insertion-sorted runs, then merge passes that
-/// alternate between `xs` and one scratch buffer).
+/// alternate between `xs` and one scratch buffer). Elements are moved with
+/// `slice_take`, never copied, so none is dropped while sorting.
 fn sort_prefix<T: Ord>(xs: &mut []T, n: i64) {
     if slice_sort_native(xs, n) {
         return;
@@ -439,8 +440,8 @@ fn sort_prefix<T: Ord>(xs: &mut []T, n: i64) {
         for i in (start + 1)..end {
             let mut j = i;
             while j > start && xs[j] < xs[j - 1] {
-                let moved = xs[j];
-                xs[j] = xs[j - 1];
+                let moved = slice_take(xs, j);
+                xs[j] = slice_take(xs, j - 1);
                 xs[j - 1] = moved;
                 j = j - 1;
             }
@@ -461,7 +462,7 @@ fn sort_prefix<T: Ord>(xs: &mut []T, n: i64) {
     }
     if !in_xs {
         for i in 0..n {
-            xs[i] = scratch[i];
+            xs[i] = slice_take(&mut scratch, i);
         }
     }
 }
@@ -475,10 +476,10 @@ fn merge_pass<T: Ord>(src: &mut []T, dst: &mut []T, n: i64, width: i64) {
         let mut j = mid;
         for k in lo..hi {
             if i < mid && (j >= hi || !(src[j] < src[i])) {
-                dst[k] = src[i];
+                dst[k] = slice_take(src, i);
                 i = i + 1;
             } else {
-                dst[k] = src[j];
+                dst[k] = slice_take(src, j);
                 j = j + 1;
             }
         }
@@ -494,8 +495,8 @@ fn sort_prefix_by<T>(xs: &mut []T, n: i64, compare: fn(&T, &T) -> i64) {
         for i in (start + 1)..end {
             let mut j = i;
             while j > start && compare(&xs[j], &xs[j - 1]) < 0 {
-                let moved = xs[j];
-                xs[j] = xs[j - 1];
+                let moved = slice_take(xs, j);
+                xs[j] = slice_take(xs, j - 1);
                 xs[j - 1] = moved;
                 j = j - 1;
             }
@@ -516,7 +517,7 @@ fn sort_prefix_by<T>(xs: &mut []T, n: i64, compare: fn(&T, &T) -> i64) {
     }
     if !in_xs {
         for i in 0..n {
-            xs[i] = scratch[i];
+            xs[i] = slice_take(&mut scratch, i);
         }
     }
 }
@@ -531,10 +532,10 @@ fn merge_pass_by<T>(src: &mut []T, dst: &mut []T, n: i64, width: i64, compare: f
         let mut j = mid;
         for k in lo..hi {
             if i < mid && (j >= hi || compare(&src[j], &src[i]) >= 0) {
-                dst[k] = src[i];
+                dst[k] = slice_take(src, i);
                 i = i + 1;
             } else {
-                dst[k] = src[j];
+                dst[k] = slice_take(src, j);
                 j = j + 1;
             }
         }

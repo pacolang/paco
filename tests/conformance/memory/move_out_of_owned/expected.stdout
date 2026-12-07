@@ -1,0 +1,52 @@
+-- match on a temporary
+got t1
+drop t1
+-- match on a local
+got t2
+drop t2
+-- if let
+got t3
+drop t3
+-- one payload of two
+got x4
+drop x4
+drop y4
+-- a guard binds a copy, the arm it selects moves
+drop t5
+got t5
+drop t5
+-- field of a local
+got a6
+-- field of self
+drop b7
+got a7
+-- destructuring
+got a8 b8
+got l9 r9
+-- ? and unwrap
+ok q10
+back q10
+drop q10
+got t11
+-- reassigning after a move
+drop b12
+got a12 a13
+-- sort moves elements
+sorted 20 in order: true, dropped while sorting: 0
+dropped after: 20
+sorted 40 in order: true, dropped while sorting: 0
+dropped after: 40
+-- comptime moves too
+comptime!
+-- end
+drop a12
+drop a13
+drop b13
+drop t11
+drop r9
+drop l9
+drop b8
+drop a8
+drop a7
+drop a6
+drop b6

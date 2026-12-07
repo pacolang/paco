@@ -1,0 +1,137 @@
+// A value moved out of a place its function owns, and the panic that
+// follows: unwinding drops the moved value once, through its new owner,
+// and what is left of the old owner once (spec §3, §8).
+use stdlib::string;
+
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print("drop " + self.name);
+    }
+}
+
+struct Pair {
+    a: Noisy,
+    b: Noisy,
+}
+
+enum Two {
+    Both(Noisy, Noisy),
+    Nothing,
+}
+
+fn noisy(name: string) -> Noisy {
+    Noisy { name: name }
+}
+
+fn pair(prefix: string) -> Pair {
+    Pair { a: noisy(prefix + " a"), b: noisy(prefix + " b") }
+}
+
+fn field(fail: bool) -> i64 {
+    let p = pair("field");
+    let a = p.a;
+    if fail {
+        panic("after a field move");
+    }
+    print("kept " + a.name);
+    1
+}
+
+fn payload(fail: bool) -> i64 {
+    match Two::Both(noisy("payload x"), noisy("payload y")) {
+        Two::Both(x, y) => {
+            if fail {
+                panic("after a payload move");
+            }
+            print("kept " + x.name + y.name);
+        }
+        Two::Nothing => {}
+    }
+    2
+}
+
+fn option(fail: bool) -> i64 {
+    let o = Option::Some(noisy("option"));
+    if let Option::Some(n) = o {
+        if fail {
+            panic("after an if-let move");
+        }
+        print("kept " + n.name);
+    }
+    3
+}
+
+fn tuple(fail: bool) -> i64 {
+    let t = (noisy("tuple 0"), noisy("tuple 1"));
+    let (first, second) = t;
+    if fail {
+        panic("after a destructure");
+    }
+    print("kept " + first.name + second.name);
+    4
+}
+
+fn take(n: Noisy, fail: bool) -> i64 {
+    if fail {
+        panic("in the callee");
+    }
+    print("took " + n.name);
+    5
+}
+
+fn argument(fail: bool) -> i64 {
+    let p = pair("argument");
+    take(p.a, fail)
+}
+
+fn fails(fail: bool) -> i64 {
+    let inner = noisy("deep inner");
+    if fail {
+        panic("deeper down");
+    }
+    6
+}
+
+fn deeper(fail: bool) -> i64 {
+    let p = pair("deeper");
+    let a = p.a;
+    let r = fails(fail);
+    print("kept " + a.name);
+    r
+}
+
+fn main() {
+    let h = spawn field(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    let h = spawn payload(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    let h = spawn option(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    let h = spawn tuple(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    let h = spawn argument(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    let h = spawn deeper(true);
+    match h.join() {
+        Ok(v) => print(v),
+        Err(e) => print(e.message),
+    }
+    print(field(false) + deeper(false));
+}
