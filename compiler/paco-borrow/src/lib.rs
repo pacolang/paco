@@ -3463,7 +3463,8 @@ fn variant_tys_from_pattern(path: &[String], scrutinee_ty: Option<&Ty>, program:
     let Some(variant_name) = path.last() else {
         return Vec::new();
     };
-    let enum_name = if path.len() >= 2 { path.first().cloned() } else { scrutinee_ty.and_then(type_name) };
+    // The segment before the variant names the enum, after any module path.
+    let enum_name = if path.len() >= 2 { path.get(path.len() - 2).cloned() } else { scrutinee_ty.and_then(type_name) };
     let Some(enum_name) = enum_name else {
         return Vec::new();
     };

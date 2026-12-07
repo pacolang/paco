@@ -4687,7 +4687,10 @@ fn bind_enum_pattern_types(
         ));
         return;
     };
-    if path.len() >= 2 && path.first() != Some(enum_name) {
+    // The segment before the variant names the enum; any before it name its
+    // module, as in `net::ErrorKind::AddrInUse`.
+    let short_name = enum_name.rsplit("::").next().unwrap_or(enum_name);
+    if path.len() >= 2 && path[path.len() - 2] != short_name {
         reporter.push(Diagnostic::error("PACO-E0302", span, format!("enum pattern does not match `{enum_name}`")));
         return;
     }
