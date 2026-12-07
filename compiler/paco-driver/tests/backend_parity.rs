@@ -1,15 +1,8 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
-fn scratch(name: &str, source: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("paco-backend-parity-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("temp dir should be creatable");
-    let input = dir.join("input.paco");
-    fs::write(&input, source).expect("test source should be writable");
-    input
-}
+use crate::scratch::write_temp_paco;
 
 fn paco_build(input: &Path, flags: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_paco"))
@@ -30,7 +23,7 @@ const OVERFLOW: &str = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\nfn mul(
 
 #[test]
 fn release_overflow_wraps_identically_on_both_backends() {
-    let input = scratch("overflow", OVERFLOW);
+    let input = write_temp_paco("overflow", OVERFLOW);
     for &backend in crate::backends() {
         let run = build_and_run(&input, &["--release", "--backend", backend]);
         assert!(run.status.success(), "{backend}: {:?}", run.status);
@@ -40,7 +33,7 @@ fn release_overflow_wraps_identically_on_both_backends() {
 
 #[test]
 fn debug_overflow_panics_on_both_backends() {
-    let input = scratch("overflow-debug", OVERFLOW);
+    let input = write_temp_paco("overflow-debug", OVERFLOW);
     for &backend in crate::backends() {
         let run = build_and_run(&input, &["--backend", backend]);
         assert_eq!(run.status.code(), Some(101), "{backend} should panic on overflow");
@@ -52,7 +45,7 @@ fn debug_overflow_panics_on_both_backends() {
 
 #[test]
 fn an_unsupported_target_is_reported_without_writing_a_binary() {
-    let input = scratch("bogus-target", "fn main() {\n    print(1);\n}\n");
+    let input = write_temp_paco("bogus-target", "fn main() {\n    print(1);\n}\n");
     for &backend in crate::backends() {
         let build = paco_build(&input, &["--release", "--backend", backend, "--target", "bogus-unknown-nowhere"]);
         assert!(!build.status.success());
@@ -65,7 +58,7 @@ fn an_unsupported_target_is_reported_without_writing_a_binary() {
 
 #[test]
 fn an_explicit_host_triple_builds_a_running_binary() {
-    let input = scratch("host-target", "fn main() {\n    print(42);\n}\n");
+    let input = write_temp_paco("host-target", "fn main() {\n    print(42);\n}\n");
     let backend = crate::backends()[0];
     let run = build_and_run(&input, &["--release", "--backend", backend, "--target", paco_link::host_triple()]);
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
@@ -91,7 +84,7 @@ fn cross_compiles_for_aarch64_when_its_toolchain_is_installed() {
     if !foreign_runtime_built() {
         return;
     }
-    let input = scratch(
+    let input = write_temp_paco(
         "aarch64",
         "fn main() {\n    let mut total: i64 = 0;\n    let mut i: i64 = 1;\n    while i <= 10 {\n        total = total + i;\n        i = i + 1;\n    }\n    print(total);\n}\n",
     );
@@ -172,7 +165,6 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
                 if paco_test_harness::strip_dir(&String::from_utf8_lossy(&run.stdout), &work) != expected {
                     failures.push(format!("{} {args:?}: stdout differs", test.path.display()));
                 }
-                let _ = fs::remove_dir_all(&work);
             }
         }
     }

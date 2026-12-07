@@ -1,19 +1,11 @@
 //! Reduced-precision floats: `paco run` and `paco build` agree bit for bit.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::process::Command;
 
 use clap::Parser;
 use paco_driver::{Cli, run};
 
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos();
-    let path = std::env::temp_dir().join(format!("paco_floats_{name}_{}_{nanos}.paco", std::process::id()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
+use crate::scratch::write_temp_paco;
 
 fn run_both(name: &str, source: &str) -> String {
     let file = write_temp_paco(name, source);
@@ -32,8 +24,6 @@ fn run_both(name: &str, source: &str) -> String {
     .unwrap_or_else(|error| panic!("`paco build` failed: {error}"));
     let binary = file.with_extension(std::env::consts::EXE_EXTENSION);
     let compiled = Command::new(&binary).output().expect("compiled binary should run");
-    let _ = fs::remove_file(&binary);
-    let _ = fs::remove_file(&file);
     assert!(compiled.status.success(), "{:?}", compiled.status);
     assert_eq!(String::from_utf8_lossy(&compiled.stdout), run_output.stdout, "stdout diverged for `{name}`");
     run_output.stdout
@@ -41,10 +31,8 @@ fn run_both(name: &str, source: &str) -> String {
 
 fn check(source: &str) -> Result<paco_driver::DriverOutput, String> {
     let file = write_temp_paco("check", source);
-    let result = run(Cli::try_parse_from(["paco", "check", file.to_str().expect("temp path should be UTF-8")])
-        .expect("command line should parse"));
-    let _ = fs::remove_file(&file);
-    result
+    run(Cli::try_parse_from(["paco", "check", file.to_str().expect("temp path should be UTF-8")])
+        .expect("command line should parse"))
 }
 
 #[cfg_attr(not(feature = "llvm"), ignore = "needs the LLVM backend (the `llvm` feature)")]

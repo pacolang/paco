@@ -12,6 +12,8 @@ mod lowering;
 pub mod manifest;
 pub mod pkg_cache;
 pub mod safetensors;
+#[cfg(test)]
+mod scratch;
 
 use clap::{Parser, Subcommand};
 use paco_diag::{Diagnostic, Reporter, Severity};
@@ -3364,11 +3366,9 @@ fn not_implemented(name: &str) -> Result<DriverOutput, String> {
 mod domain_resolution_tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let mut dir = std::env::temp_dir();
-        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        dir.push(format!("paco_domain_resolve_{name}_{}_{suffix}", std::process::id()));
-        dir
+    /// `name` in a scratch directory of its own, not created yet.
+    fn temp_dir(name: &str) -> crate::scratch::Scratch {
+        crate::scratch::dir(name).child(name)
     }
 
     fn git(dir: &std::path::Path, args: &[&str]) {
@@ -3427,7 +3427,7 @@ mod domain_resolution_tests {
 
     #[test]
     fn no_matching_dependency_names_paco_get_or_paco_mod() {
-        let project = project(vec![], vec![], temp_dir("no_dep"));
+        let project = project(vec![], vec![], temp_dir("no_dep").to_path_buf());
         let error = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "json"])).unwrap_err();
         assert!(error.contains("paco get"), "{error}");
         assert!(error.contains("paco.mod"), "{error}");
@@ -3438,7 +3438,7 @@ mod domain_resolution_tests {
         let project = project(
             vec![("example.com/team/json".to_string(), manifest::DependencySource::Tag("v1.0.0".to_string()))],
             vec![],
-            temp_dir("never_fetched"),
+            temp_dir("never_fetched").to_path_buf(),
         );
         let error = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "json"])).unwrap_err();
         assert!(error.contains("paco get"), "{error}");
@@ -3456,14 +3456,13 @@ mod domain_resolution_tests {
                 commit: "0000000000000000000000000000000000000".to_string(),
                 ..Default::default()
             }],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let error = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "json"])).unwrap_err();
 
         assert!(error.contains("paco get"), "{error}");
         assert!(error.contains(&actual_commit), "{error}");
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3478,7 +3477,7 @@ mod domain_resolution_tests {
                 commit,
                 ..Default::default()
             }],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "json"])).unwrap();
@@ -3487,7 +3486,6 @@ mod domain_resolution_tests {
             resolved,
             pkg_cache::cache_dir_for(&root, "example.com/team/json", "v1.0.0").join("src").join("json.paco")
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3506,7 +3504,7 @@ mod domain_resolution_tests {
                 commit,
                 ..Default::default()
             }],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let resolved =
@@ -3516,7 +3514,6 @@ mod domain_resolution_tests {
             resolved,
             pkg_cache::cache_dir_for(&root, "example.com/team/toolkit", "v1.0.0").join("src").join("helper.paco")
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3531,7 +3528,7 @@ mod domain_resolution_tests {
                 commit,
                 ..Default::default()
             }],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "dev"])).unwrap();
@@ -3540,7 +3537,6 @@ mod domain_resolution_tests {
             resolved,
             pkg_cache::cache_dir_for(&root, "example.com/team/dev", "main").join("src").join("dev.paco")
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3555,7 +3551,7 @@ mod domain_resolution_tests {
                 commit,
                 ..Default::default()
             }],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "pinned"])).unwrap();
@@ -3564,7 +3560,6 @@ mod domain_resolution_tests {
             resolved,
             pkg_cache::cache_dir_for(&root, "example.com/team/pinned", "a1b2c3d").join("src").join("pinned.paco")
         );
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -3576,13 +3571,12 @@ mod domain_resolution_tests {
         let project = project(
             vec![("example.com/team/local".to_string(), manifest::DependencySource::Path("local".to_string()))],
             vec![],
-            root.clone(),
+            root.to_path_buf(),
         );
 
         let resolved = resolve_domain_use_path(Some(&project), &path(&["example", "com", "team", "local"])).unwrap();
 
         assert_eq!(resolved, local_dir.join("src").join("local.paco"));
-        let _ = fs::remove_dir_all(&root);
     }
 
     // --- `extract-domain-libraries` task 4.1: the alias table ---
@@ -3652,7 +3646,7 @@ mod domain_resolution_tests {
         let project = project(
             vec![("github.com/pacolang/tensor".to_string(), manifest::DependencySource::Tag("v0.1.0".to_string()))],
             vec![],
-            temp_dir("tensor_hint_declared"),
+            temp_dir("tensor_hint_declared").to_path_buf(),
         );
 
         apply_tensor_missing_library_hint(&mut reporter, Some(&project));
@@ -3747,14 +3741,6 @@ mod domain_resolution_tests {
 mod prelude_tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let mut dir = std::env::temp_dir();
-        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        dir.push(format!("paco_prelude_{name}_{}_{suffix}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     #[test]
     fn is_test_file_recognizes_only_the_underscore_test_suffix() {
         assert!(is_test_file(std::path::Path::new("foo_test.paco")));
@@ -3764,15 +3750,14 @@ mod prelude_tests {
 
     #[test]
     fn no_std_core_directory_seeds_nothing() {
-        let root = temp_dir("missing");
+        let root = crate::scratch::dir("missing");
         let result = load_prelude_from(&root, &mut SourceMap::new()).unwrap();
         assert!(result.is_none());
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn std_core_files_are_parsed_and_merged() {
-        let root = temp_dir("merge");
+        let root = crate::scratch::dir("merge");
         let core_dir = root.join("core");
         fs::create_dir_all(&core_dir).unwrap();
         fs::write(core_dir.join("a.paco"), "pub fn one() -> i64 { 1 }\n").unwrap();
@@ -3790,13 +3775,11 @@ mod prelude_tests {
         assert_eq!(names.len(), 2);
         assert!(names.contains(&"one"));
         assert!(names.contains(&"two"));
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn std_core_test_files_are_skipped() {
-        let root = temp_dir("skip_test_file");
+        let root = crate::scratch::dir("skip_test_file");
         let core_dir = root.join("core");
         fs::create_dir_all(&core_dir).unwrap();
         fs::write(core_dir.join("a.paco"), "pub fn one() -> i64 { 1 }\n").unwrap();
@@ -3813,8 +3796,6 @@ mod prelude_tests {
             .collect();
         assert_eq!(names, vec!["one"]);
         assert!(!names.contains(&"hidden"));
-
-        let _ = fs::remove_dir_all(&root);
     }
 }
 
@@ -3825,14 +3806,6 @@ mod prelude_tests {
 mod test_file_visibility_tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let mut dir = std::env::temp_dir();
-        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        dir.push(format!("paco_test_visibility_{name}_{}_{suffix}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
     fn write_project_with_private_fn(dir: &std::path::Path) {
         fs::write(dir.join("paco.mod"), "module = \"example.com/myproject\"\n").unwrap();
         fs::write(dir.join("amount.paco"), "fn private_helper() -> i64 { 42 }\n").unwrap();
@@ -3842,27 +3815,25 @@ mod test_file_visibility_tests {
     /// scenario.
     #[test]
     fn tests_dir_file_gets_the_same_visibility_error_an_external_consumer_would() {
-        let dir = temp_dir("tests_dir_private");
+        let dir = crate::scratch::dir("tests_dir_private");
         write_project_with_private_fn(&dir);
         fs::create_dir_all(dir.join("tests")).unwrap();
         let test_file = dir.join("tests").join("amount_test.paco");
         fs::write(&test_file, "use amount;\n\nfn call_helper() -> i64 {\n    amount::private_helper()\n}\n").unwrap();
 
-        let error = match check_program_at(test_file, Some(dir.clone())) {
+        let error = match check_program_at(test_file, Some(dir.to_path_buf())) {
             Ok(_) => panic!("expected a visibility error, got success"),
             Err(error) => error,
         };
         assert!(error.contains("PACO-E0333"), "{error}");
         assert!(error.contains("private_helper"), "{error}");
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// spec.md's "A src/-located test file sees private items" scenario,
     /// via `merge_test_items` + `check_parsed_module`.
     #[test]
     fn colocated_file_keeps_full_same_module_access_via_merge() {
-        let dir = temp_dir("colocated_private");
+        let dir = crate::scratch::dir("colocated_private");
         let production_file = dir.join("amount.paco");
         let mut sources = SourceMap::new();
         let mut reporter = Reporter::new();
@@ -3886,8 +3857,6 @@ mod test_file_visibility_tests {
             Ok(checked) => assert!(!checked.reporter.has_errors(), "colocated merge reported an error"),
             Err(error) => panic!("colocated test file should see the private function: {error}"),
         }
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
     /// Regression: the same private function, called the same way, is
@@ -3896,7 +3865,7 @@ mod test_file_visibility_tests {
     /// location, not accidentally merged into one behavior.
     #[test]
     fn colocated_and_tests_dir_visibility_are_distinguished_by_location() {
-        let dir = temp_dir("side_by_side");
+        let dir = crate::scratch::dir("side_by_side");
         write_project_with_private_fn(&dir);
         let production_file = dir.join("amount.paco");
 
@@ -3922,12 +3891,10 @@ mod test_file_visibility_tests {
         let tests_dir_file = dir.join("tests").join("amount_test.paco");
         fs::write(&tests_dir_file, "use amount;\n\nfn call_helper() -> i64 {\n    amount::private_helper()\n}\n")
             .unwrap();
-        let tests_dir_error = match check_program_at(tests_dir_file, Some(dir.clone())) {
+        let tests_dir_error = match check_program_at(tests_dir_file, Some(dir.to_path_buf())) {
             Ok(_) => panic!("expected a visibility error, got success"),
             Err(error) => error,
         };
         assert!(tests_dir_error.contains("PACO-E0333"), "{tests_dir_error}");
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }

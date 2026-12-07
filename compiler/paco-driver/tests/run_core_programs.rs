@@ -1,7 +1,7 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{Cli, DriverOutput, run};
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn run_executes_hello_world_program() {
@@ -204,18 +204,4 @@ fn main() {
 
     assert_eq!(output.stdout, "stdout line\n");
     assert_eq!(output.stderr, "oops\n");
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_core_programs_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

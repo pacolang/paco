@@ -1,7 +1,7 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{DriverOutput, run};
+
+use crate::scratch::write_temp_paco;
 
 /// The ADR 0017 `sgemm` example (`extern "C" { fn cblas_sgemm(...); }` plus a
 /// safe wrapper calling it through `unsafe { ... }`), trimmed to the numeric
@@ -70,18 +70,4 @@ fn main() {
     let output = run(cli).unwrap();
 
     assert_eq!(output, DriverOutput { stdout: "9\n".to_string(), stderr: String::new() });
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_ffi_extern_unsafe_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

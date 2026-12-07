@@ -102,11 +102,9 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let mut dir = std::env::temp_dir();
-        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        dir.push(format!("paco_git_{name}_{}_{suffix}", std::process::id()));
-        dir
+    /// `name` in a scratch directory of its own, not created yet.
+    fn temp_dir(name: &str) -> crate::scratch::Scratch {
+        crate::scratch::dir(name).child(name)
     }
 
     fn git(dir: &Path, args: &[&str]) {
@@ -118,7 +116,7 @@ mod tests {
     /// A throwaway local repository with one commit and one tag, standing
     /// in for a remote one (no network needed). Returns the repo's
     /// directory and the tagged commit's hash.
-    fn throwaway_repo(name: &str, tag: &str) -> (std::path::PathBuf, String) {
+    fn throwaway_repo(name: &str, tag: &str) -> (crate::scratch::Scratch, String) {
         let dir = temp_dir(name);
         fs::create_dir_all(&dir).unwrap();
         git(&dir, &["init", "--quiet"]);
@@ -143,9 +141,6 @@ mod tests {
         assert_eq!(fs::read_to_string(dest.join("hello.txt")).unwrap(), "hello\n");
         let actual_head = resolve_ref(&dest, "HEAD").unwrap();
         assert_eq!(actual_head, expected_commit);
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&dest);
     }
 
     #[test]
@@ -174,9 +169,6 @@ mod tests {
         fetch_and_checkout_commit(&dest, &first_commit).unwrap();
         assert_eq!(resolve_ref(&dest, "HEAD").unwrap(), first_commit);
         assert_eq!(fs::read_to_string(dest.join("hello.txt")).unwrap(), "hello\n");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&dest);
     }
 
     #[test]
@@ -191,9 +183,6 @@ mod tests {
 
         assert_eq!(resolved_commit, first_commit);
         assert_eq!(fs::read_to_string(dest.join("hello.txt")).unwrap(), "hello\n");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&dest);
     }
 
     #[test]
