@@ -234,6 +234,7 @@ pub struct TypedModule<'a> {
     self_types: HashMap<*const FnDecl, Type>,
     coercions: HashMap<*const Expr, String>,
     dyn_methods: HashMap<String, Vec<String>>,
+    referent_matches: HashSet<*const Expr>,
     locals: paco_resolve::Locals,
     atoms: HashMap<String, AtomInfo>,
     atoms_by_local: HashMap<LocalId, Vec<String>>,
@@ -290,6 +291,12 @@ impl<'a> TypedModule<'a> {
     /// with the owner's generic parameters left as `Type::Generic`.
     pub fn self_type_of(&self, function: &FnDecl) -> Option<&Type> {
         self.self_types.get(&(function as *const FnDecl))
+    }
+
+    /// The scrutinees of `match`es on a borrow that match its referent
+    /// (`match e` read as `match *e`) because an arm looks inside it.
+    pub fn referent_matches(&self) -> &HashSet<*const Expr> {
+        &self.referent_matches
     }
 
     pub fn locals(&self) -> &paco_resolve::Locals {
@@ -420,6 +427,7 @@ pub fn infer_module_with_imports<'a>(
             coercions: program.coercions.into_inner(),
             dyn_methods: program.traits.iter().map(|(name, info)| (name.clone(), info.method_order.clone())).collect(),
             self_types: program.self_types.into_inner(),
+            referent_matches: program.referent_matches.into_inner(),
             locals: program.locals,
             _module: PhantomData,
         })
@@ -746,6 +754,9 @@ struct Program {
     /// Each `&T` expression coerced to `&dyn Trait`, with the trait.
     coercions: RefCell<HashMap<*const Expr, String>>,
     self_types: RefCell<HashMap<*const FnDecl, Type>>,
+    /// Scrutinees of `match`es on a borrow whose arms look inside it: they
+    /// match the referent, as `match *e` would.
+    referent_matches: RefCell<HashSet<*const Expr>>,
     private_imports: HashSet<String>,
     instantiations: RefCell<Vec<InstantiationEdge>>,
     instantiation_limits: HashMap<String, usize>,
@@ -4623,6 +4634,7 @@ fn infer_match(
     reporter: &mut Reporter,
 ) -> Type {
     let scrutinee_ty = infer_expr(scrutinee, program, context, reporter);
+    let scrutinee_ty = match_subject(scrutinee, scrutinee_ty, arms, program);
     check_match_coverage(&scrutinee_ty, arms, span, program, reporter);
 
     let mut result_ty = None;
@@ -4663,6 +4675,34 @@ fn infer_match(
         reporter.push(Diagnostic::error("PACO-E0401", span, "non-exhaustive match: no arms were provided"));
         Type::Error
     })
+}
+
+/// The type a `match`'s arms see. On a borrow (spec §5, `match &value`),
+/// arms that look inside it match the referent, as `match *e` would; arms
+/// that only bind a name or `_` keep the borrow itself.
+fn match_subject(scrutinee: &Expr, scrutinee_ty: Type, arms: &[MatchArm], program: &Program) -> Type {
+    let mut referent = &scrutinee_ty;
+    while let Type::Borrow { ty, .. } = referent {
+        referent = ty;
+    }
+    if std::ptr::eq(referent, &scrutinee_ty) || !arms.iter().any(|arm| inspects(&arm.pattern, referent, program)) {
+        return scrutinee_ty;
+    }
+    program.referent_matches.borrow_mut().insert(scrutinee as *const Expr);
+    referent.clone()
+}
+
+/// Whether `pattern` looks inside a `referent` value rather than naming it.
+/// A reference pattern (`&pat`) names the borrow itself; a splice outside a
+/// quote matches nothing and is already PACO-E0365.
+fn inspects(pattern: &Pat, referent: &Type, program: &Program) -> bool {
+    match pattern {
+        Pat::Ident(name, _) => is_zero_field_variant(referent, name, program),
+        Pat::Wildcard(_) | Pat::Reference { .. } | Pat::Splice(..) => false,
+        Pat::Binding { pattern, .. } => inspects(pattern, referent, program),
+        Pat::Or(alternatives, _) => alternatives.iter().any(|alternative| inspects(alternative, referent, program)),
+        Pat::Literal(..) | Pat::Range { .. } | Pat::Enum { .. } | Pat::Struct { .. } | Pat::Tuple(..) => true,
+    }
 }
 
 fn find_zero_field_variant_enum(name: &str, program: &Program) -> Option<Type> {

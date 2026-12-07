@@ -1,0 +1,14 @@
+enum Token {
+    Word(string),
+    End,
+}
+
+fn describe(t: &Token) -> string {
+    match t {
+        Token::Word(w) => w,
+    }
+}
+
+fn main() {
+    print(describe(&Token::End))
+}

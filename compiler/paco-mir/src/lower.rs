@@ -2515,8 +2515,14 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_match(&mut self, scrutinee: &Expr, arms: &[MatchArm], ty: Type) -> Operand {
-        let scrutinee_ty = self.type_of(scrutinee);
-        let scrutinee_place = self.lower_place(scrutinee);
+        let mut scrutinee_ty = self.type_of(scrutinee);
+        let mut scrutinee_place = self.lower_place(scrutinee);
+        if self.typed.referent_matches().contains(&(scrutinee as *const Expr)) {
+            while let Type::Borrow { ty, .. } = scrutinee_ty {
+                scrutinee_place = Place::Deref { address: Box::new(Operand::Copy(scrutinee_place)), ty: (*ty).clone() };
+                scrutinee_ty = *ty;
+            }
+        }
         if !arms.iter().all(|arm| arm.guard.is_none() && is_switchable_pattern(&arm.pattern)) {
             return self.lower_match_chain(scrutinee_place, &scrutinee_ty, arms, ty);
         }
