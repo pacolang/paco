@@ -483,3 +483,67 @@ fn main() {}
     .expect("expected a non-exhaustive match error");
     assert!(partial.contains("missing `Result::Ok((_, false))`"), "{partial}");
 }
+
+#[test]
+fn a_reference_pattern_binds_what_the_borrow_points_to() {
+    let result = check_source(
+        "fn sum(pair: &(i64, i64)) -> i64 {
+    match pair {
+        &(a, b) => a + b,
+    }
+}
+
+fn product(pair: &(i64, i64)) -> i64 {
+    let &(a, b) = pair;
+    a * b
+}
+
+fn bump(n: &mut i64) -> i64 {
+    let &mut m = n;
+    m + 1
+}
+
+fn main() {}
+",
+    );
+    assert!(result.is_none(), "{result:?}");
+}
+
+#[test]
+fn a_reference_pattern_against_a_value_of_the_wrong_kind_reports_once() {
+    let error = check_source(
+        "fn plain(v: i64) -> i64 {
+    match v {
+        &x => x,
+    }
+}
+
+fn shared(m: &mut i64) -> i64 {
+    let &x = m;
+    x
+}
+
+fn main() {}
+",
+    )
+    .expect("expected reference pattern errors");
+    assert!(error.contains("main.paco:3:9: `&` pattern requires a shared borrow `&T`, found i64"), "{error}");
+    assert!(error.contains("main.paco:8:9: `&` pattern requires a shared borrow `&T`, found &mut i64"), "{error}");
+    assert_eq!(error.matches("error[").count(), 2, "{error}");
+}
+
+#[test]
+fn a_match_through_reference_patterns_is_checked_for_exhaustiveness() {
+    let error = check_source_with_prelude(
+        "fn first(o: &Option<i64>) -> i64 {
+    match o {
+        &Some(x) => x,
+    }
+}
+
+fn main() {}
+",
+    )
+    .expect("expected a non-exhaustive match error");
+    assert!(error.contains("missing `Option::None`"), "{error}");
+}

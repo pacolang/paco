@@ -583,6 +583,21 @@ if let Some(u) = first_admin(&users) {
 When matching on something borrowed, the `&` goes **before** the expression
 (`match &value { ... }`, `for x in &list`), reading more naturally than a suffix.
 
+A **reference pattern** matches through a borrow: `&pat` matches a `&T` and
+`&mut pat` a `&mut T`, and `pat` is then matched against the borrowed value.
+It works in `match`, `if let`, `while let`, `let` and closure parameters, and
+a name bound inside it holds the value the way `let x = *e;` would.
+
+```paco
+fn sum(pair: &(i64, i64)) -> i64 {
+    match pair {
+        &(a, b) => a + b,
+    }
+}
+
+let inc = |&x: &i64| x + 1;
+```
+
 ---
 
 ## 6. Traits and implicit interfaces (features 3 and part of 2)

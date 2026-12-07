@@ -2417,7 +2417,15 @@ fn bind_pattern(pattern: &Pat, copy: bool, ty: Option<Ty>, program: &Program, st
                 );
             }
         }
-        Pat::Reference { pattern: inner, .. } => bind_pattern(inner, copy, ty, program, state),
+        Pat::Reference { pattern: inner, .. } => {
+            // `&pat` binds what the borrow points to, as `match *e` does.
+            let referent = match ty {
+                Some(Ty::Borrow { ty, .. }) => Some(*ty),
+                other => other,
+            };
+            let copy = referent.as_ref().map_or(copy, |ty| ty_is_copy(ty, &state.copy_names));
+            bind_pattern(inner, copy, referent, program, state);
+        }
         Pat::Range { .. } | Pat::Wildcard(_) | Pat::Literal(_, _) => {}
     }
 }

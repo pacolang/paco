@@ -1,0 +1,20 @@
+fn first(o: &Option<i64>) -> i64 {
+    match o {
+        &Some(x) => x,
+    }
+}
+
+fn plain(v: i64) -> i64 {
+    match v {
+        &x => x,
+    }
+}
+
+fn shared(m: &mut i64) -> i64 {
+    let &x = m;
+    x
+}
+
+fn main() {
+    print(first(&Some(1)));
+}
