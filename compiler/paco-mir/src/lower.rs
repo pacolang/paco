@@ -2096,25 +2096,14 @@ impl<'a> Lowerer<'a> {
 
     /// `left <op> right` where `op` is `==` (`ne` false) or `!=` (`ne`
     /// true): the same dispatch ordinary `==`/`!=` lowering uses (a
-    /// primitive `BinOp`, or an operator-overloaded `eq`/`ne` method for a
-    /// struct/enum), reimplemented here because neither operand's `Expr`
-    /// is itself the `Binary` node the type checker inferred a type for
-    /// (`assert_eq`/`assert_ne`'s operands are two separate call arguments,
-    /// never wrapped in one).
+    /// primitive `BinOp`, or a struct's/enum's `eq` method), reimplemented
+    /// here because neither operand's `Expr` is itself the `Binary` node
+    /// the type checker inferred a type for (`assert_eq`/`assert_ne`'s
+    /// operands are two separate call arguments, never wrapped in one).
     fn lower_eq_condition(&mut self, ne: bool, left: &Expr, right: &Expr, call_expr: &Expr) -> Operand {
         let op = if ne { BinaryOp::Ne } else { BinaryOp::Eq };
-        if let Some(method) = binary_operator_method_name(op)
-            && type_name_of(&self.type_of(left)).is_some()
-        {
-            let by_ref = self.method_takes_ref_operand(left, method, right);
-            return self.lower_method_call_with(
-                left,
-                method,
-                std::slice::from_ref(right),
-                call_expr,
-                by_ref,
-                Some(Type::Bool),
-            );
+        if matches!(self.type_of(left), Type::Struct(..) | Type::Enum(..)) {
+            return self.lower_eq_method(ne, left, right, call_expr);
         }
         let left_operand = self.lower_operand(left);
         let right_operand = self.lower_operand(right);
@@ -3357,6 +3346,10 @@ impl<'a> Lowerer<'a> {
             );
             return Rvalue::BinaryOp(lower_binary_op(*op), order, Operand::Constant(Constant::Int(0, IntWidth::I64)));
         }
+        if matches!(op, BinaryOp::Eq | BinaryOp::Ne) && matches!(self.type_of(left), Type::Struct(..) | Type::Enum(..))
+        {
+            return Rvalue::Use(self.lower_eq_method(*op == BinaryOp::Ne, left, right, expr));
+        }
         if let Some(method) = binary_operator_method_name(*op)
             && type_name_of(&self.type_of(left)).is_some()
         {
@@ -3373,6 +3366,21 @@ impl<'a> Lowerer<'a> {
         let left = self.lower_operand(left);
         let right = self.lower_operand(right);
         Rvalue::BinaryOp(lower_binary_op(*op), left, right)
+    }
+
+    /// `left == right` on a struct or enum is `left.eq(right)`, and
+    /// `left != right` its negation; the right operand is borrowed when
+    /// `eq` takes `&Self`, as for any overloaded operator.
+    fn lower_eq_method(&mut self, ne: bool, left: &Expr, right: &Expr, call_expr: &Expr) -> Operand {
+        let by_ref = self.method_takes_ref_operand(left, "eq", right);
+        let equal =
+            self.lower_method_call_with(left, "eq", std::slice::from_ref(right), call_expr, by_ref, Some(Type::Bool));
+        if !ne {
+            return equal;
+        }
+        let differ = self.declare_local(None, Type::Bool, false);
+        self.push(Statement::Assign(Place::Local(differ), Rvalue::UnaryOp(UnOp::Not, equal)));
+        Operand::Copy(Place::Local(differ))
     }
 
     fn lower_associated_call(&mut self, ty: &Ty, function: &str, args: &[Expr], call_expr: &Expr) -> Operand {

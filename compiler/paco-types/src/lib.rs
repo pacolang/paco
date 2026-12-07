@@ -3653,6 +3653,7 @@ fn infer_grad_call(
 /// `grad`'s call sites already bypass its own written signature. The
 /// function's own bare name is its "assert kind". Always returns `Unit`.
 fn infer_test_assert_call(
+    call: &Expr,
     name: &str,
     args: &[Expr],
     span: Span,
@@ -3688,7 +3689,9 @@ fn infer_test_assert_call(
             let left = infer_expr(&main_args[0], program, context, reporter);
             let right = infer_expr(&main_args[1], program, context, reporter);
             let mut substitutions = HashMap::new();
-            if !unify_type(&left, &right, &mut substitutions) {
+            if matches!(&left, Type::Struct(..) | Type::Enum(..)) {
+                infer_equality(call, left, right, span, program, context, reporter);
+            } else if !unify_type(&left, &right, &mut substitutions) {
                 reporter.push(mismatch_diagnostic(span, "", &left, &right));
             }
         }
@@ -5501,7 +5504,7 @@ fn infer_function_signature_call(
         return infer_grad_call(args, span, program, context, reporter);
     }
     if program.builtin_test_asserts.contains(name) {
-        return infer_test_assert_call(name, args, span, program, context, reporter);
+        return infer_test_assert_call(call, name, args, span, program, context, reporter);
     }
     if signature.requires_unsafe {
         require_unsafe(reporter, span, context.in_unsafe, &format!("calling `{name}`"));
@@ -6618,7 +6621,7 @@ fn infer_binary(
         }
         BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor => infer_bitwise(op, left_ty, right_ty, span, reporter),
         BinaryOp::Shl | BinaryOp::Shr => infer_shift(op, left_ty, right_ty, span, reporter),
-        BinaryOp::Eq | BinaryOp::Ne => infer_equality(left_ty, right_ty, span, reporter),
+        BinaryOp::Eq | BinaryOp::Ne => infer_equality(call, left_ty, right_ty, span, program, context, reporter),
         BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
             infer_ordering(call, left_ty, right_ty, span, program, context, reporter)
         }
@@ -6736,7 +6739,32 @@ fn infer_shift(op: BinaryOp, left_ty: Type, right_ty: Type, span: Span, reporter
     }
 }
 
-fn infer_equality(left_ty: Type, right_ty: Type, span: Span, reporter: &mut Reporter) -> Type {
+/// `==`/`!=`: a struct or enum compares through its `eq` method (`!=`
+/// negates it), as `<` orders through `cmp`; anything else compares two
+/// values of compatible types natively.
+fn infer_equality(
+    call: &Expr,
+    left_ty: Type,
+    right_ty: Type,
+    span: Span,
+    program: &Program,
+    context: &FunctionContext<'_>,
+    reporter: &mut Reporter,
+) -> Type {
+    if matches!(&left_ty, Type::Struct(..) | Type::Enum(..)) {
+        return match infer_operator_method(call, "eq", &left_ty, Some(&right_ty), span, program, context, reporter) {
+            Some(Type::Bool) => Type::Bool,
+            Some(Type::Error) | None => Type::Error,
+            Some(other) => {
+                reporter.push(Diagnostic::error(
+                    "PACO-E0301",
+                    span,
+                    format!("type mismatch: `eq` must return bool to compare values, found {}", other.name()),
+                ));
+                Type::Error
+            }
+        };
+    }
     if compatible(&left_ty, &right_ty) {
         Type::Bool
     } else {

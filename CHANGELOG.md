@@ -98,6 +98,10 @@ language and the toolchain do as a whole is in the README and
   parenthesized, and `for` walks it. Literal bounds take the type the context
   expects, and `for i in a..=b` ends after `b` even when `b` is its type's
   largest value ([#167](https://github.com/pacolang/paco/issues/167)).
+- `==` and `!=` on a struct or enum call its `eq` method, and `!=` negates
+  it, so `Vec::contains` takes a user type. A type without `eq` is
+  `PACO-E0334` instead of an internal compiler error
+  ([#245](https://github.com/pacolang/paco/issues/245)).
 
 ### Known limitations
 
@@ -116,8 +120,6 @@ Open in the First beta milestone when this release was cut:
   `ok_or` ([#169](https://github.com/pacolang/paco/issues/169)).
 - `string` has no methods to split, trim, search or parse text
   ([#170](https://github.com/pacolang/paco/issues/170)).
-- `Vec` has no `pop`, `remove`, `insert`, `clear`, `contains` or `sort`
-  ([#201](https://github.com/pacolang/paco/issues/201)).
 - A program cannot read stdin or write a file
   ([#171](https://github.com/pacolang/paco/issues/171)).
 - Only `Display` and `Copy` are derivable; `#[derive(Clone)]` and
