@@ -1,0 +1,70 @@
+// `update` holds the lock while its closure reads and writes the value, so
+// concurrent read-modify-writes never lose one another's changes.
+
+fn bump(counter: Arc<Mutex<i64>>, times: i64) {
+    for i in 0..times {
+        counter.get().update(|v| *v += 1);
+    }
+}
+
+fn push_range(list: Arc<Mutex<Vec<i64>>>, first: i64, count: i64) {
+    for i in first..first + count {
+        list.get().update(|items| items.push(i));
+    }
+}
+
+fn bump_rw(counter: Arc<RwLock<i64>>, times: i64) {
+    for i in 0..times {
+        counter.get().update(|v| *v += 1);
+    }
+}
+
+fn join_all(handles: Vec<JoinHandle<()>>) {
+    for handle in handles {
+        match handle.join() {
+            Ok(_) => {},
+            Err(_) => print("a task panicked"),
+        }
+    }
+}
+
+fn main() {
+    let local = Mutex::new(1);
+    local.update(|v| *v *= 10);
+    local.update(|v| *v += 2);
+    print(local.lock());
+
+    let counter = Arc::new(Mutex::new(0));
+    let mut handles: Vec<JoinHandle<()>> = Vec::new();
+    for i in 0..8 {
+        handles.push(spawn bump(counter.clone(), 10000));
+    }
+    join_all(handles);
+    print(counter.get().lock());
+
+    let empty: Vec<i64> = Vec::new();
+    let list = Arc::new(Mutex::new(empty));
+    let mut handles: Vec<JoinHandle<()>> = Vec::new();
+    for task in 0..8 {
+        handles.push(spawn push_range(list.clone(), task * 1000, 1000));
+    }
+    join_all(handles);
+    let mut items = list.get().lock();
+    items.sort();
+    let mut in_place = 0;
+    for i in 0..items.len() {
+        if items[i] == i {
+            in_place += 1;
+        }
+    }
+    print(items.len());
+    print(in_place);
+
+    let shared = Arc::new(RwLock::new(0));
+    let mut handles: Vec<JoinHandle<()>> = Vec::new();
+    for i in 0..4 {
+        handles.push(spawn bump_rw(shared.clone(), 2500));
+    }
+    join_all(handles);
+    print(shared.get().read());
+}

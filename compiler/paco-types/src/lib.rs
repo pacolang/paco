@@ -1173,6 +1173,8 @@ impl Program {
         self.register_shared_cell("RefCell", "get", Some("set"), false);
         self.register_shared_cell("Mutex", "lock", Some("set"), false);
         self.register_shared_cell("RwLock", "read", Some("write"), false);
+        self.register_cell_update("Mutex");
+        self.register_cell_update("RwLock");
         // `phase-9-comptime` Decision 7: concatenates a dynamically-built
         // list of expression-shaped `Code` fragments, joined by `sep` as
         // raw code between each pair, into one `Code`.
@@ -1909,6 +1911,27 @@ impl Program {
                 },
             );
         }
+    }
+
+    /// `update(&self, f: fn(&mut T))`: runs `f` on the value with the lock
+    /// held, so a read-modify-write is one critical section.
+    fn register_cell_update(&mut self, name: &str) {
+        let value = Type::Generic("T".to_string());
+        let self_ty = Type::Struct(name.to_string(), vec![value.clone()]);
+        let f = Type::Fn(vec![Type::Borrow { mutable: true, ty: Box::new(value) }], Box::new(Type::Unit), None, false);
+        self.methods.insert(
+            (name.to_string(), "update".to_string()),
+            FunctionSig {
+                generics: Vec::new(),
+                params: vec![f.clone()],
+                body_params: vec![self_ty, f],
+                return_ty: Type::Unit,
+                receiver: Some(Receiver { mutable: false }),
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
     }
 
     fn collect_consts(&mut self, module: &Module, reporter: &mut Reporter) {

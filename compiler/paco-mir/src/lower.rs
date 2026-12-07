@@ -1790,14 +1790,19 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_closure_call(&mut self, closure: Place, args: &[Expr], expr: &Expr) -> Operand {
+        let args = args.iter().map(|arg| self.lower_operand(arg)).collect();
+        let ty = self.type_of(expr);
+        self.call_closure(closure, args, ty)
+    }
+
+    fn call_closure(&mut self, closure: Place, args: Vec<Operand>, ty: Type) -> Operand {
         let callee = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(
             Place::Local(callee),
             Rvalue::Load { address: Operand::Copy(closure.clone()), ty: Type::Int(IntWidth::I64) },
         ));
         let mut lowered = vec![Operand::Copy(closure)];
-        lowered.extend(args.iter().map(|arg| self.lower_operand(arg)));
-        let ty = self.type_of(expr);
+        lowered.extend(args);
         let destination = if matches!(ty, Type::Unit) {
             None
         } else {
@@ -3655,10 +3660,7 @@ impl<'a> Lowerer<'a> {
             .unwrap_or_else(|| panic!("method receiver has no resolvable named type: {receiver_ty:?}"));
 
         if let Some(op) = self.shared_cell_op(&type_name, method) {
-            let mut call_args = vec![self.lower_operand(receiver)];
-            call_args.extend(args.iter().map(|arg| self.lower_operand(arg)));
-            let ty = self.type_of(call_expr);
-            return self.emit_call(CallTarget(format!("$cell::{op}")), call_args, ty);
+            return self.lower_shared_cell_method(op, receiver, args, call_expr);
         }
 
         if let ("Option" | "Result", "unwrap" | "expect") = (type_name.as_str(), method)
@@ -3753,6 +3755,36 @@ impl<'a> Lowerer<'a> {
         if is_copy(&value_ty) { Operand::Copy(Place::Local(value)) } else { Operand::Move(Place::Local(value)) }
     }
 
+    fn lower_shared_cell_method(&mut self, op: &str, receiver: &Expr, args: &[Expr], call_expr: &Expr) -> Operand {
+        if let ("update", [f]) = (op, args) {
+            return self.lower_cell_update(receiver, f);
+        }
+        let mut call_args = vec![self.lower_operand(receiver)];
+        call_args.extend(args.iter().map(|arg| self.lower_operand(arg)));
+        let ty = self.type_of(call_expr);
+        self.emit_call(CallTarget(format!("$cell::{op}")), call_args, ty)
+    }
+
+    /// `cell.update(f)`: `f` gets `&mut` the value between `$cell::lock` and
+    /// `$cell::unlock`, so its read-modify-write is one critical section.
+    fn lower_cell_update(&mut self, receiver: &Expr, f: &Expr) -> Operand {
+        let cell = self.lower_operand(receiver);
+        let f_ty = self.type_of(f);
+        let Type::Fn(params, ..) = &f_ty else { panic!("`update` takes a function, found {f_ty:?}") };
+        let value_ty = params[0].clone();
+        let closure = match self.lower_operand(f) {
+            Operand::Copy(place) | Operand::Move(place) => place,
+            operand => {
+                let local = self.declare_local(None, f_ty.clone(), false);
+                self.push(Statement::Assign(Place::Local(local), Rvalue::Use(operand)));
+                Place::Local(local)
+            }
+        };
+        let value = self.emit_call(CallTarget("$cell::lock".to_string()), vec![cell.clone()], value_ty);
+        self.call_closure(closure, vec![value], Type::Unit);
+        self.emit_call(CallTarget("$cell::unlock".to_string()), vec![cell], Type::Unit)
+    }
+
     fn shared_cell_op(&self, type_name: &str, method: &str) -> Option<&'static str> {
         if self.registry.struct_field_order(type_name).is_some() {
             return None;
@@ -3761,6 +3793,7 @@ impl<'a> Lowerer<'a> {
             ("Rc" | "Arc" | "Cell" | "RefCell" | "Mutex" | "RwLock", "new") => Some("new"),
             ("Rc" | "Arc" | "Cell" | "RefCell", "get") | ("Mutex", "lock") | ("RwLock", "read") => Some("get"),
             ("Cell" | "RefCell" | "Mutex", "set") | ("RwLock", "write") => Some("set"),
+            ("Mutex" | "RwLock", "update") => Some("update"),
             ("Rc" | "Arc", "clone") => Some("clone"),
             ("Rc" | "Arc", "strong_count") => Some("strong_count"),
             _ => None,

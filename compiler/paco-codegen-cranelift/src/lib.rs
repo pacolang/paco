@@ -2236,6 +2236,12 @@ fn compile_cell_call<M: Module>(
     }
     let cell = cell_pointer(builder, &args[0], cx);
     match op {
+        "lock" => {
+            lock_cell(builder, cell);
+            let value = builder.ins().iadd_imm_s(cell, i64::from(CELL_VALUE_OFFSET));
+            write_place(builder, destination.expect("`lock` returns the value's address"), value, cx);
+        }
+        "unlock" => unlock_cell(builder, cell),
         "get" => {
             lock_cell(builder, cell);
             if let Some(place) = destination {
