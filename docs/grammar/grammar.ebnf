@@ -437,7 +437,9 @@ AtomExpr = Literal
          | TupleExpr
          | SliceExpr
          | BlockExpr
-         | ControlFlowExpr ;
+         | ControlFlowExpr
+         | QuoteExpr
+         | SpliceExpr ;
 
 (* Path with optional explicit generic arguments:
    Vec::new()    Option::Some(1)    channel<int>(capacity: 8)
@@ -454,12 +456,15 @@ PathExpr = Path [ "<" TypeList ">" ] ;
 (* Struct initializer: Config { host: "x", port: 8080 }
    Note: not allowed as the expression of `if`/`while`/`for` to avoid
    ambiguity with block expressions — resolved in the parser, not here. *)
-StructInitExpr = Path "{" [ StructInitFieldList ] "}" ;
+StructInitExpr = ( Path | Splice ) "{" [ StructInitFieldList ] "}" ;
 
 StructInitFieldList = StructInitField { "," StructInitField } [ "," ] ;
 
-(* field: expr  — or shorthand  field  (when variable name matches field name) *)
-StructInitField = Identifier [ ":" Expr ] ;
+(* field: expr  — or shorthand  field  (when variable name matches field name).
+   In a `quote` template, `#(name): expr` splices the field's name and a bare
+   `#(fields)` splices a `Vec<Code>` of fields in place. *)
+StructInitField = Identifier [ ":" Expr ]
+                | Splice [ ":" Expr ] ;
 
 (* (a, b, c)    a tuple
    ()           the unit value
@@ -518,7 +523,9 @@ MatchExpr = "match" Expr "{" { MatchArm } "}" ;
 
 (* The `,` after an arm is required unless the arm is the last one or its
    body is a BlockLikeExpr. *)
-MatchArm = Pattern [ "if" Expr ] "=>" Expr [ "," ] ;
+(* In a `quote` template, a bare `#(arms)` splices a `Vec<Code>` of arms. *)
+MatchArm = Pattern [ "if" Expr ] "=>" Expr [ "," ]
+         | Splice [ "," ] ;
 
 WhileExpr = "while" [ "let" Pattern "=" ] Expr BlockExpr ;
 
@@ -554,6 +561,19 @@ ContinueExpr = "continue" ;
 (* comptime { ... }   or   comptime expr *)
 ComptimeExpr = "comptime" ( BlockExpr | Expr ) ;
 
+(* quote { .. } is a `Code` value (spec §7, "Building `Code`"): a methods
+   block, a match arm, a struct-literal field or an expression. A splice
+   `#(e)` in it stands for a type, a name, an expression, a pattern, or a list
+   of arguments, fields or arms, by where it appears; besides the productions
+   that name `Splice`, `methods #(t)`, `fn #(name)`, `base.#(name)` and
+   `Path::#(name)(..)` splice a type or a name. *)
+QuoteExpr = "quote" "{" ( MethodsBlock | MatchArm | StructInitField | Expr ) "}" ;
+
+Splice = "#" "(" Expr ")" ;
+
+(* #(e)   #(t)::name(..)   #(t)::#(name)(..) *)
+SpliceExpr = Splice [ "::" ( Identifier | Splice ) [ "(" [ ArgList ] ")" ] ] ;
+
 (* unsafe { ... } — the only place where a raw pointer may be dereferenced or
    an extern function called. The block is an expression and yields its last
    value, so `let x = unsafe { *p }` is the idiomatic form: the unsafe region
@@ -578,7 +598,8 @@ Pattern = WildcardPattern
         | TuplePattern
         | SlicePattern
         | RangePattern
-        | NamedPattern ;
+        | NamedPattern
+        | Splice ;          (* in a `quote` template's match arm only *)
 ```
 
 ### Individual pattern forms

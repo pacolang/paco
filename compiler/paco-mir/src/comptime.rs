@@ -2,7 +2,7 @@
 //! their splices.
 
 use paco_span::Span;
-use paco_syntax::ast::{Block, Expr, FnDecl, Item, QuoteBody, Stmt, Ty};
+use paco_syntax::ast::{Block, Expr, FnDecl, Item, MatchArm, QuoteBody, Stmt, Ty, pat_splices};
 use paco_syntax::parse::expr_span;
 use paco_types::Type;
 
@@ -35,6 +35,8 @@ pub fn splice_sites(body: &QuoteBody) -> Vec<(Span, &Expr)> {
     match body {
         QuoteBody::Item(item) => sites.item(item),
         QuoteBody::Expr(expr) => sites.expr(expr),
+        QuoteBody::Field(_, expr) => sites.expr(expr),
+        QuoteBody::Arm(arm) => sites.arm(arm),
     }
     sites.found
 }
@@ -117,6 +119,14 @@ impl<'a> Sites<'a> {
         }
     }
 
+    fn arm(&mut self, arm: &'a MatchArm) {
+        pat_splices(&arm.pattern).into_iter().for_each(|splice| self.expr(splice));
+        if let Some(guard) = &arm.guard {
+            self.expr(guard);
+        }
+        self.expr(&arm.body);
+    }
+
     fn expr(&mut self, expr: &'a Expr) {
         match expr {
             Expr::Quote(..) => return,
@@ -172,6 +182,7 @@ fn children(expr: &Expr) -> (Vec<&Expr>, Vec<&Block>) {
         Expr::Match { scrutinee, arms, .. } => {
             exprs.push(scrutinee);
             for arm in arms {
+                exprs.extend(pat_splices(&arm.pattern));
                 exprs.extend(arm.guard.as_ref());
                 exprs.push(&arm.body);
             }

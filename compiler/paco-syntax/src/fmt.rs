@@ -2,10 +2,10 @@
 
 use crate::ast::{
     AssocTypeDecl, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, Expr, ExternBlock, FnDecl, GenericParam,
-    GenericParamKind, Item, Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt,
-    StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, VariantFields,
+    GenericParamKind, Item, Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, SPLICED_LIST, SPLICED_NAME,
+    SelectArm, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, VariantFields,
 };
-use crate::parse::is_block_like;
+use crate::parse::{expr_span, is_block_like};
 use paco_span::Span;
 
 pub fn format_module(module: &Module, source: Option<&str>) -> String {
@@ -29,6 +29,14 @@ pub fn format_item(item: &Item) -> String {
 pub fn format_expr(expr: &Expr) -> String {
     let mut formatter = Formatter::new(None);
     formatter.format_expr(expr);
+    formatter.output
+}
+
+/// Renders a `Code` value's content: an item, an expression, a match arm
+/// or a struct-literal field.
+pub fn format_quote_body(body: &QuoteBody) -> String {
+    let mut formatter = Formatter::new(None);
+    formatter.format_quote_body(body);
     formatter.output
 }
 
@@ -660,6 +668,7 @@ impl<'a> Formatter<'a> {
                 self.write(if *mutable { "&mut " } else { "&" });
                 self.format_pat(pattern);
             }
+            Pat::Splice(splice, _) => self.format_expr(splice),
         }
     }
 
@@ -876,13 +885,7 @@ impl<'a> Formatter<'a> {
         self.indent();
         for arm in arms {
             self.write_indent();
-            self.format_pat(&arm.pattern);
-            if let Some(guard) = &arm.guard {
-                self.write(" if ");
-                self.format_expr(guard);
-            }
-            self.write(" => ");
-            self.format_expr(&arm.body);
+            self.format_arm(arm);
             if !matches!(arm.body, Expr::Block(_)) {
                 self.write(",");
             }
@@ -891,6 +894,20 @@ impl<'a> Formatter<'a> {
         self.dedent();
         self.write_indent();
         self.write("}");
+    }
+
+    /// One arm without its separator; a spliced list of arms is its `#(..)`.
+    fn format_arm(&mut self, arm: &MatchArm) {
+        self.format_pat(&arm.pattern);
+        if matches!(&arm.body, Expr::Ident(name, _) if name == SPLICED_LIST) {
+            return;
+        }
+        if let Some(guard) = &arm.guard {
+            self.write(" if ");
+            self.format_expr(guard);
+        }
+        self.write(" => ");
+        self.format_expr(&arm.body);
     }
 
     fn format_tuple(&mut self, items: &[Expr]) {
@@ -933,6 +950,23 @@ impl<'a> Formatter<'a> {
     fn format_associated_call(&mut self, ty: &Ty, function: &str, args: &[Expr], span: Span) {
         self.format_ty(ty);
         self.write("::");
+        if function == SPLICED_NAME
+            && let [name, rest @ ..] = args
+        {
+            // `T::#(name)` and `T::#(name)()` differ only in whether the call's span outruns the splice.
+            self.format_expr(name);
+            if !rest.is_empty() || span.end() > expr_span(name).end() {
+                self.write("(");
+                for (i, arg) in rest.iter().enumerate() {
+                    if i > 0 {
+                        self.write(", ");
+                    }
+                    self.format_expr(arg);
+                }
+                self.write(")");
+            }
+            return;
+        }
         self.write(function);
         if !args.is_empty() {
             self.write("(");
@@ -1040,11 +1074,17 @@ impl<'a> Formatter<'a> {
 
     fn format_quote(&mut self, body: &QuoteBody) {
         self.write("quote {");
+        self.format_quote_body(body);
+        self.write("}");
+    }
+
+    fn format_quote_body(&mut self, body: &QuoteBody) {
         match body {
             QuoteBody::Item(item) => self.format_item(item),
             QuoteBody::Expr(expr) => self.format_expr(expr),
+            QuoteBody::Arm(arm) => self.format_arm(arm),
+            QuoteBody::Field(name, value) => self.format_field(name, value),
         }
-        self.write("}");
     }
 
     fn format_struct_literal(&mut self, ty: &Ty, fields: &[(String, Expr)]) {
@@ -1058,11 +1098,26 @@ impl<'a> Formatter<'a> {
                 if i > 0 {
                     self.write(", ");
                 }
-                self.write(name);
-                self.write(": ");
-                self.format_expr(val);
+                self.format_field(name, val);
             }
             self.write(" }");
+        }
+    }
+
+    /// `name: value`, or a quote template's `#(name): value` or `#(fields)`.
+    fn format_field(&mut self, name: &str, value: &Expr) {
+        match (name, value) {
+            (SPLICED_LIST, splice) => self.format_expr(splice),
+            (SPLICED_NAME, Expr::Tuple(parts, _)) if parts.len() == 2 => {
+                self.format_expr(&parts[0]);
+                self.write(": ");
+                self.format_expr(&parts[1]);
+            }
+            _ => {
+                self.write(name);
+                self.write(": ");
+                self.format_expr(value);
+            }
         }
     }
 

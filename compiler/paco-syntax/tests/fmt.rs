@@ -169,3 +169,29 @@ fn compound_assignments_round_trip_through_parse_and_fmt() {
     let formatted = format_module(&parse_source(source), Some(source));
     assert_eq!(formatted, source);
 }
+
+#[test]
+fn quote_splices_of_names_lists_patterns_and_arms_survive_a_format_round_trip() {
+    let source = r#"fn f(t: type, n: string, xs: Vec<Code>, arms: Vec<Code>, p: Code) -> Code {
+    let a = quote { #(t) { #(n): 1, #(xs) } };
+    let b = quote { #(t)::#(n)(#(xs)) };
+    let c = quote { #(t)::#(n) };
+    let d = quote { #(p) => 1 };
+    let e = quote { #(n): self.x };
+    quote { match self { #(p) => 0, #(arms) } }
+}
+"#;
+    let first = format_module(&parse_source(source), Some(source));
+    for form in [
+        "#(t) { #(n): 1, #(xs) }",
+        "#(t)::#(n)(#(xs))",
+        "quote {#(t)::#(n)}",
+        "quote {#(p) => 1}",
+        "quote {#(n): self.x}",
+        "#(p) => 0,",
+        "#(arms)",
+    ] {
+        assert!(first.contains(form), "{form:?} missing from:\n{first}");
+    }
+    assert_eq!(format_module(&parse_source(&first), Some(&first)), first);
+}

@@ -38,13 +38,32 @@ pub enum Item {
 
 /// The body of a `quote { .. }` expression (`Expr::Quote`,
 /// `phase-9-comptime` Decision 7): the template parses as an item when
-/// its content starts with an item keyword (e.g. `methods`), and as an
-/// expression otherwise.
+/// its content starts with an item keyword (e.g. `methods`), as a match
+/// arm when it holds a top-level `=>`, as a struct-literal field when it
+/// starts with `name:` or `#(name):`, and as an expression otherwise. An
+/// arm or a field is only ever spliced into a list (`match e { #(arms) }`,
+/// `T { #(fields) }`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum QuoteBody {
     Item(Item),
     Expr(Expr),
+    Arm(MatchArm),
+    /// One struct-literal field, in `Expr::StructLiteral`'s own form.
+    Field(String, Expr),
 }
+
+/// Inside a `quote` template, a name that is spliced rather than written.
+/// A struct-literal field named this holds `(#(name), value)` as an
+/// `Expr::Tuple`; an `Expr::AssociatedCall` whose `function` is this takes
+/// its name from `args[0]`'s splice (`T::#(name)(..)`). No source
+/// identifier can contain `#`, so the marker never collides with a name.
+pub const SPLICED_NAME: &str = "#";
+
+/// Inside a `quote` template, a splice of a list of `Code`: a
+/// struct-literal field named this, whose value is the `Expr::Splice`
+/// (`T { #(fields) }`), and a match arm whose body is `Expr::Ident` of
+/// this, whose pattern is the `Pat::Splice` (`match e { #(arms) }`).
+pub const SPLICED_LIST: &str = "#..";
 
 /// `#[derive(Display, Serialize)]` (grammar.ebnf's `OuterAttribute`).
 /// `name` is the bare identifier (`derive`); `args` is empty for a
@@ -510,12 +529,79 @@ pub enum Pat {
     Wildcard(Span),
     Literal(Literal, Span),
     Tuple(Vec<Pat>, Span),
-    Struct { path: Vec<String>, fields: Vec<(String, Pat)>, rest: bool, span: Span },
-    Enum { path: Vec<String>, fields: Vec<Pat>, span: Span },
-    Range { start: Box<Pat>, end: Box<Pat>, inclusive: bool, span: Span },
+    Struct {
+        path: Vec<String>,
+        fields: Vec<(String, Pat)>,
+        rest: bool,
+        span: Span,
+    },
+    Enum {
+        path: Vec<String>,
+        fields: Vec<Pat>,
+        span: Span,
+    },
+    Range {
+        start: Box<Pat>,
+        end: Box<Pat>,
+        inclusive: bool,
+        span: Span,
+    },
     Or(Vec<Pat>, Span),
-    Binding { name: String, pattern: Box<Pat>, span: Span },
-    Reference { mutable: bool, pattern: Box<Pat>, span: Span },
+    Binding {
+        name: String,
+        pattern: Box<Pat>,
+        span: Span,
+    },
+    Reference {
+        mutable: bool,
+        pattern: Box<Pat>,
+        span: Span,
+    },
+    /// `#(p)` in a `quote` template's pattern: the boxed expression is the
+    /// `Expr::Splice` itself, so a visitor reaches it like any other splice
+    /// (`walk_arm`). Substitution replaces it before anything else reads
+    /// the pattern.
+    Splice(Box<Expr>, Span),
+}
+
+/// The `Expr::Splice` nodes in `pattern`, outermost first.
+pub fn pat_splices(pattern: &Pat) -> Vec<&Expr> {
+    let mut found = Vec::new();
+    let mut pending = vec![pattern];
+    while let Some(pattern) = pending.pop() {
+        match pattern {
+            Pat::Splice(splice, _) => found.push(splice.as_ref()),
+            Pat::Tuple(items, _) | Pat::Enum { fields: items, .. } | Pat::Or(items, _) => {
+                pending.extend(items.iter().rev());
+            }
+            Pat::Struct { fields, .. } => pending.extend(fields.iter().rev().map(|(_, pattern)| pattern)),
+            Pat::Range { start, end, .. } => pending.extend([end.as_ref(), start.as_ref()]),
+            Pat::Binding { pattern, .. } | Pat::Reference { pattern, .. } => pending.push(pattern),
+            Pat::Ident(..) | Pat::Wildcard(_) | Pat::Literal(..) => {}
+        }
+    }
+    found
+}
+
+/// A `quote` template's body: its item, its expression, its field's value,
+/// or its arm.
+pub fn walk_quote_body<V: Visit + ?Sized>(visitor: &mut V, body: &QuoteBody) {
+    match body {
+        QuoteBody::Item(item) => visitor.visit_item(item),
+        QuoteBody::Expr(expr) | QuoteBody::Field(_, expr) => visitor.visit_expr(expr),
+        QuoteBody::Arm(arm) => walk_arm(visitor, arm),
+    }
+}
+
+/// A match arm's splices, then its guard and its body.
+pub fn walk_arm<V: Visit + ?Sized>(visitor: &mut V, arm: &MatchArm) {
+    for splice in pat_splices(&arm.pattern) {
+        visitor.visit_expr(splice);
+    }
+    if let Some(guard) = &arm.guard {
+        visitor.visit_expr(guard);
+    }
+    visitor.visit_expr(&arm.body);
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -693,10 +779,7 @@ pub fn walk_expr<V: Visit + ?Sized>(visitor: &mut V, expr: &Expr) {
         Expr::Match { scrutinee, arms, .. } => {
             visitor.visit_expr(scrutinee);
             for arm in arms {
-                if let Some(guard) = &arm.guard {
-                    visitor.visit_expr(guard);
-                }
-                visitor.visit_expr(&arm.body);
+                walk_arm(visitor, arm);
             }
         }
         Expr::Call { callee, args, .. } => {
@@ -739,10 +822,7 @@ pub fn walk_expr<V: Visit + ?Sized>(visitor: &mut V, expr: &Expr) {
         }
         Expr::Spawn { expr, .. } | Expr::Comptime { expr, .. } | Expr::Splice(expr, _) => visitor.visit_expr(expr),
         Expr::Closure { body, .. } => visitor.visit_expr(body),
-        Expr::Quote(body, _) => match body.as_ref() {
-            QuoteBody::Item(item) => visitor.visit_item(item),
-            QuoteBody::Expr(expr) => visitor.visit_expr(expr),
-        },
+        Expr::Quote(body, _) => walk_quote_body(visitor, body),
         Expr::Select { arms, default, .. } => {
             for arm in arms {
                 visitor.visit_expr(&arm.operation);
@@ -892,7 +972,13 @@ pub fn walk_expr_mut<V: MutVisit + ?Sized>(visitor: &mut V, expr: &mut Expr) {
         Expr::Closure { body, .. } => visitor.visit_expr_mut(body),
         Expr::Quote(body, _) => match body.as_mut() {
             QuoteBody::Item(item) => visitor.visit_item_mut(item),
-            QuoteBody::Expr(expr) => visitor.visit_expr_mut(expr),
+            QuoteBody::Expr(expr) | QuoteBody::Field(_, expr) => visitor.visit_expr_mut(expr),
+            QuoteBody::Arm(arm) => {
+                if let Some(guard) = &mut arm.guard {
+                    visitor.visit_expr_mut(guard);
+                }
+                visitor.visit_expr_mut(&mut arm.body);
+            }
         },
         Expr::Select { arms, default, .. } => {
             for arm in arms {
@@ -1001,8 +1087,5 @@ pub fn visit_template_ty_splices(body: &QuoteBody, f: &mut dyn FnMut(&Expr)) {
         }
     }
     let mut finder = Finder(f);
-    match body {
-        QuoteBody::Item(item) => finder.visit_item(item),
-        QuoteBody::Expr(expr) => finder.visit_expr(expr),
-    }
+    walk_quote_body(&mut finder, body);
 }
