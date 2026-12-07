@@ -165,6 +165,40 @@ fn a_prelude_injected_function_resolves_and_runs_with_no_use() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "99\n");
 }
 
+#[test]
+fn a_dyn_trait_from_another_file_dispatches_on_both_backends() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("shapes.paco"),
+        "pub trait Shape {\n    fn area(&self) -> f64;\n}\n\npub struct Square {\n    pub s: f64,\n\n    \
+         pub fn area(&self) -> f64 { self.s * self.s }\n}\n",
+    )
+    .unwrap();
+    let entry = dir.path().join("main.paco");
+    fs::write(
+        &entry,
+        "use shapes;\n\nstruct Circle {\n    r: f64,\n\n    fn area(&self) -> f64 { 3.0 * self.r * self.r }\n}\n\n\
+         fn total(all: &Vec<&dyn shapes::Shape>) -> f64 {\n    let mut sum = 0.0;\n    for s in all {\n        \
+         sum = sum + s.area();\n    }\n    sum\n}\n\nfn main() {\n    let sq = shapes::Square { s: 2.0 };\n    \
+         let ci = Circle { r: 1.0 };\n    let mut all: Vec<&dyn shapes::Shape> = Vec::new();\n    all.push(&sq);\n    \
+         all.push(&ci);\n    print(total(&all));\n}\n",
+    )
+    .unwrap();
+
+    let cli = Cli::try_parse_from(["paco", "run", entry.to_str().unwrap()]).unwrap();
+    let output = run(cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
+    assert_eq!(output.stdout, "7\n");
+
+    if crate::llvm_backend() {
+        let build_cli =
+            Cli::try_parse_from(["paco", "build", "--release", "--backend", "llvm", entry.to_str().unwrap()]).unwrap();
+        run(build_cli).unwrap_or_else(|error| panic!("`paco build` failed: {error}"));
+        let compiled = Command::new(entry.with_extension(std::env::consts::EXE_EXTENSION)).output().unwrap();
+        assert!(compiled.status.success());
+        assert_eq!(String::from_utf8_lossy(&compiled.stdout), "7\n");
+    }
+}
+
 pub(crate) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
     fs::create_dir_all(to).expect("copy destination should be creatable");
     for entry in fs::read_dir(from).expect("copy source should be a readable directory") {

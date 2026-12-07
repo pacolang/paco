@@ -1026,6 +1026,27 @@ fn compile_rvalue<M: Module>(
             let func_ref = module.declare_func_in_func(func_id, builder.func);
             builder.ins().func_addr(types::I64, func_ref)
         }
+        Rvalue::Vtable(functions) => {
+            // Writable only so a position-independent executable's loader can
+            // relocate the addresses; nothing writes to it.
+            let data_id = module
+                .declare_anonymous_data(true, false)
+                .unwrap_or_else(|error| panic!("failed to declare a vtable: {error}"));
+            let mut description = DataDescription::new();
+            // Explicit bytes, not `define_zeroinit`: zero-initialised data goes to
+            // `.bss`, where the relocations below cannot land.
+            description.define(vec![0; 8 * functions.len()].into_boxed_slice());
+            for (index, name) in functions.iter().enumerate() {
+                let func_id = *func_ids.get(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
+                let func_ref = module.declare_func_in_data(func_id, &mut description);
+                description.write_function_addr(8 * index as u32, func_ref);
+            }
+            module
+                .define_data(data_id, &description)
+                .unwrap_or_else(|error| panic!("failed to define a vtable: {error}"));
+            let table = module.declare_data_in_func(data_id, builder.func);
+            builder.ins().symbol_value(types::I64, table)
+        }
     }
 }
 
@@ -2373,7 +2394,7 @@ fn rvalue_strings<'a>(rvalue: &'a Rvalue, out: &mut Vec<&'a str>) {
             fields.iter().for_each(|field| operand_strings(field, out))
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Quote { .. } => {}
+        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) | Rvalue::Quote { .. } => {}
     }
 }
 

@@ -1,0 +1,2 @@
+error[PACO-E0363] input.paco:15:20: `Line` does not satisfy `Shape`, so `&Line` cannot coerce to `&dyn Shape`
+  note: `Line::area` does not have the signature `Shape` declares

@@ -156,7 +156,7 @@ fn map_rvalue(rvalue: &mut Rvalue, map: &dyn Fn(Local) -> Local) {
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => map_place(place, map),
         Rvalue::Quote { splices, .. } => splices.iter_mut().for_each(|(_, operand)| map_operand(operand, map)),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) => {}
+        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) => {}
     }
 }
 

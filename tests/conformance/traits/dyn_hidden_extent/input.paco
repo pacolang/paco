@@ -1,0 +1,28 @@
+module main;
+
+trait Measure {
+    fn width(&self) -> i64;
+}
+
+struct Row<const N: int> {
+    x: i64,
+
+    fn new(x: i64) -> Row<N> {
+        Row { x: x }
+    }
+
+    fn width(&self) -> i64 {
+        N + self.x
+    }
+}
+
+fn show(m: &dyn Measure) {
+    print(m.width());
+}
+
+fn main() {
+    let fixed = Row<3>::new(1);
+    show(&fixed);
+    let open = Row<Dyn>::new(1);
+    show(&open);
+}

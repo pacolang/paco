@@ -644,6 +644,16 @@ trait. This is the one implicit conversion in the language, and it is not free:
 the coercion attaches a vtable pointer, which is the visible cost `dyn` already
 advertises. It happens only at a borrow, never on an owned value.
 
+`T` satisfies the trait here when it has each of the trait's methods with the
+trait's own signature (`PACO-E0363`), since a call through `dyn` passes exactly
+the arguments the trait declares. For the same reason a type whose methods take
+a dimension as a hidden argument (§9: a `dim` parameter, or a `const` one bound
+to `Dyn`) does not coerce (`PACO-E0364`). `dyn Trait` has no size of its own,
+so it is written only behind `&` or `&mut` (`PACO-E0361`). A trait can be used
+as `dyn` when a vtable can hold each of its methods: a `&self` or `&mut self`
+receiver, no type parameters, and no `Self` outside the receiver. A trait that
+has type parameters of its own cannot (`PACO-E0362`).
+
 Important decision: interfaces are **implicitly satisfied** but **statically
 checked**. You get decoupling without runtime duck-typing cost. For dynamic
 polymorphism use `dyn Trait` (visible cost: vtable); for static use generics

@@ -1,0 +1,5 @@
+struct Shape {}
+
+fn f(s: &dyn Shape) {}
+
+fn main() {}

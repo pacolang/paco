@@ -1,0 +1,18 @@
+trait Shape {
+    fn area(&self) -> f64;
+}
+
+struct Square {
+    s: f64,
+
+    fn area(&self) -> f64 { self.s * self.s }
+}
+
+fn describe(shape: &dyn Shape) {
+    print(shape.area());
+}
+
+fn main() {
+    let sq = Square { s: 2.0 };
+    describe(&sq);
+}

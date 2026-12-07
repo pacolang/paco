@@ -100,8 +100,9 @@ doesn't compile or that contradicts the design.
   rare). To extend a type defined in another module, use a separate
   `methods T { ... }` block. **No inheritance** — compose with traits and structs.
 - **Traits + dyn**: **implicit** satisfaction (a type satisfies a trait if it has
-  the methods; no `implements` clause), checked **statically**. Use `dyn Trait`
-  for dynamic dispatch (vtable, visible cost).
+  the methods; no `implements` clause), checked **statically**. Use `&dyn Trait`
+  or `&mut dyn Trait` for dynamic dispatch (vtable, visible cost): a `&T` coerces
+  to one when `T` has the trait's methods with the trait's signatures.
 - **Generics**: `fn f<T>(v: T)`, bounds via `T: Trait`. Monomorphized (zero cost).
 - **Metaprogramming**: `comptime` (compile-time execution, type introspection,
   code generation) + special traits (`Add`, `Index`, `Display`, `Iter`...).

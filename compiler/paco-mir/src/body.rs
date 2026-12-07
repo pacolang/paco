@@ -290,6 +290,9 @@ pub enum Rvalue {
     /// MIR has no first-class function-pointer/closure *type* — this is
     /// only ever an opaque pointer-sized value.
     FuncAddr(String),
+    /// The address of a table, never written, holding the address of each named
+    /// top-level function, in order: the vtable a `&dyn Trait` carries.
+    Vtable(Vec<String>),
     /// A `quote { .. }` template and the value of each splice, keyed by the
     /// splice's span; only compile-time code evaluates it.
     Quote {

@@ -1,0 +1,2 @@
+error[PACO-E0362] input.paco:5:10: trait `Grow` cannot be used as `dyn`: method `grow` takes `self` by value
+  note: a call through `dyn` passes only the value's address, so each method needs a `&self` or `&mut self` receiver, no type parameters, and no `Self` outside the receiver
