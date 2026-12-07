@@ -7,15 +7,15 @@ use paco_syntax::{lex::lex, parse::parse_module};
 
 fn conformance_source(path: &str) -> String {
     std::fs::read_to_string(format!("{}/../../tests/conformance/{path}/input.paco", env!("CARGO_MANIFEST_DIR")))
-        .unwrap()
+        .expect("conformance input should be readable")
 }
 
 fn parse(source: &str) -> Module {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).unwrap();
+    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
+    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
     assert!(!reporter.has_errors(), "{}", reporter.emit_to_string(&sources));
     module
 }
@@ -40,7 +40,7 @@ fn lower(module: &Module, profile: Profile) -> Vec<(String, Body)> {
 fn backend<'a>(bodies: &[(String, Body)], layouts: &'a TypeLayouts<'a>) -> LlvmBackend<'a> {
     let mut backend = LlvmBackend::new(Vec::new(), layouts);
     for (name, body) in bodies {
-        backend.lower_body(name, body).unwrap();
+        backend.lower_body(name, body).expect("a checked body should lower");
     }
     backend
 }

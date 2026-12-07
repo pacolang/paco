@@ -616,6 +616,9 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
     }
 
     pub(crate) fn offset_by(&self, base: PointerValue<'ctx>, offset: IntValue<'ctx>) -> PointerValue<'ctx> {
+        // SAFETY: inkwell marks GEP unsafe because indices that don't fit the pointee type's
+        // structure crash LLVM. One integer index over `i8` is a byte offset, valid for any
+        // index value; and without `inbounds`, an address outside the object isn't poison.
         unsafe { self.builder.build_gep(self.i8(), base, &[offset], "").expect("gep") }
     }
 
@@ -1602,30 +1605,7 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                     let data = self.load(self.ptr().into(), base, i64::from(SLICE_DATA_OFFSET));
                     self.write_place(frame, destination.as_ref().expect("returns a value"), data);
                 } else {
-                    let function =
-                        self.module.get_function(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
-                    let mut values = Vec::with_capacity(args.len() + 1);
-                    if let Some(place) = destination {
-                        let result_ty = self.place_ty(frame, place);
-                        if self.is_real_aggregate(&result_ty) {
-                            let (size, align) = self.size_align(&result_ty);
-                            values.push(self.entry_alloca(frame.entry, size, align).into());
-                        }
-                    }
-                    let params = self.params.get(name);
-                    for (index, arg) in args.iter().enumerate() {
-                        let param_ty = params.and_then(|params| params.get(index));
-                        let auto_ref = matches!(param_ty, Some(Type::Borrow { .. }))
-                            && !matches!(self.operand_ty(frame, arg), Type::Borrow { .. });
-                        values.push(match param_ty.filter(|_| !auto_ref) {
-                            Some(param_ty) => self.owned_as(frame, arg, param_ty),
-                            None => self.operand(frame, arg),
-                        });
-                    }
-                    let result = self.call(function, &values);
-                    if let Some(place) = destination {
-                        self.write_place(frame, place, result.expect("call returns a value"));
-                    }
+                    self.direct_call(frame, name, args, destination.as_ref());
                 }
                 builder.build_unconditional_branch(frame.blocks[block_index(*resume)]).expect("br");
             }
@@ -1676,6 +1656,33 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 }
             }
             Terminator::Unreachable => self.trap(),
+        }
+    }
+
+    /// A call to a function this module declares, by name.
+    fn direct_call(&self, frame: &Frame<'ctx, '_>, name: &str, args: &[Operand], destination: Option<&Place>) {
+        let function = self.module.get_function(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
+        let mut values = Vec::with_capacity(args.len() + 1);
+        if let Some(place) = destination {
+            let result_ty = self.place_ty(frame, place);
+            if self.is_real_aggregate(&result_ty) {
+                let (size, align) = self.size_align(&result_ty);
+                values.push(self.entry_alloca(frame.entry, size, align).into());
+            }
+        }
+        let params = self.params.get(name);
+        for (index, arg) in args.iter().enumerate() {
+            let param_ty = params.and_then(|params| params.get(index));
+            let auto_ref = matches!(param_ty, Some(Type::Borrow { .. }))
+                && !matches!(self.operand_ty(frame, arg), Type::Borrow { .. });
+            values.push(match param_ty.filter(|_| !auto_ref) {
+                Some(param_ty) => self.owned_as(frame, arg, param_ty),
+                None => self.operand(frame, arg),
+            });
+        }
+        let result = self.call(function, &values);
+        if let Some(place) = destination {
+            self.write_place(frame, place, result.expect("call returns a value"));
         }
     }
 
