@@ -37,7 +37,7 @@ jobs:
         env:
           OS: ${{ inputs.os || 'all' }}
         run: |
-          all='[{"os":"ubuntu-latest","experimental":false,"full":true},{"os":"ubuntu-24.04-arm","experimental":false,"full":false},{"os":"macos-latest","experimental":false,"full":false},{"os":"windows-latest","experimental":false,"full":false}]'
+          all='[{"os":"ubuntu-latest","experimental":false,"full":true},{"os":"ubuntu-latest","experimental":false,"full":true,"llvm":true},{"os":"ubuntu-24.04-arm","experimental":false,"full":false},{"os":"macos-latest","experimental":false,"full":false},{"os":"windows-latest","experimental":false,"full":false}]'
           matrix="$(jq -c --arg os "$OS" '[.[] | select(.os as $o | $os == "all" or (($os | split(" ") | index($o)) != null))] | {include: .}' <<< "$all")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
@@ -55,7 +55,7 @@ jobs:
               - '.github/workflows/**'
 
   compiler:
-    name: Compiler workspace (${{ matrix.os }}${{ matrix.experimental && ', experimental' || '' }})
+    name: Compiler workspace (${{ matrix.os }}${{ matrix.llvm && ', LLVM' || '' }}${{ matrix.experimental && ', experimental' || '' }})
     needs: changes
     if: needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
@@ -72,6 +72,8 @@ jobs:
     env:
       PACO_CONFORMANCE_LEGS: ${{ (matrix.full || inputs.full) && 'all' || 'representative' }}
       PACO_SKIP_LEAK_CHECK: ${{ !(matrix.full || inputs.full) && '1' || '' }}
+      # The LLVM row builds with default features, which turn on paco-codegen-llvm's `llvm`.
+      FEATURES: ${{ !matrix.llvm && '--no-default-features' || '' }}
 
     steps:
       - name: Checkout
@@ -88,6 +90,7 @@ jobs:
       - name: Cache Cargo builds
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
+          key: ${{ matrix.llvm && 'llvm' || '' }}
           workspaces: |
             compiler -> target
             runtime -> target
@@ -99,11 +102,18 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libblas-dev qemu-user
 
+      - name: Install LLVM 18
+        if: matrix.llvm
+        timeout-minutes: 8
+        run: |
+          sudo apt-get install -y -q --no-install-recommends llvm-18-dev libpolly-18-dev
+          echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+
       - name: Check
-        run: cargo check --workspace --no-default-features
+        run: cargo check --workspace ${{ env.FEATURES }}
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+        run: cargo clippy --workspace --all-targets ${{ env.FEATURES }} -- -D warnings
 
       - name: Clippy (runtime)
         if: ${{ !cancelled() }}
@@ -127,7 +137,7 @@ jobs:
 
       - name: Test
         if: ${{ !cancelled() }}
-        run: cargo test --workspace --no-default-features --no-fail-fast
+        run: cargo test --workspace ${{ env.FEATURES }} --no-fail-fast
 
       - name: Runtime tests
         if: ${{ !cancelled() }}

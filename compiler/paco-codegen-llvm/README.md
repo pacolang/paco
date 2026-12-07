@@ -13,8 +13,9 @@ install prefix.
 
 - Debian/Ubuntu: `apt install llvm-18-dev`
 - macOS: `brew install llvm@18` and `LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)`
-- CI builds without LLVM (`--no-default-features`): the LLVM legs of the
-  test suite are skipped there and run locally when LLVM is present.
+- CI builds with LLVM 18 from Ubuntu's `llvm-18-dev` on one Linux x86_64 row,
+  which runs clippy and every test leg through this backend. The other rows
+  build without it (`--no-default-features`) and skip the LLVM legs.
 
 The backend is behind this crate's `llvm` feature, which `paco-driver`
 enables by default; building the driver with `--no-default-features` drops
