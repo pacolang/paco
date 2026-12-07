@@ -30,9 +30,7 @@ fn address_sanitizer_available(scratch: &Path) -> bool {
 #[test]
 fn compiled_conformance_programs_free_everything_exactly_once() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let scratch = std::env::temp_dir().join(format!("paco-leak-check-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).unwrap();
+    let scratch = crate::scratch::dir("leak-check");
     if !address_sanitizer_available(&scratch) {
         eprintln!("skipping: the C toolchain has no AddressSanitizer");
         return;
@@ -62,7 +60,6 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 .output()
                 .unwrap();
             if !build.status.success() {
-                let _ = fs::remove_dir_all(&work);
                 let stderr = String::from_utf8_lossy(&build.stderr);
                 if !crate::llvm_backend() && stderr.contains(crate::conformance::LLVM_MISSING) {
                     eprintln!("skipping {} ({leg}): needs the LLVM backend", test.path.display());
@@ -85,7 +82,6 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 &crate::conformance::stdin_of(&test.path),
             )
             .unwrap();
-            let _ = fs::remove_dir_all(&work);
             let stderr = String::from_utf8_lossy(&run.stderr);
             if run.status.code() != Some(expected.exit) || stderr.contains("Sanitizer") {
                 failures.push(format!("{} ({leg}): {}\n{stderr}", test.path.display(), run.status));
@@ -95,7 +91,6 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
             checked += 1;
         }
     }
-    let _ = fs::remove_dir_all(&scratch);
     assert!(checked > 0, "no compiled conformance program was found");
     assert!(failures.is_empty(), "{} of {checked} programs failed:\n{}", failures.len(), failures.join("\n"));
 }
@@ -106,9 +101,7 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
 #[cfg(target_os = "linux")]
 #[test]
 fn leak_sanitizer_sees_allocations_made_through_the_runtime_allocator() {
-    let scratch = std::env::temp_dir().join(format!("paco-leak-probe-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).unwrap();
+    let scratch = crate::scratch::dir("leak-probe");
     if !address_sanitizer_available(&scratch) {
         eprintln!("skipping: the C toolchain has no AddressSanitizer");
         return;
@@ -131,7 +124,6 @@ fn leak_sanitizer_sees_allocations_made_through_the_runtime_allocator() {
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&run.stderr);
-    let _ = fs::remove_dir_all(&scratch);
     assert!(!run.status.success(), "the leak went unreported");
     assert!(stderr.contains("LeakSanitizer") && stderr.contains("64 byte(s) leaked"), "{stderr}");
 }
@@ -141,9 +133,7 @@ fn leak_sanitizer_sees_allocations_made_through_the_runtime_allocator() {
 #[cfg(target_os = "linux")]
 #[test]
 fn leak_sanitizer_reports_a_gradient_tape_that_is_never_freed() {
-    let scratch = std::env::temp_dir().join(format!("paco-leak-tape-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).unwrap();
+    let scratch = crate::scratch::dir("leak-tape");
     if !address_sanitizer_available(&scratch) {
         eprintln!("skipping: the C toolchain has no AddressSanitizer");
         return;
@@ -163,7 +153,6 @@ fn leak_sanitizer_reports_a_gradient_tape_that_is_never_freed() {
     let clean = Command::new(&binary).env("ASAN_OPTIONS", "detect_leaks=1").output().unwrap();
     let leaked =
         Command::new(&binary).env("ASAN_OPTIONS", "detect_leaks=1").env("PACO_AD_LEAK_TAPE", "1").output().unwrap();
-    let _ = fs::remove_dir_all(&scratch);
     assert!(clean.status.success(), "{}", String::from_utf8_lossy(&clean.stderr));
     let stderr = String::from_utf8_lossy(&leaked.stderr);
     assert!(!leaked.status.success() && stderr.contains("LeakSanitizer"), "the leaked tape went unreported: {stderr}");

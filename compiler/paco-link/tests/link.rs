@@ -10,25 +10,12 @@ use paco_syntax::ast::Item;
 use paco_syntax::{lex::lex, parse::parse_module};
 use paco_types::infer_module;
 
-fn temp_path(name: &str, extension: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_link_{name}_{}_{}.{extension}", std::process::id(), monotonic_suffix()));
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
-}
-
 fn run_and_get_exit_code(binary: &PathBuf) -> i32 {
     let status = Command::new(binary).status().expect("compiled binary should run");
     status.code().expect("process should exit normally, not via a signal")
 }
 
-fn compile_program_object(source: &str) -> PathBuf {
+fn compile_program_object(dir: &std::path::Path, source: &str) -> PathBuf {
     let mut sources = SourceMap::new();
     let file = sources.add_file("main.paco", source);
     let mut reporter = Reporter::new();
@@ -67,15 +54,16 @@ fn compile_program_object(source: &str) -> PathBuf {
 
     let product = module_out.finish();
     let bytes = product.emit().expect("object file should emit");
-    let object_path = temp_path("program", "o");
+    let object_path = dir.join("program.o");
     std::fs::write(&object_path, bytes).expect("object file should be writable");
     object_path
 }
 
 #[test]
 fn compiles_and_links_a_program_whose_exit_code_matches_its_main_return_value() {
-    let object_path = compile_program_object("fn main() -> i64 { 7 }");
-    let exe_path = temp_path("hello", "exe");
+    let dir = tempfile::tempdir().expect("a scratch directory should be creatable");
+    let object_path = compile_program_object(dir.path(), "fn main() -> i64 { 7 }");
+    let exe_path = dir.path().join("hello.exe");
     link(&[object_path], &exe_path).expect("linking should succeed");
 
     assert_eq!(run_and_get_exit_code(&exe_path), 7);

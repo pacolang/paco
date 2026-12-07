@@ -2,10 +2,12 @@
 //! (task 4's thunk-outlining lowering) — the exact differential pattern
 //! `differential_corpus.rs` already established in `phase-7-dev-codegen`.
 
-use std::{fs, path::PathBuf, process::Command};
+use std::process::Command;
 
 use clap::Parser;
 use paco_driver::{Cli, run};
+
+use crate::scratch::write_temp_paco;
 
 fn assert_run_matches_release_llvm(name: &str, source: &str) {
     let file = write_temp_paco(name, source);
@@ -31,8 +33,6 @@ fn assert_run_matches_release_llvm(name: &str, source: &str) {
 
     assert_eq!(compiled_stdout, run_output.stdout, "stdout diverged for `{name}`");
     assert!(compiled.status.success(), "`{name}` binary exited with {:?}", compiled.status);
-
-    let _ = fs::remove_file(&binary_path);
 }
 
 #[cfg_attr(not(feature = "llvm"), ignore = "needs the LLVM backend (the `llvm` feature)")]
@@ -215,23 +215,4 @@ fn spawned_task_combines_with_struct_construction_and_method_dispatch_matches_ru
         }
         "#,
     );
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "paco_concurrency_codegen_differential_{}_{}_{}.paco",
-        name,
-        std::process::id(),
-        monotonic_suffix()
-    ));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

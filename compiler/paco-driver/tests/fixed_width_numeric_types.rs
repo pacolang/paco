@@ -1,5 +1,3 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{Cli, run};
 
@@ -45,6 +43,8 @@ run_numeric_type_test!(
     "18000000000000000000"
 );
 run_numeric_type_test!(run_declares_and_prints_byte, "byte", "200", "55", "255");
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn run_declares_and_prints_char() {
@@ -101,18 +101,4 @@ fn check_rejects_uint_with_dedicated_diagnostic() {
 
     assert!(error.contains("PACO-E0328"));
     assert!(error.contains("`uint` is not a Paco type; use `u64`"));
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_fixed_width_numeric_types_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

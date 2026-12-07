@@ -81,7 +81,6 @@ fn conformance_tests() {
 fn check_run(test: &GoldenTest) {
     let work = work_dir(&test.path, "run");
     let ran = paco_driver::run_program_in(&test.input, &[], &work, &stdin_of(&test.path));
-    let _ = fs::remove_dir_all(&work);
     let (output, status) = match ran {
         Err(err) if !crate::llvm_backend() && err.contains(LLVM_MISSING) => {
             println!("Skipping test: {} (needs the LLVM backend)", test.path.display());
@@ -221,7 +220,6 @@ fn build_and_run(
         },
     };
     if let Err(err) = run(build) {
-        let _ = fs::remove_dir_all(&work);
         if link == LinkChoice::Static && err.contains("PACO-E0804") {
             return None;
         }
@@ -236,7 +234,6 @@ fn build_and_run(
         &stdin_of(test_dir),
     )
     .expect("compiled binary should run");
-    let _ = fs::remove_dir_all(&work);
     let text =
         |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
     Some(LegOutput { stdout: text(&output.stdout), stderr: text(&output.stderr), status: output.status.code() })
@@ -245,13 +242,9 @@ fn build_and_run(
 /// A fresh copy of the case directory for one run, which is also the
 /// program's working directory: the program reads its fixture files by
 /// their own names, and what it writes stays apart from the other runs.
-pub fn work_dir(test_dir: &Path, leg: &str) -> std::path::PathBuf {
-    let work = std::env::temp_dir().join(format!(
-        "paco-conformance-{}-{}-{leg}",
-        std::process::id(),
-        test_dir.file_name().expect("case directory should have a name").to_string_lossy()
-    ));
-    let _ = fs::remove_dir_all(&work);
+pub fn work_dir(test_dir: &Path, leg: &str) -> crate::scratch::Scratch {
+    let name = test_dir.file_name().expect("case directory should have a name").to_string_lossy();
+    let work = crate::scratch::dir(&format!("conformance-{name}-{leg}"));
     copy_dir(test_dir, &work);
     work
 }

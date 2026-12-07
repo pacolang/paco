@@ -1,5 +1,3 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{Cli, run};
 
@@ -7,6 +5,8 @@ use paco_driver::{Cli, run};
 // `.paco` program using `#[derive(Display, Serialize)]` on one struct,
 // both derived implementations exercised, run end-to-end through the
 // driver (`paco run`).
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn derive_display_and_serialize_on_one_struct_run_end_to_end() {
@@ -46,18 +46,4 @@ fn main() {
     let output = run(cli).unwrap();
 
     assert_eq!(output.stdout, "User { name: Alice, age: 30 }\nAlice,30\n");
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_derive_deliverable_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

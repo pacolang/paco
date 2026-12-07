@@ -3,26 +3,12 @@
 //! calls `paco_rt_spawn`/`paco_rt_join` directly — no `paco-mir`/codegen
 //! involved yet, matching `link.rs`'s existing hand-built-object pattern.
 
-use std::path::PathBuf;
 use std::process::Command;
 
 use cranelift_codegen::ir::{AbiParam, InstBuilder, MemFlagsData, StackSlotData, StackSlotKind, UserFuncName, types};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 use cranelift_object::{ObjectBuilder, ObjectModule};
-
-fn temp_path(name: &str, extension: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_link_{name}_{}_{}.{extension}", std::process::id(), monotonic_suffix()));
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
-}
 
 #[test]
 fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
@@ -105,10 +91,11 @@ fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
 
     let product = module.finish();
     let bytes = product.emit().unwrap();
-    let object_path = temp_path("spawn_ffi", "o");
+    let dir = tempfile::tempdir().expect("a scratch directory should be creatable");
+    let object_path = dir.path().join("spawn_ffi.o");
     std::fs::write(&object_path, bytes).unwrap();
 
-    let exe_path = temp_path("spawn_ffi", "exe");
+    let exe_path = dir.path().join("spawn_ffi.exe");
     paco_link::link_program(&paco_link::LinkRequest {
         objects: &[object_path],
         output: &exe_path,
