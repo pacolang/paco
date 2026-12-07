@@ -1,0 +1,17 @@
+struct Holder {
+    n: i64,
+
+    fn hold(&self, a: Arc<i64>) {
+    }
+}
+
+fn main() {
+    let a = Arc::new(7);
+    let h0 = Holder { n: 0 };
+    let h1 = Holder { n: 1 };
+    let t0 = spawn h0.hold(a.clone());
+    let t1 = spawn h1.hold(a.clone());
+    let _ = t0.join();
+    let _ = t1.join();
+    print(a.get());
+}

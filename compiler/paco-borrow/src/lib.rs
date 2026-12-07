@@ -1498,6 +1498,16 @@ fn check_assign(
     }
 }
 
+/// A value the spawner computes and hands to a task: a borrow in the value
+/// is reported where it is written, and a borrowed local the expression
+/// reads is reported at the `spawn`.
+fn check_value_crossing(expr: &Expr, span: Span, program: &Program, state: &OwnershipState, reporter: &mut Reporter) {
+    match bare_reference(expr, program, state) {
+        Some(direct) => report_bare_reference(&paco_syntax::fmt::format_expr(expr), direct, expr_span(expr), reporter),
+        None => check_shared_without_sync_capture(expr, span, program, state, reporter),
+    }
+}
+
 fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
     if let Expr::Call { callee, args, .. } = expr {
         // `spawn f(a1, ..., an)` evaluates like an ordinary call: an
@@ -1510,12 +1520,7 @@ fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut Ownership
         // call (which only borrows it for that one invocation) the
         // task outlives this call and needs to own it.
         for arg in args {
-            match bare_reference(arg, program, state) {
-                Some(direct) => {
-                    report_bare_reference(&paco_syntax::fmt::format_expr(arg), direct, expr_span(arg), reporter);
-                }
-                None => check_shared_without_sync_capture(arg, span, program, state, reporter),
-            }
+            check_value_crossing(arg, span, program, state, reporter);
         }
         check_shared_without_sync_capture(callee, span, program, state, reporter);
         if matches!(callee.as_ref(), Expr::Ident(..)) && state.get(callee).is_some() {
@@ -1538,6 +1543,22 @@ fn check_spawn(expr: &Expr, span: Span, program: &Program, state: &mut Ownership
                 consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
             }
         }
+        return;
+    }
+    if let Expr::MethodCall { receiver, method, args, .. } = expr {
+        // `spawn recv.m(args)` evaluates `recv` and `args` here, like an
+        // ordinary method call, so the `a` of an `a.clone()` argument stays
+        // with the spawner. The receiver's value then moves into the task
+        // even when `m` takes `&self`: the task outlives this call, so it
+        // owns what `m` borrows, as it owns a stored closure in `spawn f()`.
+        check_value_crossing(receiver, span, program, state, reporter);
+        for arg in args {
+            check_value_crossing(arg, span, program, state, reporter);
+        }
+        let signature = method_signature(receiver, method, program, state);
+        let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
+        consume_expr_with_temporary_borrows(receiver, &temporaries, program, state, reporter);
+        check_method_arguments(args, signature, &temporaries, program, state, reporter);
         return;
     }
     check_shared_without_sync_capture(expr, span, program, state, reporter);
@@ -1831,15 +1852,28 @@ fn check_method_call(
     } else {
         consume_expr_with_temporary_borrows(receiver, &temporaries, program, state, reporter);
     }
+    check_method_arguments(args, signature, &temporaries, program, state, reporter);
+}
+
+/// A method call's arguments, after its receiver: each one a `Copy`
+/// parameter takes is read, and every other one moves.
+fn check_method_arguments(
+    args: &[Expr],
+    signature: Option<&FunctionSignature>,
+    temporaries: &[BorrowBinding],
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
     for (index, arg) in args.iter().enumerate() {
         if typed_copy(arg, program, state) == Some(true)
             || signature
                 .and_then(|signature| signature.params.get(index + 1))
                 .is_some_and(|ty| ty_is_copy(ty, &state.copy_names))
         {
-            check_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+            check_expr_with_temporary_borrows(arg, temporaries, program, state, reporter);
         } else {
-            consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
+            consume_expr_with_temporary_borrows(arg, temporaries, program, state, reporter);
         }
     }
 }
