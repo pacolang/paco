@@ -26,10 +26,6 @@ use crate::comptime::{ComptimeKey, ComptimeValue, splice_sites};
 use crate::layout::scalar_layout;
 use crate::type_layout::TypeLayouts;
 
-/// Names the temporary a `?` unwraps; its payload is moved out rather than
-/// copied, since nothing else can observe the temporary afterwards.
-pub const TRY_TEMP: &str = "$try";
-
 /// The runtime entry an explicit `panic(message)` calls; codegen appends the
 /// call's source location.
 pub const PANIC_SYMBOL: &str = "paco_rt_panic";
@@ -664,6 +660,10 @@ struct Lowerer<'a> {
     /// The coerced expression being lowered as its own `&T`, before the
     /// vtable is attached.
     uncoerced: Option<*const Expr>,
+    /// Set while binding a pattern the match may still abandon (an
+    /// or-pattern alternative, an arm with a guard): its bindings copy what
+    /// they bind instead of moving it, so a later arm still sees it whole.
+    copy_bindings: bool,
 }
 
 impl<'a> Lowerer<'a> {
@@ -706,6 +706,7 @@ impl<'a> Lowerer<'a> {
             source_text,
             evaluated_places: HashMap::new(),
             uncoerced: None,
+            copy_bindings: false,
         }
     }
 
@@ -2722,7 +2723,9 @@ impl<'a> Lowerer<'a> {
             let next = self.reserve_block();
             self.push_scope();
             self.lower_pattern_test(&arm.pattern, &place, scrutinee_ty, next);
+            self.copy_bindings = arm.guard.is_some();
             self.bind_pattern_at(&arm.pattern, place.clone(), scrutinee_ty.clone(), false);
+            self.copy_bindings = false;
             let rejected = arm.guard.as_ref().map(|guard| {
                 let condition = self.lower_operand(guard);
                 let rejected = self.reserve_block();
@@ -2865,7 +2868,9 @@ impl<'a> Lowerer<'a> {
             self.lower_pattern_test(alternative, place, ty, next);
             if pattern_binds(alternative) {
                 self.push_scope();
+                let copy_bindings = std::mem::replace(&mut self.copy_bindings, true);
                 self.bind_pattern_at(alternative, place.clone(), ty.clone(), false);
+                self.copy_bindings = copy_bindings;
                 let bound = self.pop_scope();
                 if shared.is_empty() {
                     let mut ids: Vec<&LocalId> = bound.keys().collect();
@@ -2912,13 +2917,13 @@ impl<'a> Lowerer<'a> {
         match pattern {
             Pat::Ident(name, _) => {
                 let local = self.declare_local(Some(name.clone()), ty.clone(), mutable);
-                let operand = if is_copy(&ty) { Operand::Copy(place) } else { Operand::Move(place) };
+                let operand = self.binding_operand(place, &ty);
                 self.push(Statement::Assign(Place::Local(local), Rvalue::Use(operand)));
                 self.bind(self.binding_id(pattern), local);
             }
             Pat::Binding { name, pattern: inner, .. } => {
                 let local = self.declare_local(Some(name.clone()), ty.clone(), mutable);
-                let operand = if is_copy(&ty) { Operand::Copy(place.clone()) } else { Operand::Move(place.clone()) };
+                let operand = self.binding_operand(place.clone(), &ty);
                 self.push(Statement::Assign(Place::Local(local), Rvalue::Use(operand)));
                 self.bind(self.binding_id(pattern), local);
                 self.bind_pattern_at(inner, place, ty, mutable);
@@ -2960,6 +2965,13 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+    }
+
+    /// How a by-value binding takes `place`: a move, which codegen turns
+    /// into taking a field or payload out of an owned local, unless the type
+    /// is `Copy` or the binding may still be abandoned (`copy_bindings`).
+    fn binding_operand(&self, place: Place, ty: &Type) -> Operand {
+        if is_copy(ty) || self.copy_bindings { Operand::Copy(place) } else { Operand::Move(place) }
     }
 
     fn place_as_local_alias(&mut self, place: Place, ty: Type) -> Local {
@@ -3769,7 +3781,7 @@ impl<'a> Lowerer<'a> {
             .variant_index(enum_name, success)
             .unwrap_or_else(|| panic!("unknown variant `{enum_name}::{success}`"));
         let receiver_operand = self.lower_operand(receiver);
-        let scrutinee = self.declare_local(Some(TRY_TEMP.to_string()), receiver_ty.clone(), false);
+        let scrutinee = self.declare_local(None, receiver_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(scrutinee), Rvalue::Use(receiver_operand)));
         let discriminant = self.declare_local(None, Type::Int(IntWidth::I64), false);
         self.push(Statement::Assign(Place::Local(discriminant), Rvalue::Discriminant(Place::Local(scrutinee))));
@@ -3869,11 +3881,6 @@ impl<'a> Lowerer<'a> {
         let src_err_ty = type_args[1].clone();
 
         let scrutinee_place = self.lower_place(operand);
-        if let Place::Local(temp) = scrutinee_place
-            && self.locals[temp.0 as usize].name.is_none()
-        {
-            self.locals[temp.0 as usize].name = Some(TRY_TEMP.to_string());
-        }
         let ok_index =
             self.registry.variant_index(enum_name, "Ok").unwrap_or_else(|| panic!("unknown variant `{enum_name}::Ok`"));
 

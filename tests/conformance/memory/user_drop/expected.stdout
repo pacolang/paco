@@ -31,7 +31,6 @@ open error
 close propagate
 failed with error
 close error
-close error
 open propagate
 close propagate
 6

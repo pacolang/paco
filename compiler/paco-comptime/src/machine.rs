@@ -577,6 +577,8 @@ impl<'p, 'b> Machine<'p, 'b> {
         }
     }
 
+    /// A moved local gives up ownership, a moved field or payload of one is
+    /// taken out of it (as in codegen), anything else is cloned.
     fn owned_operand(&mut self, operand: &Operand) -> Result<Vec<u8>, Error> {
         let ty = self.operand_ty(operand);
         let value = self.operand(operand)?;
@@ -588,16 +590,31 @@ impl<'p, 'b> Machine<'p, 'b> {
                 self.frame_mut().flags[local.0 as usize] = false;
                 Ok(value)
             }
-            Operand::Move(Place::VariantField { base, .. })
-                if matches!(base.as_ref(), Place::Local(local)
-                    if self.frame().body.locals[local.0 as usize].name.as_deref() == Some(paco_mir::TRY_TEMP)) =>
-            {
-                let Place::Local(local) = base.as_ref() else { unreachable!() };
-                self.frame_mut().flags[local.0 as usize] = false;
+            Operand::Move(place) if self.owned_projection(place) => {
+                let (address, _) = self.place_address(place)?;
+                self.memory.write(address, &vec![0; value.len()])?;
                 Ok(value)
             }
             _ => self.clone_value(&ty, value),
         }
+    }
+
+    /// Whether `place` is a field or payload of a local this frame owns,
+    /// reached through aggregates without a `Drop` of their own.
+    fn owned_projection(&self, place: &Place) -> bool {
+        let (Place::Field { base, .. } | Place::VariantField { base, .. }) = place else { return false };
+        let base_ty = self.place_ty(base);
+        let owned = match &base_ty {
+            Type::Struct(name, _) => self.layouts.has_struct(name),
+            Type::Enum(..) | Type::Tuple(_) => true,
+            _ => false,
+        };
+        owned
+            && self.layouts.live_offset(&base_ty).is_none()
+            && match base.as_ref() {
+                Place::Local(local) => !self.frame().body.is_load_alias(*local),
+                base => self.owned_projection(base),
+            }
     }
 
     fn owned_as(&mut self, operand: &Operand, expected: &Type) -> Result<Vec<u8>, Error> {

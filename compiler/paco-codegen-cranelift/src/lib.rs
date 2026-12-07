@@ -1344,9 +1344,17 @@ fn clone_value(builder: &mut FunctionBuilder, ty: &Type, value: Value, cx: &Ctx)
 }
 
 /// Evaluates `operand` where its value is consumed into a new owner: a
-/// moved local gives up ownership, anything else is cloned.
+/// moved local gives up ownership, a moved field or payload of one is taken
+/// out of it, anything else is cloned.
 fn compile_owned_operand(builder: &mut FunctionBuilder, operand: &Operand, cx: &Ctx) -> Value {
     let ty = operand_ty(operand, cx);
+    if let Operand::Move(place) = operand
+        && cx.needs_drop(&ty)
+        && owned_projection(place, cx)
+    {
+        let (addr, _) = place_address(builder, place, cx);
+        return take_at(builder, addr, &ty, cx).expect("a type that needs drop is never unit");
+    }
     let value = compile_operand(builder, operand, cx);
     if !cx.needs_drop(&ty) {
         return value;
@@ -1356,16 +1364,51 @@ fn compile_owned_operand(builder: &mut FunctionBuilder, operand: &Operand, cx: &
             cx.set_flag(builder, *local, false);
             value
         }
-        Operand::Move(Place::VariantField { base, .. })
-            if matches!(base.as_ref(), Place::Local(local)
-                if cx.body.locals[local.0 as usize].name.as_deref() == Some(paco_mir::TRY_TEMP)) =>
-        {
-            let Place::Local(local) = base.as_ref() else { unreachable!() };
-            cx.set_flag(builder, *local, false);
-            value
-        }
         _ => clone_value(builder, &ty, value, cx),
     }
+}
+
+/// Whether `place` is a field or payload of a local this frame owns, reached
+/// through aggregates without a `Drop` of their own: moving it out may take
+/// its bytes, since the local then drops the zeroed hole as nothing. Through
+/// a borrow, an element, a capture or a `Drop` type, a move stays a copy.
+fn owned_projection(place: &Place, cx: &Ctx) -> bool {
+    let (Place::Field { base, .. } | Place::VariantField { base, .. }) = place else { return false };
+    let base_ty = place_ty(base, cx);
+    let owned = match &base_ty {
+        Type::Struct(name, _) => cx.layouts.has_struct(name),
+        Type::Enum(..) | Type::Tuple(_) => true,
+        _ => false,
+    };
+    owned
+        && cx.layouts.live_offset(&base_ty).is_none()
+        && match base.as_ref() {
+            Place::Local(local) => !cx.body.is_load_alias(*local),
+            base => owned_projection(base, cx),
+        }
+}
+
+/// Moves the `ty` value at `addr` out: copies its bytes, then zeroes them,
+/// which every type drops as nothing. `None` for a unit value.
+fn take_at(builder: &mut FunctionBuilder, addr: Value, ty: &Type, cx: &Ctx) -> Option<Value> {
+    let size = element_size(ty, cx);
+    let value = if is_real_aggregate(ty, cx.layouts) {
+        let (_, align) = layout_size_align(ty, cx.layouts);
+        let copy = allocate_stack_slot(builder, size, align);
+        copy_words(builder, addr, copy, size);
+        copy
+    } else {
+        builder.ins().load(clif_type(ty)?, MemFlagsData::trusted(), addr, 0)
+    };
+    let zero = builder.ins().iconst(types::I64, 0);
+    let zero_byte = builder.ins().iconst(types::I8, 0);
+    for offset in (0..size / 8).map(|word| word * 8) {
+        builder.ins().store(MemFlagsData::trusted(), zero, addr, offset as i32);
+    }
+    for offset in size / 8 * 8..size {
+        builder.ins().store(MemFlagsData::trusted(), zero_byte, addr, offset as i32);
+    }
+    Some(value)
 }
 
 /// Like [`compile_owned_operand`], but a borrow of `expected` is copied out
@@ -2590,25 +2633,9 @@ fn compile_slice_take_call(builder: &mut FunctionBuilder, args: &[Operand], dest
     let elem_ty = slice_elem_of(&operand_ty(&args[0], cx));
     let base_addr = compile_operand(builder, &args[0], cx);
     let addr = compile_slice_element_address(builder, base_addr, &args[1], &elem_ty, cx);
-    let size = element_size(&elem_ty, cx);
-    let value = if is_real_aggregate(&elem_ty, cx.layouts) {
-        let (_, align) = layout_size_align(&elem_ty, cx.layouts);
-        let copy = allocate_stack_slot(builder, size, align);
-        copy_words(builder, addr, copy, size);
-        copy
-    } else {
-        let Some(clif_ty) = clif_type(&elem_ty) else { return };
-        builder.ins().load(clif_ty, MemFlagsData::trusted(), addr, 0)
-    };
-    let zero = builder.ins().iconst(types::I64, 0);
-    let zero_byte = builder.ins().iconst(types::I8, 0);
-    for offset in (0..size / 8).map(|word| word * 8) {
-        builder.ins().store(MemFlagsData::trusted(), zero, addr, offset as i32);
+    if let Some(value) = take_at(builder, addr, &elem_ty, cx) {
+        write_place(builder, destination, value, cx);
     }
-    for offset in size / 8 * 8..size {
-        builder.ins().store(MemFlagsData::trusted(), zero_byte, addr, offset as i32);
-    }
-    write_place(builder, destination, value, cx);
 }
 
 fn block_index(id: BasicBlockId) -> usize {
