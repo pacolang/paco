@@ -422,6 +422,25 @@ data inside standard library interior mutability containers:
 - `RefCell<T>`: For general types under single-threaded `Rc` (monitored via compile-time/runtime borrow checking).
 - `Mutex<T>` / `RwLock<T>`: For multi-threaded `Arc` access, ensuring synchronization.
 
+`Mutex::lock` (`RwLock::read`) returns a copy of the value, and `Mutex::set`
+(`RwLock::write`) replaces it. Each takes the lock on its own, so a `lock`
+followed by a `set` is two critical sections, and concurrent tasks lose each
+other's changes. A read-modify-write goes through `update`, which runs a
+closure on `&mut T` with the lock held:
+
+```paco
+counter.get().update(|v| *v += 1);          // counter: Arc<Mutex<i64>>
+list.get().update(|items| items.push(x));   // list: Arc<Mutex<Vec<i64>>>
+```
+
+`update` takes a closure rather than returning a guard. The closure's body
+is the critical section, so no `&mut T` can outlive the lock, and that needs
+no guard type or borrow rule. A guard's drop would not release the lock on a
+panic either, because a panic unwinds nothing (§8). So a task that panics
+inside `update` leaves the lock held. The lock spins rather than suspending
+the task. Every task that then locks the value waits forever, and the
+closure should not block on a channel, a timer or I/O.
+
 > See RFC 0008 for the full rationale.
 
 ---
