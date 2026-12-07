@@ -7,8 +7,8 @@ use crate::{
     ast::{
         AssocTypeDecl, Attribute, AttributeArg, BinaryOp, Block, ClosureParam, ConstDecl, EnumDecl, EnumVariant, Expr,
         ExternBlock, FOR_ITER_METHOD, FieldDecl, FnDecl, FnSignature, GenericParam, GenericParamKind, Item, LetStmt,
-        Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, SelectArm, Stmt, StructDecl, TraitDecl, Ty,
-        UnaryOp, UseDecl, UsePathKind, VariantFields,
+        Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, RANGE_INCLUSIVE_TYPE, RANGE_TYPE, SelectArm,
+        Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, UsePathKind, VariantFields,
     },
     lex::{Token, TokenKind},
 };
@@ -1103,7 +1103,7 @@ impl Parser<'_, '_> {
     /// `<<` and `>>` are two adjacent `<`/`>` tokens, so that nested generic
     /// arguments such as `Vec<Vec<i64>>` keep closing with single tokens.
     fn shift(&mut self) -> ParseResult<Expr> {
-        let mut expr = self.additive()?;
+        let mut expr = self.range()?;
         loop {
             let adjacent = self
                 .peek_next()
@@ -1115,10 +1115,32 @@ impl Parser<'_, '_> {
             };
             self.advance();
             self.advance();
-            let right = self.additive()?;
+            let right = self.range()?;
             let span = join_expr_span(&expr, &right, self.previous().span);
             expr = Expr::Binary { op, left: Box::new(expr), right: Box::new(right), span };
         }
+    }
+
+    /// `RangeExpr = AdditiveExpr [ ( ".." | "..=" ) AdditiveExpr ] ;`, a
+    /// value of the prelude's `Range` or `RangeInclusive`: `a..b` is
+    /// `Range::new(a, b)` and `a..=b` is `RangeInclusive::new(a, b)`.
+    fn range(&mut self) -> ParseResult<Expr> {
+        let start = self.additive()?;
+        let ty = if self.matches(TokenKind::DotDot) {
+            RANGE_TYPE
+        } else if self.matches(TokenKind::DotDotEqual) {
+            RANGE_INCLUSIVE_TYPE
+        } else {
+            return Ok(start);
+        };
+        let end = self.additive()?;
+        let span = join_expr_span(&start, &end, self.previous().span);
+        Ok(Expr::AssociatedCall {
+            ty: Ty::Path(vec![ty.to_string()], span),
+            function: "new".to_string(),
+            args: vec![start, end],
+            span,
+        })
     }
 
     fn additive(&mut self) -> ParseResult<Expr> {
@@ -1941,18 +1963,21 @@ impl Parser<'_, '_> {
         let start = self.previous().span;
         let pattern = self.pattern()?;
         self.consume(TokenKind::In, "expected `in` after loop binding")?;
-        let range_start = self.expr_without_struct_literals()?;
-        let inclusive = if self.matches(TokenKind::DotDotEqual) {
-            true
-        } else if self.matches(TokenKind::DotDot) {
-            false
-        } else {
-            let body = self.block()?;
-            return Ok(for_iter_expr(start, pattern, range_start, body));
-        };
-        let range_end = self.expr_without_struct_literals()?;
+        let iterable = self.expr_without_struct_literals()?;
         let body = self.block()?;
-        Ok(for_range_expr(start, pattern, range_start, range_end, inclusive, body))
+        // `a..b` in the loop head counts without calling `Range::next`;
+        // `a..=b`, which must stop at its type's largest value, goes through
+        // `RangeInclusive::next` like any other iterator.
+        let counts = matches!(
+            &iterable,
+            Expr::AssociatedCall { ty: Ty::Path(path, _), function, .. }
+                if function == "new" && matches!(path.as_slice(), [name] if name == RANGE_TYPE)
+        );
+        Ok(if counts {
+            for_range_expr(start, pattern, iterable, body)
+        } else {
+            for_iter_expr(start, pattern, iterable, body)
+        })
     }
 
     fn else_branch(&mut self) -> ParseResult<Option<Box<Expr>>> {
@@ -2208,17 +2233,24 @@ fn empty_block_expr(span: Span) -> Expr {
     Expr::Block(Box::new(Block { stmts: Vec::new(), tail: None, span }))
 }
 
-fn for_range_expr(start: Span, pattern: Pat, range_start: Expr, range_end: Expr, inclusive: bool, body: Block) -> Expr {
+/// `for pat in a..b`: a counting loop over the fields of a `Range::new(a, b)`
+/// cursor, so `b` is evaluated once and a literal `a` takes `b`'s type.
+fn for_range_expr(start: Span, pattern: Pat, range: Expr, body: Block) -> Expr {
     let name_span = pat_span(&pattern);
     let cursor_name = format!("$paco_for_cursor_{}", start.start());
+    let field = |field: &str| Expr::Field {
+        base: Box::new(Expr::Ident(cursor_name.clone(), name_span)),
+        field: field.to_string(),
+        span: name_span,
+    };
     let end = body.span.end();
     let condition = Expr::Binary {
-        op: if inclusive { BinaryOp::Le } else { BinaryOp::Lt },
-        left: Box::new(Expr::Ident(cursor_name.clone(), name_span)),
-        right: Box::new(range_end),
+        op: BinaryOp::Lt,
+        left: Box::new(field("start")),
+        right: Box::new(field("end")),
         span: Span::new(start.file_id(), name_span.start(), end),
     };
-    let increment = for_increment_expr(&cursor_name, name_span, Span::new(start.file_id(), start.start(), end));
+    let increment = for_increment_expr(field("start"), name_span, Span::new(start.file_id(), start.start(), end));
     let mut body = body;
     rewrite_continue_in_block(&mut body, &increment);
     let body = prepend_statement(
@@ -2227,7 +2259,7 @@ fn for_range_expr(start: Span, pattern: Pat, range_start: Expr, range_end: Expr,
             mutable: false,
             pattern,
             ty: None,
-            value: Some(Expr::Ident(cursor_name.clone(), name_span)),
+            value: Some(field("start")),
             span: Span::new(start.file_id(), start.start(), end),
         }),
     );
@@ -2246,9 +2278,9 @@ fn for_range_expr(start: Span, pattern: Pat, range_start: Expr, range_end: Expr,
         stmts: vec![
             Stmt::Let(LetStmt {
                 mutable: true,
-                pattern: Pat::Ident(cursor_name, name_span),
+                pattern: Pat::Ident(cursor_name.clone(), name_span),
                 ty: None,
-                value: Some(range_start),
+                value: Some(range),
                 span: Span::new(start.file_id(), start.start(), end),
             }),
             Stmt::Expr(loop_expr),
@@ -2315,12 +2347,12 @@ fn for_iter_expr(start: Span, pattern: Pat, iterable: Expr, body: Block) -> Expr
     }))
 }
 
-fn for_increment_expr(name: &str, name_span: Span, span: Span) -> Expr {
+fn for_increment_expr(cursor: Expr, name_span: Span, span: Span) -> Expr {
     Expr::Assign {
-        target: Box::new(Expr::Ident(name.to_string(), name_span)),
+        target: Box::new(cursor.clone()),
         value: Box::new(Expr::Binary {
             op: BinaryOp::Add,
-            left: Box::new(Expr::Ident(name.to_string(), name_span)),
+            left: Box::new(cursor),
             right: Box::new(Expr::Literal(Literal::Int(1), name_span)),
             span,
         }),

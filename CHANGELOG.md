@@ -89,6 +89,11 @@ language and the toolchain do as a whole is in the README and
   ([#177](https://github.com/pacolang/paco/issues/177)).
 - `paco test` honours `#[should_panic]`; on a function without `#[test]` it is
   `PACO-E1004` ([#197](https://github.com/pacolang/paco/issues/197)).
+- `a..b` and `a..=b` are values anywhere an expression goes, of the prelude's
+  `Range<T>` and `RangeInclusive<T>`: a range can be stored, passed and
+  parenthesized, and `for` walks it. Literal bounds take the type the context
+  expects, and `for i in a..=b` ends after `b` even when `b` is its type's
+  largest value ([#167](https://github.com/pacolang/paco/issues/167)).
 
 ### Known limitations
 
@@ -103,8 +108,6 @@ Open in the First beta milestone when this release was cut:
   ([#108](https://github.com/pacolang/paco/issues/108)).
 - A `Map` or a `Set` cannot be iterated, and `for` takes a name where the
   grammar takes a pattern ([#164](https://github.com/pacolang/paco/issues/164)).
-- A range is only accepted right after `for ... in`
-  ([#167](https://github.com/pacolang/paco/issues/167)).
 - `Option` and `Result` have no combinators such as `unwrap_or`, `map` or
   `ok_or` ([#169](https://github.com/pacolang/paco/issues/169)).
 - `string` has no methods to split, trim, search or parse text

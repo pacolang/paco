@@ -7,6 +7,10 @@ use paco_span::Span;
 /// `e.iter()`. The `$` keeps it out of reach of source code.
 pub const FOR_ITER_METHOD: &str = "$iter";
 
+/// The prelude types `a..b` and `a..=b` build, through their `new`.
+pub const RANGE_TYPE: &str = "Range";
+pub const RANGE_INCLUSIVE_TYPE: &str = "RangeInclusive";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Module {
     pub name: Option<ModuleDecl>,
