@@ -1,0 +1,45 @@
+// A binding moved on some paths counts as moved after they join.
+struct Guard {
+    name: string,
+}
+
+fn consume(g: Guard) {}
+
+fn after_if(flag: bool) {
+    let g = Guard { name: "if" };
+    if flag {
+        consume(g);
+    }
+    print(g.name);
+}
+
+fn after_break(limit: i64) {
+    let g = Guard { name: "break" };
+    let mut i: i64 = 0;
+    while i < limit {
+        i = i + 1;
+        if i == 2 {
+            consume(g);
+            break;
+        }
+    }
+    print(g.name);
+}
+
+fn before_continue(limit: i64) {
+    let g = Guard { name: "continue" };
+    let mut i: i64 = 0;
+    while i < limit {
+        i = i + 1;
+        if i >= 2 {
+            consume(g);
+            continue;
+        }
+    }
+}
+
+fn main() {
+    after_if(true);
+    after_break(3);
+    before_continue(3);
+}

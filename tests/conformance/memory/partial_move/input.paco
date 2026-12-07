@@ -1,0 +1,96 @@
+// A binding moved on only some paths is dropped on the others, exactly once
+// (spec §3, "Drop").
+struct Guard {
+    name: string,
+
+    fn drop(&mut self) {
+        print("close " + self.name);
+    }
+}
+
+fn consume(g: Guard) {
+    print("consume " + g.name);
+}
+
+fn with_else(flag: bool) -> Result<i64, string> {
+    let g = Guard { name: "if" };
+    if flag {
+        consume(g);
+        Ok(1)
+    } else {
+        Err("kept")
+    }
+}
+
+fn without_else(flag: bool) {
+    let g = Guard { name: "if-only" };
+    if flag {
+        consume(g);
+    }
+    print("after if");
+}
+
+fn by_match(n: i64) -> i64 {
+    let g = Guard { name: "match" };
+    match n {
+        0 => {
+            consume(g);
+            0
+        }
+        _ => n,
+    }
+}
+
+fn by_while(limit: i64) {
+    let g = Guard { name: "while" };
+    let mut i: i64 = 0;
+    while i < limit {
+        i = i + 1;
+        if i == 2 {
+            consume(g);
+            break;
+        }
+    }
+    print("after while");
+}
+
+fn by_for(limit: i64) {
+    let g = Guard { name: "for" };
+    for i in 0..limit {
+        if i == 1 {
+            consume(g);
+            break;
+        }
+    }
+    print("after for");
+}
+
+fn reassigned(flag: bool) {
+    let mut g = Guard { name: "old" };
+    if flag {
+        consume(g);
+    }
+    g = Guard { name: "new" };
+    print("holding " + g.name);
+}
+
+fn main() {
+    match with_else(true) {
+        Ok(n) => print(n),
+        Err(e) => print(e),
+    }
+    match with_else(false) {
+        Ok(n) => print(n),
+        Err(e) => print(e),
+    }
+    without_else(true);
+    without_else(false);
+    print(by_match(0));
+    print(by_match(7));
+    by_while(3);
+    by_while(1);
+    by_for(3);
+    by_for(1);
+    reassigned(true);
+    reassigned(false);
+}

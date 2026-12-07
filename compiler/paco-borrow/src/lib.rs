@@ -694,6 +694,12 @@ struct BorrowBinding {
     field_path: Option<Vec<String>>,
 }
 
+#[derive(Debug, Default)]
+struct LoopExits {
+    breaks: Vec<OwnershipState>,
+    continues: Vec<OwnershipState>,
+}
+
 #[derive(Clone, Debug)]
 struct OwnershipState {
     locals: Rc<Locals>,
@@ -709,6 +715,10 @@ struct OwnershipState {
     /// Scope-stack depth (`scopes.len()`) at each enclosing loop's entry, so
     /// `break`/`continue` only drop locals declared inside that loop body.
     loop_boundaries: Vec<usize>,
+    /// The states reaching each enclosing loop's `break`s and `continue`s,
+    /// parallel to `loop_boundaries`. Shared, so a branch's clone of the
+    /// state records into the same loop.
+    loop_exits: Vec<Rc<RefCell<LoopExits>>>,
     return_body: Option<*const Block>,
     /// Type names that are `Copy` here beyond the built-in ones: derived
     /// user types and the function's `Copy`-bounded generic parameters.
@@ -727,6 +737,7 @@ impl OwnershipState {
             last_uses: Vec::new(),
             temporary_borrows: Vec::new(),
             loop_boundaries: Vec::new(),
+            loop_exits: Vec::new(),
             return_body: None,
         }
     }
@@ -1339,15 +1350,15 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         Expr::Ident(..) => check_ident_use(expr, state, reporter),
         Expr::Block(block) => check_block(block, program, state, reporter),
         Expr::Unsafe(block, _) => check_block(block, program, state, reporter),
-        Expr::If { condition, then_branch, else_branch, span } => {
-            check_if(condition, then_branch, else_branch.as_deref(), *span, program, state, reporter)
+        Expr::If { condition, then_branch, else_branch, .. } => {
+            check_if(condition, then_branch, else_branch.as_deref(), program, state, reporter)
         }
-        Expr::Loop { body, span } => check_loop_body(*span, body, program, state, reporter),
+        Expr::Loop { body, span } => check_loop_body(*span, body, false, program, state, reporter),
         Expr::While { condition, body, span } => {
             check_expr(condition, program, state, reporter);
-            check_loop_body(*span, body, program, state, reporter);
+            check_loop_body(*span, body, true, program, state, reporter);
         }
-        Expr::Match { scrutinee, arms, span, .. } => check_match(scrutinee, arms, *span, program, state, reporter),
+        Expr::Match { scrutinee, arms, .. } => check_match(scrutinee, arms, program, state, reporter),
         Expr::Call { callee, args, .. } => {
             check_call(callee, args, program, state, reporter);
             if matches!(callee.as_ref(), Expr::Ident(name, _) if name == "panic" && !program.functions.contains_key(name))
@@ -1393,15 +1404,9 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
             if let Some(value) = value {
                 consume_expr(value, program, state, reporter);
             }
-            let boundary = state.loop_boundaries.last().copied().unwrap_or(0);
-            record_drops_at_control_transfer(expr, program, state, boundary);
-            state.reachable = false;
+            leave_loop_body(expr, program, state, |exits| &mut exits.breaks);
         }
-        Expr::Continue(_) => {
-            let boundary = state.loop_boundaries.last().copied().unwrap_or(0);
-            record_drops_at_control_transfer(expr, program, state, boundary);
-            state.reachable = false;
-        }
+        Expr::Continue(_) => leave_loop_body(expr, program, state, |exits| &mut exits.continues),
         Expr::Spawn { expr, span } => check_spawn(expr, *span, program, state, reporter),
         Expr::Closure { params, body, span } => check_closure(params, body, *span, program, state, reporter),
         Expr::Comptime { expr, .. } => {
@@ -1444,7 +1449,6 @@ fn check_if(
     condition: &Expr,
     then_branch: &Block,
     else_branch: Option<&Expr>,
-    span: Span,
     program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
@@ -1457,7 +1461,7 @@ fn check_if(
     if let Some(else_branch) = else_branch {
         check_expr(else_branch, program, &mut else_state, reporter);
     }
-    merge_branch_states(span, &before, &then_state, &else_state, state, reporter);
+    merge_branch_states(&before, &then_state, &else_state, state);
 }
 
 fn check_associated_call(
@@ -1633,19 +1637,57 @@ fn record_drops_at_control_transfer(expr: &Expr, program: &Program, state: &Owne
     }
 }
 
-fn check_loop_body(span: Span, body: &Block, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
+/// A `break` or `continue`: drops the loop body's locals and records the
+/// state in the loop's `list` of exits, for [`check_loop_body`].
+fn leave_loop_body(
+    expr: &Expr,
+    program: &Program,
+    state: &mut OwnershipState,
+    list: impl FnOnce(&mut LoopExits) -> &mut Vec<OwnershipState>,
+) {
+    let boundary = state.loop_boundaries.last().copied().unwrap_or(0);
+    record_drops_at_control_transfer(expr, program, state, boundary);
+    if let Some(exits) = state.loop_exits.last() {
+        let mut exit = state.clone();
+        // The stored state must not hold its own loop's collector: an `Rc` cycle.
+        exit.loop_exits.clear();
+        list(&mut exits.borrow_mut()).push(exit);
+    }
+    state.reachable = false;
+}
+
+/// Checks a loop body, then leaves `state` as it is after the loop: the merge
+/// of every `break` and, for a `while` (`exits_at_condition`), of the loop's
+/// entry, where its condition can first be false.
+fn check_loop_body(
+    span: Span,
+    body: &Block,
+    exits_at_condition: bool,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
     let before = state.clone();
     let mut body_state = before.clone();
+    let exits = Rc::new(RefCell::new(LoopExits::default()));
     body_state.loop_boundaries.push(body_state.scopes.len());
+    body_state.loop_exits.push(exits.clone());
     check_block(body, program, &mut body_state, reporter);
     body_state.loop_boundaries.pop();
+    body_state.loop_exits.pop();
+    let LoopExits { mut breaks, continues } = exits.take();
+    // Every path that starts another iteration: the end of the body and each `continue`.
+    let repeats: Vec<_> = std::iter::once(&body_state).chain(&continues).filter(|repeat| repeat.reachable).collect();
     for scope_index in 0..before.scopes.len() {
         for (id, binding) in &before.scopes[scope_index] {
-            let move_count_before = binding.move_count;
-            let after = body_state.scopes.get(scope_index).and_then(|scope| scope.get(id));
-            let move_count_after = after.map_or(move_count_before, |binding| binding.move_count);
-            let moved_at_end = after.is_none_or(|binding| binding.moved_at.is_some());
-            if move_count_after > move_count_before && moved_at_end {
+            let moved_again = repeats.iter().any(|repeat| {
+                repeat
+                    .scopes
+                    .get(scope_index)
+                    .and_then(|scope| scope.get(id))
+                    .is_some_and(|after| after.move_count > binding.move_count && after.moved_at.is_some())
+            });
+            if moved_again {
                 reporter.push(Diagnostic::error(
                     "use-after-move",
                     span,
@@ -1653,6 +1695,12 @@ fn check_loop_body(span: Span, body: &Block, program: &Program, state: &mut Owne
                 ));
             }
         }
+    }
+    if exits_at_condition {
+        breaks.push(before.clone());
+    }
+    if !breaks.is_empty() {
+        merge_many_branch_states(&before, &breaks, state);
     }
 }
 
@@ -1965,7 +2013,6 @@ fn expr_span(expr: &Expr) -> Span {
 fn check_match(
     scrutinee: &Expr,
     arms: &[MatchArm],
-    span: Span,
     program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
@@ -1995,7 +2042,7 @@ fn check_match(
         branch_states.push(arm_state);
     }
     if !branch_states.is_empty() {
-        merge_many_branch_states(span, &before, &branch_states, state, reporter);
+        merge_many_branch_states(&before, &branch_states, state);
     }
 }
 
@@ -2070,7 +2117,7 @@ fn consume_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, repo
             ));
         }
         Expr::Block(block) => consume_block(block, program, state, reporter),
-        Expr::If { condition, then_branch, else_branch, span } => {
+        Expr::If { condition, then_branch, else_branch, .. } => {
             check_expr(condition, program, state, reporter);
             let before = state.clone();
             let mut then_state = before.clone();
@@ -2079,9 +2126,9 @@ fn consume_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, repo
             if let Some(else_branch) = else_branch {
                 consume_expr(else_branch, program, &mut else_state, reporter);
             }
-            merge_branch_states(*span, &before, &then_state, &else_state, state, reporter);
+            merge_branch_states(&before, &then_state, &else_state, state);
         }
-        Expr::Match { scrutinee, arms, span, .. } => consume_match(scrutinee, arms, *span, program, state, reporter),
+        Expr::Match { scrutinee, arms, .. } => consume_match(scrutinee, arms, program, state, reporter),
         _ => check_expr(expr, program, state, reporter),
     }
 }
@@ -2181,7 +2228,6 @@ fn consume_block(block: &Block, program: &Program, state: &mut OwnershipState, r
 fn consume_match(
     scrutinee: &Expr,
     arms: &[MatchArm],
-    span: Span,
     program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
@@ -2211,7 +2257,7 @@ fn consume_match(
         branch_states.push(arm_state);
     }
     if !branch_states.is_empty() {
-        merge_many_branch_states(span, &before, &branch_states, state, reporter);
+        merge_many_branch_states(&before, &branch_states, state);
     }
 }
 
@@ -2257,13 +2303,7 @@ fn consume_local(id: LocalId, span: Span, state: &mut OwnershipState, reporter: 
     }
 }
 
-fn merge_many_branch_states(
-    span: Span,
-    before: &OwnershipState,
-    branches: &[OwnershipState],
-    target: &mut OwnershipState,
-    reporter: &mut Reporter,
-) {
+fn merge_many_branch_states(before: &OwnershipState, branches: &[OwnershipState], target: &mut OwnershipState) {
     if branches.is_empty() {
         return;
     }
@@ -2289,49 +2329,28 @@ fn merge_many_branch_states(
         return;
     }
     target.reachable = true;
-    let first = reachable_branches[0];
+    // A binding moved on only some paths counts as moved after the merge
+    // (spec §3, "Drop"): codegen's per-local drop flag frees it on the
+    // paths that kept it.
     for scope_index in 0..before.scopes.len() {
-        for (name, before_binding) in &before.scopes[scope_index] {
-            let moved_count = reachable_branches
-                .iter()
-                .filter(|branch| {
-                    branch
-                        .scopes
-                        .get(scope_index)
-                        .and_then(|scope| scope.get(name))
-                        .is_some_and(|binding| binding.moved_at.is_some())
-                })
-                .count();
-            if moved_count != 0 && moved_count != reachable_branches.len() {
-                reporter.push(Diagnostic::error(
-                    "use-after-move",
-                    span,
-                    format!("inconsistent move state for `{}` across branches", before_binding.name),
-                ));
-            }
-            if moved_count == reachable_branches.len() {
-                let moved_at = first.scopes[scope_index].get(name).and_then(|b| b.moved_at);
-                if let Some(binding) = target.scopes.get_mut(scope_index).and_then(|scope| scope.get_mut(name)) {
-                    binding.moved_at = moved_at;
-                }
-            } else if moved_count == 0
-                && let Some(binding) = target.scopes.get_mut(scope_index).and_then(|scope| scope.get_mut(name))
-            {
-                binding.moved_at = None;
+        for name in before.scopes[scope_index].keys() {
+            let moved_at = reachable_branches.iter().find_map(|branch| {
+                branch.scopes.get(scope_index).and_then(|scope| scope.get(name)).and_then(|binding| binding.moved_at)
+            });
+            if let Some(binding) = target.scopes.get_mut(scope_index).and_then(|scope| scope.get_mut(name)) {
+                binding.moved_at = moved_at;
             }
         }
     }
 }
 
 fn merge_branch_states(
-    span: Span,
     before: &OwnershipState,
     left: &OwnershipState,
     right: &OwnershipState,
     target: &mut OwnershipState,
-    reporter: &mut Reporter,
 ) {
-    merge_many_branch_states(span, before, &[left.clone(), right.clone()], target, reporter);
+    merge_many_branch_states(before, &[left.clone(), right.clone()], target);
 }
 
 fn bind_pattern(pattern: &Pat, copy: bool, ty: Option<Ty>, program: &Program, state: &mut OwnershipState) {
