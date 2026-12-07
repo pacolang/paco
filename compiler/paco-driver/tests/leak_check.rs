@@ -1,9 +1,9 @@
 //! Builds every compiled conformance program with AddressSanitizer and runs
 //! it the way the conformance runner does, in a copy of its case directory
 //! with the case's `input.stdin` piped in: any leak, double free or
-//! use-after-free fails the test. A panic
-//! (in `main` or in a task) ends its stack without running destructors, so
-//! only memory errors are checked for a program that panics.
+//! use-after-free fails the test. A task that panics runs its drops (#144),
+//! so a program that exits 0 is leak-checked even when its tasks panic; one
+//! that exits otherwise is checked for memory errors alone.
 
 use std::fs;
 use std::path::Path;
@@ -76,9 +76,8 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
                 continue;
             }
             let expected = test.expected_run(!flags.is_empty());
-            let panics =
-                expected.exit != 0 || expected.stderr.as_deref().is_some_and(|stderr| stderr.contains("panic at "));
-            let detect_leaks = if panics || !cfg!(target_os = "linux") { "detect_leaks=0" } else { "detect_leaks=1" };
+            let detect_leaks =
+                if expected.exit != 0 || !cfg!(target_os = "linux") { "detect_leaks=0" } else { "detect_leaks=1" };
             let run = paco_driver::output_with_stdin(
                 Command::new(input.with_extension(std::env::consts::EXE_EXTENSION))
                     .current_dir(&work)
