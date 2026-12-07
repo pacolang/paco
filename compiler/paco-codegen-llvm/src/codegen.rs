@@ -1947,6 +1947,12 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
         }
         let cell = self.cell_pointer(frame, &args[0]);
         match op {
+            "lock" => {
+                self.lock_cell(frame, cell);
+                let value = self.offset(cell, i64::from(CELL_VALUE_OFFSET));
+                self.write_place(frame, destination.expect("`lock` returns the value's address"), value.into());
+            }
+            "unlock" => self.unlock_cell(cell),
             "get" => {
                 self.lock_cell(frame, cell);
                 if let Some(place) = destination {

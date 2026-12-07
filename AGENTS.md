@@ -89,6 +89,10 @@ doesn't compile or that contradicts the design.
   `h.join() -> Result` recovers the value or the task's isolated panic (a panic
   in a task does NOT bring down the process). Channels: `channel<T>(capacity: n)`,
   `tx.send(x)?, rx.recv(), tx.close(), and `select { ... }` (with optional `default =>`).
+  A read-modify-write on shared state is `m.get().update(|v| *v += 1)`, which
+  holds the lock across the closure; `lock()` then `set()` is two critical
+  sections and loses updates. Don't panic or block inside `update`: the lock
+  stays held (spec §3).
 - **Synchronous generators**: `iter fn name() -> T { ... yield x ... }`. Pulled by
   the consumer (`for x in name()`), with no task cost. `yield` only appears here.
 - **Methods**: defined **inside** the `struct`/`enum` block. Receivers:

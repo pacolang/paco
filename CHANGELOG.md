@@ -32,6 +32,9 @@ language and the toolchain do as a whole is in the README and
   ([#166](https://github.com/pacolang/paco/issues/166)).
 - `for x in v` over a `Vec<T>` or a `[]T`
   ([#162](https://github.com/pacolang/paco/issues/162)).
+- `Mutex::update` and `RwLock::update`, which run a closure on `&mut` the
+  value with the lock held, so concurrent read-modify-writes lose no update
+  ([#206](https://github.com/pacolang/paco/issues/206)).
 
 ### Changed
 
@@ -124,8 +127,6 @@ Open in the First beta milestone when this release was cut:
   ([#200](https://github.com/pacolang/paco/issues/200)).
 - Passing an `Arc` clone to two spawned tasks segfaults the program after
   `main` finishes ([#205](https://github.com/pacolang/paco/issues/205)).
-- `Mutex` can't update its value atomically: `lock()` returns a copy
-  ([#206](https://github.com/pacolang/paco/issues/206)).
 - A panicking task leaks everything it owns, sockets included
   ([#144](https://github.com/pacolang/paco/issues/144)).
 - The TCP API can't report an error: a busy port panics with no location

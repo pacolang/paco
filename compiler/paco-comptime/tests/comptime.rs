@@ -28,6 +28,12 @@ fn comptime_block_evaluates_its_inner_expression() {
 }
 
 #[test]
+fn mutex_update_runs_its_closure_on_the_value_inside_comptime() {
+    let source = "fn main() {\n    print(comptime {\n        let m = Mutex::new(1);\n        m.update(|v| *v += 41);\n        m.lock()\n    })\n}\n";
+    assert_eq!(run(source).expect("should evaluate"), "42\n");
+}
+
+#[test]
 fn file_io_inside_comptime_is_rejected() {
     let error = run(r#"fn main() { comptime { fs_read_to_string(&"x") }; }"#).unwrap_err();
     assert!(error.contains("file I/O"), "{error}");
