@@ -1,0 +1,18 @@
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print(string_concat(&"drop ", &self.name));
+    }
+}
+
+fn fail() {
+    let inner = Noisy { name: "inner" };
+    panic("main failed");
+}
+
+fn main() {
+    let outer = Noisy { name: "outer" };
+    fail();
+    print("unreachable");
+}

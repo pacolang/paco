@@ -62,6 +62,10 @@ language and the toolchain do as a whole is in the README and
   ([#157](https://github.com/pacolang/paco/issues/157)).
 - `paco doc` reports that it is not implemented
   ([#150](https://github.com/pacolang/paco/issues/150)).
+- A panic runs the drops of every frame it unwinds, so a task that panics
+  releases its memory, sockets, files and channel ends; a `drop` that panics
+  while its task unwinds ends the process with status 101
+  ([#144](https://github.com/pacolang/paco/issues/144)).
 
 ### Fixed
 

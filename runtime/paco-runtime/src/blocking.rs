@@ -45,16 +45,9 @@ impl BlockingPool {
     {
         let slot = join::new_slot();
         let body_slot = slot.clone();
-        let abandon_slot = slot.clone();
         self.submit(Box::new(move || {
-            crate::task::run_abandonable(
-                move || {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-                        .map_err(join::TaskPanic::from_payload);
-                    join::complete(&body_slot, result);
-                },
-                |message| join::complete(&abandon_slot, Err(join::TaskPanic { message })),
-            );
+            let result = crate::locals::run_with(&mut crate::locals::Locals::new(), || join::run_body(f));
+            join::complete(&body_slot, result);
         }));
         JoinHandle::from_parts(slot, runtime.shared().clone())
     }

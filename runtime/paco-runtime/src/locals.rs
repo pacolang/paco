@@ -1,33 +1,40 @@
 //! State that belongs to the running task rather than to its worker. The
 //! scheduler swaps a task's [`Locals`] in for every resume and back out when
-//! the task suspends, so a task parked inside a generator or mid-gradient takes
-//! them along and finds them again on whichever worker resumes it. A
-//! blocking-pool job gets its own too; the main thread uses the thread's.
+//! the task suspends, so a task parked inside a generator, mid-gradient or
+//! while unwinding a panic takes them along and finds them again on whichever
+//! worker resumes it. A blocking-pool job gets its own too; the main thread
+//! uses the thread's.
 
 use std::cell::RefCell;
-
-use crate::abandon::Suspend;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Frees a value [`start_recording`] was given.
 pub type Release = unsafe fn(*mut ());
 
+/// How many tasks (and threads) are unwinding a panic. Compiled code reads it
+/// after every call and asks [`unwinding`] only when it isn't zero.
+#[unsafe(no_mangle)]
+pub static paco_rt_unwinding_count: AtomicU32 = AtomicU32::new(0);
+
 pub(crate) struct Locals {
-    /// The coroutines [`crate::abandon`] can leave, innermost last.
-    pub(crate) isolated: Vec<(*const (), Suspend)>,
     /// Set by paco-runtime-ffi to the innermost generator it is resuming.
     pub(crate) generator: *const (),
     /// The autodiff tapes recording, innermost last.
     recording: Vec<(*mut (), Release)>,
+    /// The message of the panic the task is unwinding.
+    unwinding: Option<String>,
+    /// How many frames are running the drops they owe on the way out.
+    cleaning: u32,
 }
 
 impl Locals {
     pub(crate) const fn new() -> Self {
-        Self { isolated: Vec::new(), generator: std::ptr::null(), recording: Vec::new() }
+        Self { generator: std::ptr::null(), recording: Vec::new(), unwinding: None, cleaning: 0 }
     }
 }
 
 impl Drop for Locals {
-    /// Only a task or job a panic abandoned mid-gradient still records here.
+    /// Only a task or job that unwound out of a gradient still records here.
     fn drop(&mut self) {
         for (tape, release) in self.recording.drain(..).rev() {
             // SAFETY: `start_recording`'s caller promised that `release(tape)`
@@ -88,6 +95,57 @@ pub fn innermost_recording() -> Option<*mut ()> {
     with(|locals| locals.recording.last().map(|&(tape, _)| tape))
 }
 
+/// Releases every tape the running task (the thread outside a task) still
+/// records, as its locals would when they end.
+pub(crate) fn release_recording() {
+    let mut ended = Locals::new();
+    with(|locals| std::mem::swap(&mut ended.recording, &mut locals.recording));
+    // Dropped outside `with`: a release may record or stop recording.
+    drop(ended);
+}
+
+/// Starts unwinding a panic with `message` out of the running task (the
+/// thread outside a task): every compiled frame runs the drops it owes and
+/// returns, up to the task's entry, which reports the panic. Returns `false`,
+/// starting nothing, when the task is already unwinding one: the new panic came
+/// from a drop run on the way out.
+pub fn start_unwinding(message: String) -> bool {
+    with(|locals| {
+        if locals.unwinding.is_some() {
+            return false;
+        }
+        locals.unwinding = Some(message);
+        paco_rt_unwinding_count.fetch_add(1, Ordering::Relaxed);
+        true
+    })
+}
+
+/// Whether the running task is unwinding a panic and isn't inside the drops of
+/// a frame it is leaving, which run as ordinary code.
+pub fn unwinding() -> bool {
+    with(|locals| locals.unwinding.is_some() && locals.cleaning == 0)
+}
+
+/// Brackets the drops a frame runs on its way out of an unwinding panic.
+pub fn enter_cleanup() {
+    with(|locals| locals.cleaning += 1);
+}
+
+pub fn leave_cleanup() {
+    with(|locals| locals.cleaning -= 1);
+}
+
+/// Ends the running task's unwinding, returning the panic's message.
+pub fn take_unwinding() -> Option<String> {
+    with(|locals| {
+        let message = locals.unwinding.take();
+        if message.is_some() {
+            paco_rt_unwinding_count.fetch_sub(1, Ordering::Relaxed);
+        }
+        message
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -100,21 +158,38 @@ mod tests {
         RELEASED.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn record_and_abandon() {
+    /// What compiled code leaves behind when it panics mid-gradient: a tape
+    /// still recording, and the panic unwinding.
+    fn record_and_panic() {
         // SAFETY: `count` is sound to call with any pointer, any number of times.
         unsafe { super::start_recording(std::ptr::null_mut(), count) };
-        crate::abandon("mid-gradient".to_string());
-        unreachable!("a task or blocking job is always isolated");
+        assert!(super::start_unwinding("mid-gradient".to_string()));
     }
 
     #[test]
-    fn an_abandoned_task_or_blocking_job_releases_the_tapes_it_still_records() {
+    fn a_task_or_blocking_job_that_panics_mid_gradient_releases_its_tapes() {
         let runtime = crate::Runtime::new(1);
-        let task = crate::spawn(&runtime, record_and_abandon);
-        let job = runtime.spawn_blocking(record_and_abandon);
-        assert_eq!(task.join().expect_err("the task is abandoned").message, "mid-gradient");
-        assert_eq!(job.join().expect_err("the job is abandoned").message, "mid-gradient");
+        let task = crate::spawn(&runtime, record_and_panic);
+        let job = runtime.spawn_blocking(record_and_panic);
+        assert_eq!(task.join().expect_err("the task panics").message, "mid-gradient");
+        assert_eq!(job.join().expect_err("the job panics").message, "mid-gradient");
         assert_eq!(RELEASED.load(Ordering::SeqCst), 2);
         assert_eq!(super::innermost_recording(), None, "the test thread records nothing");
+        assert!(!super::unwinding(), "the test thread unwinds nothing");
+    }
+
+    #[test]
+    fn a_panic_during_cleanup_does_not_start_another() {
+        let runtime = crate::Runtime::new(1);
+        let task = crate::spawn(&runtime, || {
+            let first = super::start_unwinding("first".to_string());
+            super::enter_cleanup();
+            let while_cleaning = super::unwinding();
+            let second = super::start_unwinding("second".to_string());
+            super::leave_cleanup();
+            (first, while_cleaning, second, super::unwinding(), super::take_unwinding())
+        });
+        let observed = task.join().expect("the task ends its own unwinding");
+        assert_eq!(observed, (true, false, false, true, Some("first".to_string())));
     }
 }

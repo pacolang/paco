@@ -31,6 +31,18 @@ pub(crate) fn new_slot<T>() -> Arc<Mutex<Slot<T>>> {
     Arc::new(Mutex::new(Slot { value: None, waiters: Vec::new() }))
 }
 
+/// Runs a task's or job's body to its result, which is the panic its compiled
+/// code unwound out of, if any, else its Rust panic or value. The tapes of a
+/// gradient it unwound out of are released first, before a joiner can look.
+pub(crate) fn run_body<T>(f: impl FnOnce() -> T) -> Result<T, TaskPanic> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(TaskPanic::from_payload);
+    crate::locals::release_recording();
+    match crate::locals::take_unwinding() {
+        Some(message) => Err(TaskPanic { message }),
+        None => result,
+    }
+}
+
 pub(crate) fn complete<T>(slot: &Mutex<Slot<T>>, result: Result<T, TaskPanic>) {
     let waiters = {
         let mut guard = slot.lock().expect("join slot lock is never held across a panic");
@@ -76,13 +88,6 @@ where
 {
     let slot = new_slot();
     let body_slot = slot.clone();
-    let abandon_slot = slot.clone();
-    runtime.spawn_raw(
-        move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(TaskPanic::from_payload);
-            complete(&body_slot, result);
-        },
-        Box::new(move |message| complete(&abandon_slot, Err(TaskPanic { message }))),
-    );
+    runtime.spawn_raw(move || complete(&body_slot, run_body(f)));
     JoinHandle::from_parts(slot, runtime.shared().clone())
 }

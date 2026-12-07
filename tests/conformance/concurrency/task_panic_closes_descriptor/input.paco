@@ -1,0 +1,28 @@
+extern "C" {
+    fn dup(fd: i32) -> i32;
+    fn close(fd: i32) -> i32;
+}
+
+/// A file descriptor of its own. Dropping it closes it and prints whether the
+/// close succeeded, which it does once, for a descriptor still open.
+struct Descriptor {
+    raw: i32,
+
+    fn drop(&mut self) {
+        let closed = unsafe { close(self.raw) };
+        print(closed == 0);
+    }
+}
+
+fn hold_and_fail() {
+    let held = Descriptor { raw: unsafe { dup(0 as i32) } };
+    panic("failed holding a descriptor");
+}
+
+fn main() {
+    let handle = spawn hold_and_fail();
+    match handle.join() {
+        Ok(value) => print("ok"),
+        Err(e) => print(e.message),
+    }
+}

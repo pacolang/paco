@@ -1,0 +1,33 @@
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print(string_concat(&"drop ", &self.name));
+    }
+}
+
+struct Fragile {
+    code: i64,
+
+    fn drop(&mut self) {
+        panic("drop failed");
+    }
+}
+
+fn work() -> i64 {
+    let outer = Noisy { name: "outer" };
+    {
+        let fragile = Fragile { code: 1 };
+        let inner = Noisy { name: "inner" };
+    }
+    print("unreachable");
+    1
+}
+
+fn main() {
+    let handle = spawn work();
+    match handle.join() {
+        Ok(value) => print(value),
+        Err(e) => print(e.message),
+    }
+}

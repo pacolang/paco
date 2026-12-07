@@ -20,6 +20,10 @@ fn with_panic_symbols(mut builder: cranelift_jit::JITBuilder) -> cranelift_jit::
     builder.symbol("paco_rt_panic", paco_runtime_ffi::paco_rt_panic as *const u8);
     builder.symbol("paco_rt_panic_str", paco_runtime_ffi::paco_rt_panic_str as *const u8);
     builder.symbol("paco_rt_panic_bounds", paco_runtime_ffi::paco_rt_panic_bounds as *const u8);
+    builder.symbol("paco_rt_unwinding", paco_runtime_ffi::paco_rt_unwinding as *const u8);
+    builder.symbol("paco_rt_cleanup_begin", paco_runtime_ffi::paco_rt_cleanup_begin as *const u8);
+    builder.symbol("paco_rt_cleanup_end", paco_runtime_ffi::paco_rt_cleanup_end as *const u8);
+    builder.symbol("paco_rt_unwinding_count", std::ptr::from_ref(&paco_runtime_ffi::paco_rt_unwinding_count).cast());
     builder
 }
 
