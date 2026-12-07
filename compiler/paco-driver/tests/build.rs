@@ -3,19 +3,7 @@ use std::{fs, path::PathBuf};
 use clap::Parser;
 use paco_driver::run;
 
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_build_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
-}
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn build_produces_a_binary_that_runs_and_exits_with_the_program_result() {
@@ -31,8 +19,6 @@ fn build_produces_a_binary_that_runs_and_exits_with_the_program_result() {
 
     let status = std::process::Command::new(&binary_path).status().expect("compiled binary should run");
     assert_eq!(status.code(), Some(7));
-
-    let _ = fs::remove_file(&binary_path);
 }
 
 #[test]
@@ -87,8 +73,6 @@ fn main() {
     let result = std::process::Command::new(&binary_path).output().expect("compiled binary should run");
     assert!(result.status.success(), "compiled binary should exit successfully, got status {:?}", result.status);
     assert_eq!(String::from_utf8_lossy(&result.stdout), "0\n0\n");
-
-    let _ = fs::remove_file(&binary_path);
 }
 
 /// Through LLVM, or through Cranelift with a note on stderr in a paco built
@@ -106,7 +90,6 @@ fn build_release_produces_an_optimized_binary_whose_main_value_is_the_exit_code(
     let result = std::process::Command::new(&binary_path).output().expect("compiled binary should run");
     assert_eq!(String::from_utf8_lossy(&result.stdout), "7\n");
     assert_eq!(result.status.code(), Some(3));
-    let _ = fs::remove_file(&binary_path);
 }
 
 #[cfg(not(feature = "llvm"))]
@@ -143,7 +126,6 @@ fn build_and_run_against_system_blas(name: &str, conformance_case: &str) -> Opti
         let stderr = String::from_utf8_lossy(&build.stderr);
         if stderr.contains("PACO-E0803") {
             eprintln!("skipping {name}: a linked library is missing on this host: {stderr}");
-            let _ = fs::remove_file(&file);
             return None;
         }
         panic!("{stderr}");
@@ -153,7 +135,6 @@ fn build_and_run_against_system_blas(name: &str, conformance_case: &str) -> Opti
     let result = std::process::Command::new(&binary_path).output().expect("compiled binary should run");
     assert!(result.status.success());
 
-    let _ = fs::remove_file(&binary_path);
     Some(String::from_utf8_lossy(&result.stdout).to_string())
 }
 
@@ -182,6 +163,4 @@ fn build_compiles_panic_to_a_located_report() {
     assert_eq!(result.status.code(), Some(101));
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(stderr.starts_with(&format!("panic at {}:3:9: boom\n", file.display())), "{stderr}");
-
-    let _ = fs::remove_file(&binary_path);
 }

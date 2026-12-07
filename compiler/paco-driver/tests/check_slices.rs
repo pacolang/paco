@@ -3,10 +3,10 @@
 //! `paco-borrow` already has for `Ty::Slice` is correctly mechanical, same
 //! `paco check` CLI-driven pattern `check_borrowing.rs` already uses.
 
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{DriverOutput, run};
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn check_accepts_a_moved_slice_and_a_shared_slice_borrow() {
@@ -71,18 +71,4 @@ fn main() {
     assert!(error.contains("borrow"));
     assert!(error.contains("mutable"));
     assert!(error.contains("buf"));
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_check_slices_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

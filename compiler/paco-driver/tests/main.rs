@@ -47,6 +47,7 @@ mod run_data_types;
 mod run_latency;
 mod run_pattern_matching;
 mod run_semantics;
+mod scratch;
 mod slice_bounds_check;
 mod slices_differential;
 mod std_test_assertions;

@@ -145,10 +145,9 @@ mod tests {
     use super::*;
     use std::process::Command;
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let mut dir = std::env::temp_dir();
-        dir.push(format!("paco_pkg_cache_{name}_{}_{}", std::process::id(), unique_suffix()));
-        dir
+    /// `name` in a scratch directory of its own, not created yet.
+    fn temp_dir(name: &str) -> crate::scratch::Scratch {
+        crate::scratch::dir(name).child(name)
     }
 
     fn git(dir: &Path, args: &[&str]) {
@@ -157,7 +156,7 @@ mod tests {
         assert!(output.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&output.stderr));
     }
 
-    fn throwaway_repo(name: &str, tag: &str) -> PathBuf {
+    fn throwaway_repo(name: &str, tag: &str) -> crate::scratch::Scratch {
         let dir = temp_dir(name);
         fs::create_dir_all(&dir).unwrap();
         git(&dir, &["init", "--quiet"]);
@@ -191,9 +190,6 @@ mod tests {
         assert!(target.is_dir());
         assert_eq!(fs::read_to_string(target.join("hello.txt")).unwrap(), "hello\n");
         assert_eq!(git::resolve_ref(&target, "HEAD").unwrap(), fetched.commit);
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -210,9 +206,6 @@ mod tests {
         let mtime_after = fs::metadata(target.join("hello.txt")).unwrap().modified().unwrap();
         assert_eq!(mtime_before, mtime_after, "second fetch must not touch an already-cached directory");
         assert_eq!(git::resolve_ref(&target, "HEAD").unwrap(), fetched.commit);
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -221,12 +214,12 @@ mod tests {
         let root = temp_dir("root_concurrent");
         let url = repo.to_str().unwrap().to_string();
 
-        let root_a = root.clone();
+        let root_a = root.to_path_buf();
         let url_a = url.clone();
         let handle_a = std::thread::spawn(move || {
             fetch_into_cache(&root_a, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_a, None)
         });
-        let root_b = root.clone();
+        let root_b = root.to_path_buf();
         let url_b = url.clone();
         let handle_b = std::thread::spawn(move || {
             fetch_into_cache(&root_b, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, &url_b, None)
@@ -245,9 +238,6 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
             .collect();
         assert!(leftover_tmp.is_empty(), "expected no leftover .tmp-* directories, found {leftover_tmp:?}");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -263,9 +253,6 @@ mod tests {
 
         let target = cache_dir_for(&root, DEP_PATH, "no-such-tag");
         assert!(!target.exists(), "a failed clone must never leave a partially-populated target directory");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -275,7 +262,6 @@ mod tests {
             fetch_into_cache(&root, DEP_PATH, "v1.0.0", RefKind::TagOrBranch, "/no/such/repository/at/all", None)
                 .unwrap_err();
         assert!(error.contains(DEP_PATH), "{error}");
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -295,9 +281,6 @@ mod tests {
         assert_eq!(fetched.commit, first_commit);
         let target = cache_dir_for(&root, DEP_PATH, "v1.0.0");
         assert_eq!(fs::read_to_string(target.join("hello.txt")).unwrap(), "hello\n");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -344,9 +327,6 @@ mod tests {
         let mtime_after = fs::metadata(target.join("hello.txt")).unwrap().modified().unwrap();
         assert_eq!(mtime_before, mtime_after, "a locked branch dependency must not be re-fetched");
         assert_eq!(fs::read_to_string(target.join("hello.txt")).unwrap(), "hello\n");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -364,8 +344,5 @@ mod tests {
         assert_eq!(fetched.commit, first_commit);
         let target = cache_dir_for(&root, DEP_PATH, &first_commit);
         assert_eq!(fs::read_to_string(target.join("hello.txt")).unwrap(), "hello\n");
-
-        let _ = fs::remove_dir_all(&repo);
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1,7 +1,7 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{DriverOutput, run};
+
+use crate::scratch::write_temp_paco;
 
 #[test]
 fn check_accepts_shared_borrow_parameter() {
@@ -1892,18 +1892,4 @@ fn main() {
     let output = run(cli).unwrap();
 
     assert_eq!(output, DriverOutput { stdout: String::new(), stderr: String::new() });
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_borrowing_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }

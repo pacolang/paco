@@ -1,5 +1,3 @@
-use std::{fs, path::PathBuf};
-
 use clap::Parser;
 use paco_driver::{Cli, run};
 
@@ -9,6 +7,8 @@ use paco_driver::{Cli, run};
 // just the prelude's own `Display` — with genuinely different generated
 // semantics (an order-preserving, unlabeled field walk, vs. `Display`'s
 // labeled `Name { field: value, .. }` formatting).
+
+use crate::scratch::write_temp_paco;
 
 const SERIALIZE_TRAIT: &str = r#"
 #[derivable(derive_serialize)]
@@ -53,18 +53,4 @@ fn main() {{
     let output = run(cli).unwrap();
 
     assert_eq!(output.stdout, "Alice,30\n");
-}
-
-fn write_temp_paco(name: &str, source: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!("paco_derive_serialize_{}_{}_{}.paco", name, std::process::id(), monotonic_suffix()));
-    fs::write(&path, source).expect("test source should be writable");
-    path
-}
-
-fn monotonic_suffix() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock should be after the Unix epoch")
-        .as_nanos()
 }
