@@ -749,6 +749,18 @@ introduced_in = "should-panic"
 status = "active"
 lint = false
 
+[E1005]
+message_template = "this file declares `module {found}`, but it is part of module `{expected}`"
+severity = "error"
+explanation = """
+A directory is a module: every `.paco` file in it belongs to the same module and opens with that module's name. A file whose `module` line names another module is in the wrong directory, or its declaration is a typo."""
+cause = "A file in a module directory declares a `module` other than the directory's name, or a file next to `paco.mod` declares a `module` other than the entry file's."
+fix = "Change the `module` line to the module's name, or move the file into the directory of the module it declares."
+spec_ref = "docs/design/spec.md#a-directory-is-a-module"
+introduced_in = "directory-modules"
+status = "active"
+lint = false
+
 [E0001]
 message_template = "main function was not found"
 severity = "error"

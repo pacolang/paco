@@ -36,7 +36,10 @@ doesn't compile or that contradicts the design.
 - **Modules**: a directory is a module. Every file starts with `module <name>`
   matching the directory, then `use` imports, then items — in that order, always.
   Imports bind whole modules (`use stdlib::io` → `io::read_file(...)`); there is no
-  selective or wildcard import, and call sites stay qualified.
+  selective or wildcard import, and call sites stay qualified. In a project
+  (a directory with `paco.mod` saying `module = "hello"`), the root module is
+  every file next to `paco.mod` and `use hello/util` loads `util/`; a lone file's
+  `use geo;` loads the sibling `geo.paco`.
 - **Visibility**: private by default, `pub` exports. `pub` on a `struct`/`enum`
   exports the type only — fields, methods and associated consts each need their
   own `pub`. Enum variants are exported with the enum. Paco does **not** use

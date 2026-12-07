@@ -177,3 +177,84 @@ pub(crate) fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+/// A project directory holding `paco.mod` for module `hello` and `files`.
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = temp_dir(name);
+    fs::write(dir.join("paco.mod"), "module = \"hello\"\n").expect("paco.mod should be writable");
+    for (path, source) in files {
+        let path = dir.join(path);
+        fs::create_dir_all(path.parent().expect("a project file has a directory"))
+            .expect("module directory should be creatable");
+        fs::write(path, source).expect("test source should be writable");
+    }
+    dir
+}
+
+#[test]
+fn a_projects_root_module_is_every_file_next_to_paco_mod() {
+    let dir = project(
+        "root_module",
+        &[
+            ("main.paco", "module hello;\n\nfn main() {\n    print(helper(2))\n}\n"),
+            ("helpers.paco", "module hello;\n\nfn helper(x: i64) -> i64 {\n    x * 10\n}\n"),
+            ("helpers_test.paco", "module hello;\n\nfn main() {}\n"),
+        ],
+    );
+
+    let cli = Cli::try_parse_from(["paco", "run", dir.join("main.paco").to_str().unwrap()]).unwrap();
+    let output = run(cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
+    assert_eq!(output.stdout, "20\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_use_of_the_projects_own_path_loads_a_directory_as_one_module() {
+    let dir = project(
+        "directory_module",
+        &[
+            ("main.paco", "module hello;\n\nuse hello/util;\n\nfn main() {\n    print(util::triple(3))\n}\n"),
+            ("util/double.paco", "module util;\n\nfn double(x: i64) -> i64 {\n    x * 2\n}\n"),
+            ("util/triple.paco", "module util;\n\npub fn triple(x: i64) -> i64 {\n    x + double(x)\n}\n"),
+        ],
+    );
+
+    let cli = Cli::try_parse_from(["paco", "run", dir.join("main.paco").to_str().unwrap()]).unwrap();
+    let output = run(cli).unwrap_or_else(|error| panic!("`paco run` failed: {error}"));
+    assert_eq!(output.stdout, "9\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_declaring_another_module_than_its_directorys_is_an_error() {
+    let dir = project(
+        "directory_module_mismatch",
+        &[
+            ("main.paco", "module hello;\n\nuse hello/util;\n\nfn main() {\n    print(util::double(3))\n}\n"),
+            ("util/double.paco", "module other;\n\npub fn double(x: i64) -> i64 {\n    x * 2\n}\n"),
+        ],
+    );
+
+    let cli = Cli::try_parse_from(["paco", "check", dir.join("main.paco").to_str().unwrap()]).unwrap();
+    let error = run(cli).unwrap_err();
+    assert!(error.contains("PACO-E1005"), "{error}");
+    assert!(error.contains("declares `module other`, but it is part of module `util`"), "{error}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_root_file_declaring_another_module_than_the_entrys_is_an_error() {
+    let dir = project(
+        "root_module_mismatch",
+        &[("main.paco", "module hello;\n\nfn main() {}\n"), ("stray.paco", "module util;\n\nfn stray() {}\n")],
+    );
+
+    let cli = Cli::try_parse_from(["paco", "check", dir.join("main.paco").to_str().unwrap()]).unwrap();
+    let error = run(cli).unwrap_err();
+    assert!(error.contains("PACO-E1005"), "{error}");
+
+    let _ = fs::remove_dir_all(&dir);
+}
