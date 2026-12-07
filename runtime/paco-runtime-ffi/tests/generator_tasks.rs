@@ -3,6 +3,8 @@
 //! generator GB, wakes A and parks inside GB, then A resumes inside GA, wakes
 //! B and either returns or panics.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use paco_runtime::{JoinHandle, Receiver, Runtime, Sender, channel, spawn};
 use paco_runtime_ffi::{
     PacoStr, paco_rt_generator_new, paco_rt_generator_next, paco_rt_generator_release, paco_rt_generator_yield,
@@ -92,19 +94,47 @@ fn a_generator_yields_to_its_own_task_after_another_task_parks_in_a_generator() 
     assert_eq!(b.join().expect("B finishes"), Some(20));
 }
 
-fn panic_in_task(_: Option<i64>) -> Option<i64> {
-    let message = PacoStr { ptr: "A failed".as_ptr(), len: 8 };
+/// Panics as compiled code does: the call returns with the task unwinding.
+fn panic_with(message: &'static str) {
+    let message = PacoStr { ptr: message.as_ptr(), len: message.len() as i64 };
     // SAFETY: `message` covers a live `&'static str`, and the file name is a
     // NUL-terminated literal.
     unsafe { paco_rt_panic(&message, c"input.paco".as_ptr(), 1, 1, 0, 0) }
 }
 
-/// A parks two generators deep, so the worker's isolation entries can't
-/// stand in for one another the way two tasks' can.
+fn panic_in_task(_: Option<i64>) -> Option<i64> {
+    panic_with("A failed");
+    None
+}
+
+/// A parks two generators deep, and B runs on the same worker in between.
 #[test]
-fn a_panic_after_nested_generators_return_abandons_its_own_task() {
+fn a_panic_after_nested_generators_return_ends_its_own_task() {
     let runtime = Runtime::new(1);
     let (a, b) = interleave(&runtime, nest_then_return, panic_in_task);
     assert_eq!(b.join().expect("B finishes"), Some(20));
     assert_eq!(a.join().expect_err("A panics").message, "A failed");
+}
+
+/// Parks, then panics, which ends the generator with its task unwinding.
+unsafe extern "C-unwind" fn recv_then_panic(captures: *const u8, cancelled: i64) {
+    if cancelled == 0 {
+        // SAFETY: every generator here is created with a live `Captures`.
+        unsafe { wait(captures) };
+        panic_with("GA failed");
+    }
+}
+
+static A_UNWOUND_OUT_OF_GA: AtomicBool = AtomicBool::new(false);
+
+#[test]
+fn a_panic_in_a_generator_unwinds_the_task_running_it() {
+    let runtime = Runtime::new(1);
+    let (a, b) = interleave(&runtime, recv_then_panic, |value| {
+        A_UNWOUND_OUT_OF_GA.store(value.is_none() && paco_runtime::unwinding(), Ordering::SeqCst);
+        value
+    });
+    assert_eq!(b.join().expect("B, which ran while A was parked in GA, doesn't unwind"), Some(20));
+    assert_eq!(a.join().expect_err("A panics").message, "GA failed");
+    assert!(A_UNWOUND_OUT_OF_GA.load(Ordering::SeqCst), "GA ended, and A was left unwinding");
 }

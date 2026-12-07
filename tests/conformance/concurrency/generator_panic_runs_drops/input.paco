@@ -1,0 +1,38 @@
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print(string_concat(&"drop ", &self.name));
+    }
+}
+
+iter fn checked(limit: i64) -> i64 {
+    let state = Noisy { name: "generator" };
+    yield 1;
+    if limit < 2 {
+        panic("generator exhausted its limit");
+    }
+    yield 2;
+}
+
+fn drain(limit: i64) -> i64 {
+    let caller = Noisy { name: "caller" };
+    let g = checked(limit);
+    let mut total = 0;
+    let mut open = true;
+    while open {
+        match g.next() {
+            Option::Some(value) => total = total + value,
+            Option::None => open = false,
+        }
+    }
+    total
+}
+
+fn main() {
+    let task = spawn drain(1);
+    match task.join() {
+        Ok(total) => print(total),
+        Err(e) => print(e.message),
+    }
+}

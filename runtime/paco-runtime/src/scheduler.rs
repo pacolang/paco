@@ -105,12 +105,12 @@ impl Runtime {
         &self.shared
     }
 
-    pub(crate) fn spawn_raw<F>(&self, body: F, on_abandon: task::OnAbandon) -> TaskRef
+    pub(crate) fn spawn_raw<F>(&self, body: F) -> TaskRef
     where
         F: FnOnce() + Send + 'static,
     {
         self.shared.active.fetch_add(1, Ordering::AcqRel);
-        let task = task::spawn_task(body, on_abandon);
+        let task = task::spawn_task(body);
         self.shared.enqueue(task.clone());
         task
     }

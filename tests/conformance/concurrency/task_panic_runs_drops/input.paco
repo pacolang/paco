@@ -1,0 +1,37 @@
+struct Noisy {
+    name: string,
+
+    fn drop(&mut self) {
+        print(string_concat(&"drop ", &self.name));
+    }
+}
+
+fn fail(limit: i64) -> i64 {
+    let inner = Noisy { name: "inner" };
+    let moved = Noisy { name: "moved" };
+    consume(moved);
+    if limit < 3 {
+        panic("bad input");
+    }
+    limit
+}
+
+fn consume(noisy: Noisy) {
+    print(string_concat(&"consume ", &noisy.name));
+}
+
+fn work(limit: i64) -> i64 {
+    let outer = Noisy { name: "outer" };
+    let value = fail(limit);
+    print("unreachable");
+    value
+}
+
+fn main() {
+    let handle = spawn work(1);
+    match handle.join() {
+        Ok(value) => print(value),
+        Err(e) => print(e.message),
+    }
+    print("still running");
+}
