@@ -86,6 +86,7 @@ fn a_dim_parameter_is_instantiated_once_for_every_extent() {
     let instances: Vec<String> = object
         .symbols()
         .filter_map(|symbol| symbol.name().ok()?.strip_prefix(prefix).map(str::to_string))
+        .filter_map(|name| name.split_once("::").map(|(_, rest)| rest.to_string()))
         .filter(|name| name.starts_with("rows::"))
         .collect();
     assert_eq!(instances, vec!["rows::dyn".to_string()], "extents 1, 7, 300 and a static 7 share one instance");

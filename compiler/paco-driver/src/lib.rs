@@ -643,6 +643,11 @@ fn exec_entry(cache: &cache::Cache, entry: cache::Entry, args: &[String]) -> i32
 struct ModuleContext<'a> {
     module: &'a Module,
     qualifier: String,
+    /// The prefix for this module's linker symbols. Unlike `qualifier`, which
+    /// stays empty for the entry module because its own names are written
+    /// bare, this is the module's own name there: every Paco function gets a
+    /// module-qualified symbol, so `fn read` cannot replace libc's `read`.
+    symbol_prefix: String,
     typed: paco_types::TypedModule<'a>,
     registry: paco_mir::TypeRegistry<'a>,
     drops: paco_borrow::DropPlan<'a>,
@@ -670,7 +675,7 @@ fn check_prelude_module<'a>(
         }
     }
     let (typed, drops) = checked.ok_or(())?;
-    Ok((typed, drops, paco_mir::TypeRegistry::from_module_with_imports(prelude_module, &[])))
+    Ok((typed, drops, paco_mir::TypeRegistry::from_module_with_imports(prelude_module, &[]).with_own_qualifier("core")))
 }
 
 /// A function/method is "generic" (needs `generic-function-codegen`'s
@@ -760,7 +765,14 @@ fn qualified_module_functions<'a>(module: &'a Module, qualifier: &str) -> Vec<(S
     let mut functions = Vec::new();
     for item in &module.items {
         match item {
-            Item::Fn(function) => functions.push((prefix(&function.name), function)),
+            Item::Fn(function) => {
+                let name = if function.is_pub && function.extern_abi.is_some() {
+                    function.name.clone()
+                } else {
+                    prefix(&function.name)
+                };
+                functions.push((name, function));
+            }
             Item::Struct(decl) => {
                 for method in &decl.methods {
                     functions.push((prefix(&format!("{}::{}", decl.name, method.name)), method));
@@ -1947,8 +1959,13 @@ fn module_contexts<'a>(
 ) -> Result<Vec<ModuleContext<'a>>, ()> {
     let typed = paco_types::infer_module_with_imports(module, imports, reporter).map_err(|_| ())?;
     let drops = paco_borrow::analyze_typed_module(module, imports, Some(&typed), reporter).map_err(|_| ())?;
-    let registry = paco_mir::TypeRegistry::from_module_with_imports(module, imports);
-    let mut contexts = vec![ModuleContext { module, qualifier: String::new(), typed, registry, drops }];
+    let root_symbol = module.name.as_ref().map(|decl| decl.name.clone()).unwrap_or_else(|| "root".to_string());
+    let global_symbols = paco_mir::collect_symbols(module, &root_symbol);
+    let registry = paco_mir::TypeRegistry::from_module_with_imports(module, imports)
+        .with_own_qualifier(&root_symbol)
+        .with_global_symbols(global_symbols.clone());
+    let mut contexts =
+        vec![ModuleContext { module, qualifier: String::new(), symbol_prefix: root_symbol, typed, registry, drops }];
     for discovered_file in discovered {
         let mut file_imports = visible_imports(&discovered_file.module, discovered);
         if discovered_file.qualifier != "core"
@@ -1961,10 +1978,12 @@ fn module_contexts<'a>(
         let drops = paco_borrow::analyze_typed_module(&discovered_file.module, &file_imports, Some(&typed), reporter)
             .map_err(|_| ())?;
         let registry = paco_mir::TypeRegistry::from_module_with_imports(&discovered_file.module, &file_imports)
-            .with_own_qualifier(&discovered_file.qualifier);
+            .with_own_qualifier(&discovered_file.qualifier)
+            .with_global_symbols(global_symbols.clone());
         contexts.push(ModuleContext {
             module: &discovered_file.module,
             qualifier: discovered_file.qualifier.clone(),
+            symbol_prefix: discovered_file.qualifier.clone(),
             typed,
             registry,
             drops,
@@ -1974,7 +1993,14 @@ fn module_contexts<'a>(
         && let Some(prelude_module) = prelude
     {
         let (typed, drops, registry) = check_prelude_module(prelude_module, reporter)?;
-        contexts.push(ModuleContext { module: prelude_module, qualifier: String::new(), typed, registry, drops });
+        contexts.push(ModuleContext {
+            module: prelude_module,
+            qualifier: String::new(),
+            symbol_prefix: "core".to_string(),
+            typed,
+            registry: registry.with_global_symbols(global_symbols),
+            drops,
+        });
     }
     Ok(contexts)
 }
@@ -2341,7 +2367,12 @@ fn expand_derives_with_output(
     let mut derivable = paco_hir::derivable_traits(module);
     for (qualifier, imported) in imports {
         derivable.extend(paco_hir::derivable_traits(imported).into_iter().map(|(trait_name, fn_name)| {
-            let fn_name = if qualifier.is_empty() { fn_name } else { format!("{qualifier}::{fn_name}") };
+            let fn_name = if qualifier.is_empty() {
+                let prefix = imported.name.as_ref().map_or("core", |decl| decl.name.as_str());
+                format!("{prefix}::{fn_name}")
+            } else {
+                format!("{qualifier}::{fn_name}")
+            };
             (trait_name, fn_name)
         }));
     }
@@ -2400,7 +2431,14 @@ fn derive_items(
     let drops =
         paco_borrow::analyze_typed_module(&slice, imports, Some(&typed), reporter).map_err(|_| GeneratedItemError)?;
     let registry = paco_mir::TypeRegistry::from_module_with_imports(&slice, imports);
-    let mut contexts = vec![ModuleContext { module: &slice, qualifier: String::new(), typed, registry, drops }];
+    let mut contexts = vec![ModuleContext {
+        module: &slice,
+        qualifier: String::new(),
+        symbol_prefix: String::new(),
+        typed,
+        registry,
+        drops,
+    }];
     for (index, (qualifier, imported)) in imports.iter().enumerate() {
         let others: Vec<(String, &Module)> =
             imports.iter().enumerate().filter(|(other, _)| *other != index).map(|(_, import)| import.clone()).collect();
@@ -2410,8 +2448,17 @@ fn derive_items(
         let Ok(drops) = paco_borrow::analyze_typed_module(imported, others, Some(&typed), &mut scratch) else {
             continue;
         };
-        let registry = paco_mir::TypeRegistry::from_module_with_imports(imported, others).with_own_qualifier(qualifier);
-        contexts.push(ModuleContext { module: imported, qualifier: qualifier.clone(), typed, registry, drops });
+        let symbol_prefix = if qualifier.is_empty() { "core".to_string() } else { qualifier.clone() };
+        let registry =
+            paco_mir::TypeRegistry::from_module_with_imports(imported, others).with_own_qualifier(&symbol_prefix);
+        contexts.push(ModuleContext {
+            module: imported,
+            qualifier: qualifier.clone(),
+            symbol_prefix,
+            typed,
+            registry,
+            drops,
+        });
     }
     let layouts = paco_mir::TypeLayouts::from_module_with_imports(&slice, imports);
     let mut modules: Vec<&Module> = vec![&slice];

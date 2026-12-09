@@ -103,7 +103,7 @@ impl<'s, 'm> Session<'s, 'm> {
         let mut bodies = Vec::new();
         let mut names = HashSet::new();
         for context in self.contexts {
-            for (qualified_name, function) in qualified_module_functions(context.module, &context.qualifier) {
+            for (qualified_name, function) in qualified_module_functions(context.module, &context.symbol_prefix) {
                 if !names.insert(qualified_name.clone()) {
                     continue;
                 }
@@ -111,7 +111,11 @@ impl<'s, 'm> Session<'s, 'm> {
                     continue;
                 }
                 let (body, outlined) = self.lower(function, context, &empty, &[]);
-                let name = if qualified_name == "main" { paco_mir::ENTRY_SYMBOL.to_string() } else { qualified_name };
+                let name = if context.qualifier.is_empty() && function.name == "main" {
+                    paco_mir::ENTRY_SYMBOL.to_string()
+                } else {
+                    qualified_name
+                };
                 bodies.push((name, body));
                 bodies.extend(outlined);
             }
@@ -145,9 +149,10 @@ impl<'s, 'm> Session<'s, 'm> {
 
     fn instance(&self, method_name: &str, type_args: &[Type]) -> Option<Instance<'s, 'm>> {
         let free_function = self.contexts.iter().find_map(|context| {
+            let prefix = if context.qualifier.is_empty() { &context.symbol_prefix } else { &context.qualifier };
             context.module.items.iter().find_map(|item| match item {
                 Item::Fn(function)
-                    if resolve_key(&context.qualifier, &function.name) == method_name
+                    if resolve_key(prefix, &function.name) == method_name
                         || context.module.name.is_none() && function.name == method_name =>
                 {
                     Some((function, context))
@@ -163,11 +168,8 @@ impl<'s, 'm> Session<'s, 'm> {
         }
         let (type_name, method) = method_name.rsplit_once("::")?;
         let local_type_name = |context: &ModuleContext<'_>| {
-            if context.qualifier.is_empty() {
-                Some(type_name)
-            } else {
-                type_name.strip_prefix(&format!("{}::", context.qualifier))
-            }
+            let prefix = if context.qualifier.is_empty() { &context.symbol_prefix } else { &context.qualifier };
+            if prefix.is_empty() { Some(type_name) } else { type_name.strip_prefix(&format!("{prefix}::")) }
         };
         let Some((function, generics, context)) = self.contexts.iter().find_map(|context| {
             module_owns_method(context.module, local_type_name(context)?, method)
@@ -199,7 +201,7 @@ impl<'s, 'm> Session<'s, 'm> {
     /// included), lowered with the bodies it outlines.
     fn lower_named(&self, name: &str) -> Vec<(String, Body)> {
         for context in self.contexts {
-            for (qualified_name, function) in qualified_module_functions(context.module, &context.qualifier) {
+            for (qualified_name, function) in qualified_module_functions(context.module, &context.symbol_prefix) {
                 if qualified_name == name && !function_is_generic(&context.typed, function) {
                     let (body, mut outlined) = self.lower(function, context, &HashMap::new(), &[]);
                     outlined.push((qualified_name, body));
@@ -380,15 +382,33 @@ fn differentiate(
 /// `#[derivative(of = f)]` registrations: `f`'s symbol to the derivative's.
 fn derivatives(contexts: &[ModuleContext<'_>]) -> HashMap<String, String> {
     let mut map = HashMap::new();
+    let extern_functions: std::collections::HashSet<String> = contexts
+        .iter()
+        .flat_map(|context| context.module.items.iter())
+        .filter_map(|item| match item {
+            Item::Extern(block) => Some(block.functions.iter().map(|function| function.name.clone())),
+            _ => None,
+        })
+        .flatten()
+        .collect();
     for context in contexts {
+        let prefix = if context.qualifier.is_empty() { &context.symbol_prefix } else { &context.qualifier };
+        let foreign_module = |first: &str| {
+            contexts
+                .iter()
+                .any(|other| !other.qualifier.is_empty() && other.qualifier == first && !std::ptr::eq(other, context))
+        };
         for item in &context.module.items {
             let Item::Fn(function) = item else { continue };
             let Some((path, _)) = paco_types::derivative_of(function) else { continue };
+            let extern_target = path.last().is_some_and(|name| extern_functions.contains(name));
             let of = match path.as_slice() {
-                [name] => resolve_key(&context.qualifier, name),
-                _ => path.join("::"),
+                _ if extern_target => path.last().cloned().unwrap_or_default(),
+                [name] => resolve_key(prefix, name),
+                _ if path.first().is_some_and(|first| foreign_module(first)) => path.join("::"),
+                _ => resolve_key(prefix, &path.join("::")),
             };
-            map.insert(of, resolve_key(&context.qualifier, &function.name));
+            map.insert(of, resolve_key(prefix, &function.name));
         }
     }
     map
@@ -431,19 +451,16 @@ impl paco_mir::autodiff::Host for SessionHost<'_, '_, '_> {
             _ => return None,
         };
         let declared = self.session.contexts.iter().find_map(|context| {
-            let local = if context.qualifier.is_empty() {
-                Some(name.as_str())
-            } else {
-                name.strip_prefix(&format!("{}::", context.qualifier))
-            };
+            let prefix = if context.qualifier.is_empty() { &context.symbol_prefix } else { &context.qualifier };
+            let local = if prefix.is_empty() { Some(name.as_str()) } else { name.strip_prefix(&format!("{prefix}::")) };
             let local =
                 local.filter(|local| module_owns_method(context.module, local, method).is_some()).or_else(|| {
-                    (!context.qualifier.is_empty()
+                    (!prefix.is_empty()
                         && !name.contains("::")
                         && module_owns_method(context.module, &name, method).is_some())
                     .then_some(name.as_str())
                 })?;
-            Some(resolve_key(&context.qualifier, &format!("{local}::{method}")))
+            Some(resolve_key(prefix, &format!("{local}::{method}")))
         })?;
         Some(self.ensure(&declared, &args))
     }

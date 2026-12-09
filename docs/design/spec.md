@@ -1908,7 +1908,10 @@ pub extern "C" fn paco_kernel(data: *mut f32, len: i32) { /* ... */ }
 ```
 
 Paco can be loaded as a shared library by an existing system, so a team can
-replace one kernel without rewriting the program around it.
+replace one kernel without rewriting the program around it. The exported
+symbol is the function's own name (`paco_kernel`), not a module-qualified one,
+so the C caller links to it by that name. Every other Paco function gets a
+module-qualified symbol, so a Paco `fn read` never replaces libc's `read`.
 
 ### C function pointers
 

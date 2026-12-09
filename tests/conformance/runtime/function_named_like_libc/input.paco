@@ -1,0 +1,11 @@
+module function_named_like_libc;
+
+fn read() -> i64 { 1 }
+
+fn write() -> i64 { 2 }
+
+fn close() -> i64 { 3 }
+
+fn main() {
+    print(read() + write() + close());
+}

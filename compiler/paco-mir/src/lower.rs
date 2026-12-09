@@ -73,6 +73,16 @@ pub struct TypeRegistry<'a> {
     extensions: HashMap<(String, String), &'a FnDecl>,
     own_qualifier: String,
     own_symbols: std::collections::HashSet<String>,
+    /// `pub extern "C" fn`s, which keep their bare name as the linker symbol
+    /// so C code can call them.
+    exported_symbols: std::collections::HashSet<String>,
+    /// Bare names the prelude (or another import written without a qualifier)
+    /// puts in scope, mapped to the module-qualified symbol that defines them.
+    imported_symbols: HashMap<String, String>,
+    /// Symbols of the entry module, for a generic body lowered in another
+    /// module: its own `Type::method` is not local there, and the bare type
+    /// name it sees names the entry module's type.
+    global_symbols: HashMap<String, String>,
     /// The generic parameters of the `methods<T> []T` block.
     slice_generics: &'a [GenericParam],
 }
@@ -91,13 +101,64 @@ impl<'a> TypeRegistry<'a> {
             extensions: HashMap::new(),
             own_qualifier: String::new(),
             own_symbols: std::collections::HashSet::new(),
+            exported_symbols: std::collections::HashSet::new(),
+            imported_symbols: HashMap::new(),
+            global_symbols: HashMap::new(),
             slice_generics: &[],
         };
         registry.collect_module(module, "");
         for (qualifier, imported_module) in imports {
             registry.collect_pub_items(imported_module, qualifier);
+            if qualifier.is_empty() {
+                let prefix = imported_module.name.as_ref().map_or("core", |decl| decl.name.as_str());
+                registry.collect_imported_symbols(imported_module, prefix);
+            }
         }
         registry
+    }
+
+    /// Records the symbols of an imported module whose names the source
+    /// writes bare (the prelude), so a call to `Range::new` reaches the
+    /// `core::Range::new` body.
+    fn collect_imported_symbols(&mut self, module: &'a Module, prefix: &str) {
+        let mut record = |name: String, exported: bool| {
+            if !exported {
+                self.imported_symbols.insert(name.clone(), format!("{prefix}::{name}"));
+            }
+        };
+        for item in &module.items {
+            match item {
+                Item::Fn(decl) if decl.is_pub => record(decl.name.clone(), decl.extern_abi.is_some()),
+                Item::Struct(decl) if decl.is_pub => {
+                    for method in &decl.methods {
+                        record(format!("{}::{}", decl.name, method.name), false);
+                    }
+                }
+                Item::Enum(decl) if decl.is_pub => {
+                    for method in &decl.methods {
+                        record(format!("{}::{}", decl.name, method.name), false);
+                    }
+                }
+                Item::Methods(block) => {
+                    let owner = match &block.target {
+                        Ty::Path(path, _) | Ty::Generic { path, .. } => match path.as_slice() {
+                            [owner] => Some(owner.clone()),
+                            _ => None,
+                        },
+                        Ty::Slice(..) => Some(paco_types::SLICE_TYPE_NAME.to_string()),
+                        _ => None,
+                    };
+                    if let Some(owner) = owner
+                        && !is_primitive_type_name(&owner)
+                    {
+                        for method in &block.methods {
+                            record(format!("{owner}::{}", method.name), false);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     fn collect_module(&mut self, module: &'a Module, qualifier: &str) {
@@ -127,6 +188,9 @@ impl<'a> TypeRegistry<'a> {
             let (owner, methods) = match item {
                 Item::Fn(decl) => {
                     self.own_symbols.insert(decl.name.clone());
+                    if decl.is_pub && decl.extern_abi.is_some() {
+                        self.exported_symbols.insert(decl.name.clone());
+                    }
                     continue;
                 }
                 Item::Struct(decl) => (decl.name.clone(), &decl.methods),
@@ -143,7 +207,9 @@ impl<'a> TypeRegistry<'a> {
                 _ => continue,
             };
             for method in methods {
-                self.own_symbols.insert(format!("{owner}::{}", method.name));
+                if !is_primitive_type_name(&owner) {
+                    self.own_symbols.insert(format!("{owner}::{}", method.name));
+                }
             }
             if let Item::Methods(block) = item {
                 if matches!(block.target, Ty::Slice(..)) {
@@ -161,12 +227,25 @@ impl<'a> TypeRegistry<'a> {
         self
     }
 
+    pub fn with_global_symbols(mut self, symbols: HashMap<String, String>) -> Self {
+        self.global_symbols = symbols;
+        self
+    }
+
     fn symbol(&self, name: &str) -> String {
-        if !self.own_qualifier.is_empty() && self.own_symbols.contains(name) {
-            format!("{}::{name}", self.own_qualifier)
-        } else {
-            name.to_string()
+        if self.exported_symbols.contains(name) {
+            return name.to_string();
         }
+        if !self.own_qualifier.is_empty() && self.own_symbols.contains(name) {
+            return format!("{}::{name}", self.own_qualifier);
+        }
+        if let Some(mapped) = self.imported_symbols.get(name) {
+            return mapped.clone();
+        }
+        if let Some(mapped) = self.global_symbols.get(name) {
+            return mapped.clone();
+        }
+        name.to_string()
     }
 
     fn collect_pub_items(&mut self, module: &'a Module, qualifier: &str) {
@@ -527,6 +606,54 @@ pub fn mangled_name(method_name: &str, type_args: &[Type]) -> String {
     }
     let parts: Vec<String> = type_args.iter().map(mangle_type).collect();
     format!("{method_name}::{}", parts.join("_"))
+}
+
+/// Every symbol a module declares, keyed by its bare name: `Type::method`
+/// for a method and `name` for a free function. Used as a fallback when a
+/// generic body declared in another module (the prelude, or an imported
+/// helper) is instantiated with one of this module's types.
+pub fn collect_symbols(module: &Module, prefix: &str) -> HashMap<String, String> {
+    let qualifies = |name: &str| if prefix.is_empty() { name.to_string() } else { format!("{prefix}::{name}") };
+    let mut symbols = HashMap::new();
+    let mut record = |name: String| {
+        symbols.entry(name.clone()).or_insert_with(|| qualifies(&name));
+    };
+    for item in &module.items {
+        match item {
+            Item::Fn(decl) if !(decl.is_pub && decl.extern_abi.is_some()) => {
+                record(decl.name.clone());
+            }
+            Item::Struct(decl) => {
+                for method in &decl.methods {
+                    record(format!("{}::{}", decl.name, method.name));
+                }
+            }
+            Item::Enum(decl) => {
+                for method in &decl.methods {
+                    record(format!("{}::{}", decl.name, method.name));
+                }
+            }
+            Item::Methods(block) => {
+                let owner = match &block.target {
+                    Ty::Path(path, _) | Ty::Generic { path, .. } => match path.as_slice() {
+                        [owner] => Some(owner.clone()),
+                        _ => None,
+                    },
+                    Ty::Slice(..) => Some(paco_types::SLICE_TYPE_NAME.to_string()),
+                    _ => None,
+                };
+                if let Some(owner) = owner
+                    && !is_primitive_type_name(&owner)
+                {
+                    for method in &block.methods {
+                        record(format!("{owner}::{}", method.name));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    symbols
 }
 
 fn mangle_type(ty: &Type) -> String {

@@ -85,10 +85,27 @@ impl AdError {
     pub fn into_diagnostic(self) -> Diagnostic {
         let mut diagnostic = Diagnostic::error(self.code, self.span, self.message);
         for (function, span) in &self.chain {
-            let function = if function == crate::ENTRY_SYMBOL { "main" } else { function };
+            let function = display_function(function);
             diagnostic = diagnostic.with_secondary(*span, format!("reached through this call in `{function}`"));
         }
         diagnostic
+    }
+}
+
+/// A chain entry's symbol without the module prefix: `root::f` and
+/// `geo::Vec2::norm` read as `f` and `Vec2::norm`, the way the source spells
+/// them. A module name is lowercase; a type name is not.
+pub(crate) fn display_function(symbol: &str) -> String {
+    if symbol == crate::ENTRY_SYMBOL {
+        return "main".to_string();
+    }
+    let mut parts = symbol.split("::");
+    let Some(first) = parts.next() else { return symbol.to_string() };
+    let rest: Vec<&str> = parts.collect();
+    if !rest.is_empty() && first.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+        rest.join("::")
+    } else {
+        symbol.to_string()
     }
 }
 
