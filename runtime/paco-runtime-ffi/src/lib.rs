@@ -200,8 +200,8 @@ pub unsafe extern "C" fn paco_rt_join(
 // channels
 // ---------------------------------------------------------------------
 
-pub struct SenderOpaque(paco_runtime::Sender<Vec<u8>>);
-pub struct ReceiverOpaque(paco_runtime::Receiver<Vec<u8>>);
+pub struct SenderOpaque(paco_runtime::raw_channel::Sender);
+pub struct ReceiverOpaque(paco_runtime::raw_channel::Receiver);
 
 /// Writes the new pair's handles through `sender_out`/`receiver_out` rather
 /// than returning a 2-pointer struct by value: a small `repr(C)` struct
@@ -213,14 +213,19 @@ pub struct ReceiverOpaque(paco_runtime::Receiver<Vec<u8>>);
 ///
 /// # Safety
 /// `sender_out` and `receiver_out` must point to valid, writable pointer-
-/// sized storage.
+/// sized storage; `drop_fn`, when non-null, must be a function that drops
+/// one live `element_size`-byte value in place.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_rt_channel(
     capacity: usize,
+    element_size: usize,
+    element_align: usize,
+    drop_fn: Option<paco_runtime::raw_channel::ValueDrop>,
     sender_out: *mut *mut SenderOpaque,
     receiver_out: *mut *mut ReceiverOpaque,
 ) {
-    let (sender, receiver) = paco_runtime::channel(runtime(), capacity);
+    let (sender, receiver) =
+        paco_runtime::raw_channel::channel(runtime(), capacity, element_size, element_align, drop_fn);
     // SAFETY: the caller guarantees both out-pointers are writable
     // pointer-sized storage.
     unsafe {
@@ -229,54 +234,36 @@ pub unsafe extern "C" fn paco_rt_channel(
     }
 }
 
-/// Sends `value_len` bytes from `value` on `sender`. Returns `0` on
-/// success, `1` if the channel is closed.
+/// Moves the `element_size` bytes at `value` into `sender`. Returns `0` on
+/// success, `1` if the channel is closed; the value is dropped here either
+/// way, so the caller must not drop it again.
 ///
 /// # Safety
 /// `sender` must be a live pointer from [`paco_rt_channel`], and `value`
-/// must point to `value_len` valid, readable bytes.
+/// must point to the channel's element size in valid, readable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn paco_rt_send(sender: *mut SenderOpaque, value: *const u8, value_len: usize) -> i32 {
+pub unsafe extern "C" fn paco_rt_send(sender: *mut SenderOpaque, value: *const u8) -> i32 {
     // SAFETY: the caller guarantees `sender` is a live handle, whose `Arc`
     // keeps it alive for this call.
     let sender = unsafe { &*sender };
-    let bytes = if value_len == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the caller guarantees `value` points to `value_len` readable
-        // bytes; they are copied before this call returns.
-        unsafe { std::slice::from_raw_parts(value, value_len) }.to_vec()
-    };
-    match sender.0.send(bytes) {
-        Ok(()) => 0,
-        Err(_) => 1,
-    }
+    // SAFETY: the caller guarantees `value` points to one live element.
+    i32::from(!unsafe { sender.0.send(value) })
 }
 
-/// Receives one value into `value_out` (`value_len` bytes). Returns `0` on
-/// success, `1` if the channel is closed and empty.
+/// Receives one value into `value_out`. Returns `0` on success, `1` if the
+/// channel is closed and empty.
 ///
 /// # Safety
 /// `receiver` must be a live pointer from [`paco_rt_channel`], and
-/// `value_out` must point to at least `value_len` valid, writable bytes.
+/// `value_out` must point to at least the channel's element size in valid,
+/// writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn paco_rt_recv(receiver: *mut ReceiverOpaque, value_out: *mut u8, value_len: usize) -> i32 {
+pub unsafe extern "C" fn paco_rt_recv(receiver: *mut ReceiverOpaque, value_out: *mut u8) -> i32 {
     // SAFETY: the caller guarantees `receiver` is a live handle, whose `Arc`
     // keeps it alive for this call.
     let receiver = unsafe { &*receiver };
-    match receiver.0.recv() {
-        Ok(bytes) => {
-            if value_len > 0 {
-                let len = value_len.min(bytes.len());
-                // SAFETY: `len` is within both the received value and the
-                // `value_len` writable bytes the caller guarantees at
-                // `value_out`; the value is our own copy, so they don't overlap.
-                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), value_out, len) };
-            }
-            0
-        }
-        Err(_) => 1,
-    }
+    // SAFETY: the caller guarantees `value_out` is writable for one element.
+    i32::from(!unsafe { receiver.0.recv(value_out) })
 }
 
 /// # Safety

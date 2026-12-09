@@ -72,6 +72,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- A `string`, `Vec`, struct, tuple or enum sent over a channel is moved into
+  the channel, arrives intact and is dropped exactly once; a value still
+  queued when the receiver is dropped is dropped by the channel, and a send
+  after that returns `Err` and drops its value
+  ([#258](https://github.com/pacolang/paco/issues/258)).
 - A task that suspends inside an `iter fn` no longer corrupts its worker's
   generator and panic state
   ([#140](https://github.com/pacolang/paco/issues/140)).

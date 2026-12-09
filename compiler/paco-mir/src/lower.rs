@@ -1060,21 +1060,21 @@ impl<'a> Lowerer<'a> {
             Place::Local(value_ptr),
             Rvalue::Ref { mutable: false, place: Place::Local(value_local) },
         ));
-        let value_len = self.layouts.size_of(&value_ty);
 
         let status_local = self.declare_local(None, Type::Int(IntWidth::I32), false);
         let resume = self.reserve_block();
         self.finish_current(Terminator::Call {
             target: CallTarget("paco_rt_send".to_string()),
-            args: vec![
-                sender_operand,
-                Operand::Copy(Place::Local(value_ptr)),
-                Operand::Constant(Constant::Int(value_len as i64, IntWidth::I64)),
-            ],
+            args: vec![sender_operand, Operand::Copy(Place::Local(value_ptr))],
             destination: Some(Place::Local(status_local)),
             resume,
         });
         self.switch_to(resume);
+        // The runtime owns the bytes now: on success they are queued, on
+        // failure it drops them. The source has already been moved into
+        // `value_local`, so clearing that local's ownership is what stops the
+        // frame from dropping a value the channel still holds.
+        self.push(Statement::Forget(Place::Local(value_local)));
 
         let send_error = self.lower_empty_error_struct("SendError");
         let result_ty = self.type_of(call_expr);
@@ -1112,7 +1112,6 @@ impl<'a> Lowerer<'a> {
             panic!("Receiver::recv() should type-check to Result<T, RecvError>, found {result_ty:?}");
         };
         let value_ty = type_args[0].clone();
-        let value_len = self.layouts.size_of(&value_ty);
 
         let value_local = self.declare_local(None, value_ty, false);
         let value_ptr = self.declare_local(None, Type::Int(IntWidth::I64), false);
@@ -1125,11 +1124,7 @@ impl<'a> Lowerer<'a> {
         let resume = self.reserve_block();
         self.finish_current(Terminator::Call {
             target: CallTarget("paco_rt_recv".to_string()),
-            args: vec![
-                receiver_operand,
-                Operand::Copy(Place::Local(value_ptr)),
-                Operand::Constant(Constant::Int(value_len as i64, IntWidth::I64)),
-            ],
+            args: vec![receiver_operand, Operand::Copy(Place::Local(value_ptr))],
             destination: Some(Place::Local(status_local)),
             resume,
         });
@@ -1333,6 +1328,17 @@ impl<'a> Lowerer<'a> {
         };
 
         let capacity = self.lower_operand(&args[0]);
+        let Type::Struct(_, sender_args) = &sender_ty else {
+            panic!("`channel<T>` should type-check to a tuple of `Sender<T>` and `Receiver<T>`, found {sender_ty:?}")
+        };
+        let element_ty = sender_args
+            .first()
+            .unwrap_or_else(|| panic!("`Sender` should carry its element type, found {sender_ty:?}"))
+            .clone();
+        let element_size = self.layouts.size_of(&element_ty);
+        let element_align = self.layouts.align_of(&element_ty);
+        let drop_glue = self.declare_local(None, Type::Int(IntWidth::I64), false);
+        self.push(Statement::Assign(Place::Local(drop_glue), Rvalue::DropGlue(element_ty)));
 
         let raw_sender = self.declare_local(None, Type::Int(IntWidth::I64), false);
         let raw_receiver = self.declare_local(None, Type::Int(IntWidth::I64), false);
@@ -1350,7 +1356,14 @@ impl<'a> Lowerer<'a> {
         let resume = self.reserve_block();
         self.finish_current(Terminator::Call {
             target: CallTarget("paco_rt_channel".to_string()),
-            args: vec![capacity, Operand::Copy(Place::Local(sender_ptr)), Operand::Copy(Place::Local(receiver_ptr))],
+            args: vec![
+                capacity,
+                Operand::Constant(Constant::Int(element_size as i64, IntWidth::I64)),
+                Operand::Constant(Constant::Int(element_align as i64, IntWidth::I64)),
+                Operand::Copy(Place::Local(drop_glue)),
+                Operand::Copy(Place::Local(sender_ptr)),
+                Operand::Copy(Place::Local(receiver_ptr)),
+            ],
             destination: None,
             resume,
         });
@@ -1481,6 +1494,10 @@ impl<'a> Lowerer<'a> {
             resume,
         });
         self.switch_to(resume);
+        // The consumer owns the yielded bytes from the moment the call
+        // copies them out; the generator's temporary must not drop them when
+        // it resumes.
+        self.push(Statement::Forget(Place::Local(value_local)));
         self.return_if_cancelled(cancelled);
         Operand::Constant(Constant::Unit)
     }
@@ -2645,15 +2662,10 @@ impl<'a> Lowerer<'a> {
                 Place::Local(value_ptr),
                 Rvalue::Ref { mutable: true, place: Place::Local(value_local) },
             ));
-            let value_len = self.layouts.size_of(&elem_ty);
             let recv_resume = self.reserve_block();
             self.finish_current(Terminator::Call {
                 target: CallTarget("paco_rt_recv".to_string()),
-                args: vec![
-                    Operand::Copy(Place::Local(receivers[index])),
-                    Operand::Copy(Place::Local(value_ptr)),
-                    Operand::Constant(Constant::Int(value_len as i64, IntWidth::I64)),
-                ],
+                args: vec![Operand::Copy(Place::Local(receivers[index])), Operand::Copy(Place::Local(value_ptr))],
                 destination: None,
                 resume: recv_resume,
             });

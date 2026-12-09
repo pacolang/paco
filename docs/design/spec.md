@@ -944,6 +944,23 @@ Safety decision: the ownership system guarantees that data sent over a channel i
 **moved** (not accidentally shared), eliminating data races at compile time.
 Types shared across threads must be `Arc` + explicit synchronization.
 
+`send` moves: the value's bytes go into the channel, the sender's frame no
+longer owns it, and nothing is cloned. The receiver takes ownership when it
+`recv`s. A channel ends in one of three ways, and they differ in what happens
+to the values still queued:
+
+| Event | Queued values | Later `send` | Later `recv` |
+|---|---|---|---|
+| The sending side closes: `tx.close()`, or the last `Sender` is dropped | stay, and are received in order | `Err(SendError)`; the value given to `send` is dropped | `Ok(v)` until the queue is empty, then `Err(RecvError)` |
+| The receiving side goes away: the last `Receiver` is dropped | dropped at that moment | `Err(SendError)`; the value is dropped | cannot happen |
+| Both sides are gone | whatever is left is dropped, once | | |
+
+A value still queued when the channel ends is dropped exactly once, by the
+channel, with the element type's own drop glue. A task parked in `send` when
+the receiving side goes away wakes with `Err(SendError)`, and its value is
+dropped.
+
+
 > [!NOTE]
 > **Compiler select mechanics:** While `rx.recv()` looks like a standard function call, the compiler recognizes it specially inside `select` arms. Instead of executing it immediately (which would block execution before `select` multiplexes), the compiler desugars `select` into calls to the runtime scheduling API (`paco_rt_select` registration), passing the channel references.
 > Non-blocking behavior is achieved via the `default` branch, which runs immediately if no registered channel has pending data.

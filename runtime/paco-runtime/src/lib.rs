@@ -6,6 +6,7 @@ mod float;
 mod io;
 mod join;
 mod locals;
+pub mod raw_channel;
 mod scheduler;
 pub mod sort;
 mod stdout;

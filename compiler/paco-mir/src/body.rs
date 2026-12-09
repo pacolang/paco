@@ -302,6 +302,10 @@ pub enum Rvalue {
     /// The address of a table, never written, holding the address of each named
     /// top-level function, in order: the vtable a `&dyn Trait` carries.
     Vtable(Vec<String>),
+    /// The address of `ty`'s generated drop glue, or a null pointer when the
+    /// type has nothing to drop. Codegen has the glue; MIR only names the
+    /// type.
+    DropGlue(Type),
     /// A `quote { .. }` template and the value of each splice, keyed by the
     /// splice's span; only compile-time code evaluates it.
     Quote {
@@ -336,6 +340,10 @@ pub enum Statement {
         ty: Type,
     },
     Drop(Place),
+    /// Gives up ownership of a place without dropping it: the value was moved
+    /// out by a runtime call that now owns it (a channel send hands the bytes
+    /// to the runtime, which drops them if the send fails).
+    Forget(Place),
     StorageDead(Local),
 }
 

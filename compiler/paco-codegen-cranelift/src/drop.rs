@@ -25,6 +25,10 @@ impl Glue {
         self.fns.contains_key(ty)
     }
 
+    pub(crate) fn drop_fn(&self, ty: &Type) -> Option<FuncId> {
+        self.fns.get(ty).map(|(drop, _)| *drop)
+    }
+
     pub(crate) fn all(&self) -> impl Iterator<Item = (&Type, &(FuncId, FuncId))> {
         self.fns.iter()
     }

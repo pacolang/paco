@@ -156,7 +156,7 @@ fn map_rvalue(rvalue: &mut Rvalue, map: &dyn Fn(Local) -> Local) {
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => map_place(place, map),
         Rvalue::Quote { splices, .. } => splices.iter_mut().for_each(|(_, operand)| map_operand(operand, map)),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) => {}
+        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) | Rvalue::DropGlue(_) => {}
     }
 }
 
@@ -172,6 +172,7 @@ fn map_statement(statement: &mut Statement, map: &dyn Fn(Local) -> Local) {
         }
         Statement::FreeBox { address, .. } => map_operand(address, map),
         Statement::Drop(place) => map_place(place, map),
+        Statement::Forget(place) => map_place(place, map),
         Statement::StorageDead(local) => *local = map(*local),
     }
 }

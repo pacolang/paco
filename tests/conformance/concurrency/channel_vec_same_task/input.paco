@@ -1,0 +1,14 @@
+fn main() {
+    let (tx, rx) = channel<Vec<i64>>(capacity: 2);
+    let mut values: Vec<i64> = Vec::new();
+    values.push(1);
+    values.push(2);
+    match tx.send(values) {
+        Ok(_) => print("sent"),
+        Err(_) => print("send failed"),
+    }
+    match rx.recv() {
+        Ok(received) => print(received.len()),
+        Err(_) => print("recv failed"),
+    }
+}
