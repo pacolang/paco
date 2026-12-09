@@ -1,0 +1,31 @@
+#[derive(Display, Clone, Eq)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+#[derive(Clone, Eq)]
+struct Named {
+    name: string,
+    values: Vec<i64>,
+}
+
+fn main() {
+    let p = Point { x: 1, y: 2 };
+    let q = p.clone();
+    print(p == q);
+    print(p == Point { x: 1, y: 3 });
+    print(p.display());
+
+    let mut v: Vec<i64> = Vec::new();
+    v.push(1);
+    v.push(2);
+    let n = Named { name: "a", values: v };
+    let m = n.clone();
+    print(n == m);
+
+    let mut shorter: Vec<i64> = Vec::new();
+    shorter.push(1);
+    let o = Named { name: "a", values: shorter };
+    print(n == o);
+}

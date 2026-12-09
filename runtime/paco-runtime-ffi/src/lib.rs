@@ -22,6 +22,7 @@ mod fd;
 mod helpers;
 mod math;
 mod net;
+mod os_error;
 mod panic;
 mod stdin;
 mod time;

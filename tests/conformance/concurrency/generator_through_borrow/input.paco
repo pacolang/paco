@@ -1,0 +1,21 @@
+iter fn count() -> i64 {
+    yield 1;
+    yield 2;
+}
+
+fn drain(g: &Generator<i64>) -> i64 {
+    let mut total = 0;
+    let mut open = true;
+    while open {
+        match g.next() {
+            Some(v) => total = total + v,
+            None => open = false,
+        }
+    }
+    total
+}
+
+fn main() {
+    let g = count();
+    print(drain(&g));
+}

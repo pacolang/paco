@@ -47,12 +47,23 @@ language and the toolchain do as a whole is in the README and
   `Set::remove(&mut self, value: &T) -> bool`, with tombstones so keys that
   collided past a removed slot stay findable
   ([#265](https://github.com/pacolang/paco/issues/265)).
+- `#[derive(Clone)]` and `#[derive(Eq)]`, which generate the methods field by
+  field for structs and variant by variant for enums; `Vec<T>` gained
+  `clone` and `eq` so a derived clone/equality can hold one
+  ([#178](https://github.com/pacolang/paco/issues/178)).
 - `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
   channel closes, and `TaskPanic::message()` is the one way to read a task's
   panic message — both as spec §8 and `AGENTS.md` already showed
   ([#264](https://github.com/pacolang/paco/issues/264)).
 
 ### Changed
+
+- `io::IoError` carries `kind: io::ErrorKind`, the OS `message` and the
+  `path`; `io::ErrorKind` is now the one error-kind enum, shared with
+  `stdlib::net`, and `IoError::display()` renders `<path>: <message>`.
+  `io::read_file`, `write_file`, `read_stdin` and `read_line` report the
+  real kind and message instead of a fixed sentence
+  ([#253](https://github.com/pacolang/paco/issues/253)).
 
 - A numeric literal takes its type from its context (`x + 1` with `x: i32`),
   and is `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`
@@ -80,6 +91,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- Calling `send`, `recv`, `close`, `join`, `next`, `lock`, `update` and the
+  other handle intrinsics through a borrow (`tx: &Sender<T>`,
+  `rx: &Receiver<T>`, `&JoinHandle<T>`, `&Mutex<T>`) passes the handle itself,
+  not the address of the borrow's slot
+  ([#262](https://github.com/pacolang/paco/issues/262)).
 - A private struct field can no longer be read, initialized in a struct
   literal, or destructured in a pattern from another module; `pub` fields
   still can

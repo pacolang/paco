@@ -2,8 +2,8 @@
 //! writes its value where the caller's `Result<T, i64>` keeps its payload,
 //! or returns 0 and writes an error code there: both variants put their one
 //! field at the same offset. A positive code is the OS error number; the
-//! negative ones are listed below. `paco_rt_net_error_kind` and
-//! `paco_rt_net_error_message` turn a code back into a kind and a message.
+//! negative ones are shared with `stdlib::io` and described by
+//! `paco_rt_os_error_kind` and `paco_rt_os_error_message`.
 
 use std::ffi::c_void;
 use std::io::{self, ErrorKind, Read, Write};
@@ -11,6 +11,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use crate::helpers::{PacoStr, write_str};
+use crate::os_error::{INVALID_PORT, INVALID_UTF8, NEGATIVE_LENGTH, WRITE_ZERO, code_of};
 
 pub struct ListenerOpaque {
     listener: TcpListener,
@@ -21,38 +22,6 @@ pub struct StreamOpaque {
     stream: TcpStream,
     /// The start of a character a `read_string` read only part of.
     pending: Mutex<Vec<u8>>,
-}
-
-const INVALID_PORT: i64 = -1;
-const INVALID_UTF8: i64 = -2;
-const NEGATIVE_LENGTH: i64 = -3;
-const WRITE_ZERO: i64 = -4;
-/// An error with no OS error number is `KIND_BASE - kind_index(kind)`.
-const KIND_BASE: i64 = -100;
-
-/// `stdlib::net::ErrorKind`'s variants, in order. Keep the two in step.
-const KINDS: [ErrorKind; 13] = [
-    ErrorKind::AddrInUse,
-    ErrorKind::AddrNotAvailable,
-    ErrorKind::PermissionDenied,
-    ErrorKind::ConnectionRefused,
-    ErrorKind::ConnectionReset,
-    ErrorKind::ConnectionAborted,
-    ErrorKind::NotConnected,
-    ErrorKind::BrokenPipe,
-    ErrorKind::TimedOut,
-    ErrorKind::InvalidInput,
-    ErrorKind::InvalidData,
-    ErrorKind::UnexpectedEof,
-    ErrorKind::Other,
-];
-
-fn kind_index(kind: ErrorKind) -> i64 {
-    KINDS.iter().position(|known| *known == kind).unwrap_or(KINDS.len() - 1) as i64
-}
-
-fn code_of(error: &io::Error) -> i64 {
-    error.raw_os_error().map_or_else(|| KIND_BASE - kind_index(error.kind()), i64::from)
 }
 
 /// Runs `attempt` until it stops failing with `WouldBlock`, suspending only
@@ -252,35 +221,7 @@ pub unsafe extern "C" fn paco_rt_tcp_write(
     unsafe { finish(write(), out) }
 }
 
-/// The index of the code's kind in `stdlib::net::ErrorKind`.
-#[unsafe(no_mangle)]
-pub extern "C" fn paco_rt_net_error_kind(code: i64) -> i64 {
-    match code {
-        INVALID_PORT | NEGATIVE_LENGTH => kind_index(ErrorKind::InvalidInput),
-        INVALID_UTF8 => kind_index(ErrorKind::InvalidData),
-        WRITE_ZERO => kind_index(ErrorKind::Other),
-        _ if code <= KIND_BASE => (KIND_BASE - code).min(KINDS.len() as i64 - 1),
-        _ => i32::try_from(code)
-            .map_or(kind_index(ErrorKind::Other), |os| kind_index(io::Error::from_raw_os_error(os).kind())),
-    }
-}
-
-/// The code's message, such as `Address in use (os error 98)`.
-///
-/// # Safety
-/// `out` must point to writable memory.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn paco_rt_net_error_message(code: i64, out: *mut PacoStr) {
-    let message = match code {
-        INVALID_PORT => "the port is not between 0 and 65535".to_string(),
-        INVALID_UTF8 => "the stream's data is not valid UTF-8".to_string(),
-        NEGATIVE_LENGTH => "the read length is negative".to_string(),
-        WRITE_ZERO => "the connection took no more data".to_string(),
-        _ if code <= KIND_BASE => KINDS[paco_rt_net_error_kind(code) as usize].to_string(),
-        _ => i32::try_from(code)
-            .map_or_else(|_| format!("error {code}"), |os| io::Error::from_raw_os_error(os).to_string()),
-    };
-    // SAFETY: the caller guarantees `out` points to writable `PacoStr`
-    // storage, which nothing else refers to during this call.
-    write_str(unsafe { &mut *out }, message.as_bytes());
-}
+// The code's kind and message live in `paco_rt_os_error_kind` and
+// `paco_rt_os_error_message`, shared with `stdlib::io`.
+// `net` only uses the shared error vocabulary; the two exported functions are
+// in `os_error.rs`.

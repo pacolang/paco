@@ -454,6 +454,30 @@ pub methods<T: Eq> Vec<T> {
         }
         false
     }
+
+    /// Element-wise equality: same length and every element equal.
+    pub fn eq(&self, other: Vec<T>) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        for i in 0..self.len {
+            if self.data[i] != other.data[i] {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+pub methods<T: Clone> Vec<T> {
+    /// A new `Vec` holding a clone of every element.
+    pub fn clone(&self) -> Vec<T> {
+        let mut out: Vec<T> = Vec::new();
+        for i in 0..self.len {
+            out.push(self.data[i].clone());
+        }
+        out
+    }
 }
 
 pub methods<T> Vec<T> {

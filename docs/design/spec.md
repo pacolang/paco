@@ -559,6 +559,18 @@ fn load() -> Result<Config, AppError> {
 No `.map_err(...)` needed. If no `From` implementation covers the required
 conversion, the compiler reports a type error at the `?` site.
 
+An `io::IoError` carries `kind: io::ErrorKind`, the operating system's
+`message` and the `path` when the operation had one; `error_kind` and
+`error_message` turn the runtime's code into those. `display()` gives
+`<path>: <message>` when there is a path and `<message>` otherwise:
+
+```paco
+match io::read_file("config.toml") {
+    Ok(text) => use_config(text),
+    Err(e) => print(e.display()),   // config.toml: No such file or directory (os error 2)
+}
+```
+
 > See RFC 0007 for the full rationale.
 
 ---
@@ -1608,7 +1620,9 @@ have `sort()` for `T: Ord` and `sort_by(compare)`, both stable and O(n log n);
 
 `Vec<T>` also has `pop() -> Option<T>`, `remove(i) -> T`, `insert(i, value)`,
 `truncate(len)`, `clear()`, `is_empty()`, `last() -> Option<T>` (a copy, like
-`get`) and, for `T: Eq`, `contains(&value)`. `pop` and `remove` move the element
+`get`), `clone() -> Vec<T>` for `T: Clone`, `eq(&self, other: Vec<T>) -> bool`
+for `T: Eq` (which `==` uses), and, for `T: Eq`, `contains(&value)`. `pop` and
+`remove` move the element
 out to the caller, and `truncate` and `clear` drop what they remove, so each
 element is dropped exactly once. `remove` and `insert` shift the later elements
 and panic with the index and the length when `i` is out of range (`insert`

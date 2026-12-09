@@ -1,0 +1,15 @@
+fn take(rx: &Receiver<i64>) -> i64 {
+    select {
+        v = rx.recv() => v,
+        default => 0,
+    }
+}
+
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 2);
+    match tx.send(8) {
+        Ok(_) => print("sent"),
+        Err(_) => print("send failed"),
+    }
+    print(take(&rx));
+}

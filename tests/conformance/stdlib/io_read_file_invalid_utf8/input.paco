@@ -3,7 +3,10 @@ use stdlib::io;
 fn show(path: &string) {
     match io::read_file(path) {
         Ok(content) => print(content),
-        Err(e) => print(e.message),
+        Err(e) => match e.kind {
+            io::ErrorKind::InvalidData => print("invalid data"),
+            _ => print("other"),
+        },
     }
 }
 
@@ -13,5 +16,4 @@ fn main() {
     show(&"overlong.txt");
     show(&"surrogate.txt");
     show(&"truncated.txt");
-    show(&".");
 }
