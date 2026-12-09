@@ -1,0 +1,15 @@
+fn take(rx: &Receiver<i64>) {
+    match rx.recv() {
+        Ok(v) => print(v),
+        Err(_) => print("recv failed"),
+    }
+}
+
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 4);
+    match tx.send(7) {
+        Ok(_) => print("sent"),
+        Err(_) => print("send failed"),
+    }
+    take(&rx);
+}

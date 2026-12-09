@@ -76,6 +76,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- Calling `send`, `recv`, `close`, `join`, `next`, `lock`, `update` and the
+  other handle intrinsics through a borrow (`tx: &Sender<T>`,
+  `rx: &Receiver<T>`, `&JoinHandle<T>`, `&Mutex<T>`) passes the handle itself,
+  not the address of the borrow's slot
+  ([#262](https://github.com/pacolang/paco/issues/262)).
 - A private struct field can no longer be read, initialized in a struct
   literal, or destructured in a pattern from another module; `pub` fields
   still can
