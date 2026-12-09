@@ -1,0 +1,14 @@
+fn bump(m: &Mutex<i64>) {
+    m.update(|v| *v += 1);
+}
+
+fn get(m: &Mutex<i64>) -> i64 {
+    m.lock()
+}
+
+fn main() {
+    let m: Mutex<i64> = Mutex::new(4);
+    bump(&m);
+    bump(&m);
+    print(get(&m));
+}
