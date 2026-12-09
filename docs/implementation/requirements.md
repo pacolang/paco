@@ -63,7 +63,7 @@ responsibility. The order below is the order a file flows through the compiler.
 ### 3.1 Lexer
 - MUST turn UTF-8 source text into a sequence of tokens.
 - MUST track each token's position (line, column, offset) for error messages.
-- MUST recognize: literals (int, float, UTF-8 string, char, bool), identifiers,
+- MUST recognize: literals (integer, float, UTF-8 string, char, bool), identifiers,
   keywords (`let`, `mut`, `fn`, `struct`, `enum`, `trait`, `match`, `spawn`,
   `iter`, `comptime`, `use`...), operators, delimiters, lifetimes (`'a`).
 - MUST handle line (`//`) and block (`/* */`) comments.
@@ -173,7 +173,7 @@ compiler that covers more of the language.
 - **Deliverable:** a skeleton that builds and runs empty tests.
 
 ### Phase 1 — Minimal executable core
-- Lexer + parser + name resolution for: `let`, `fn`, `int`/`float`/`bool`/`string`,
+- Lexer + parser + name resolution for: `let`, `fn`, `i64`/`float`/`bool`/`string`,
   arithmetic, `if`, function calls, `print`.
 - **Tree-walking interpreter** (NOT codegen yet) to validate semantics quickly.
 - **Deliverable:** run "hello world" and factorial.

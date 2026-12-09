@@ -19,6 +19,12 @@ prints it.
 
 ### Changed
 
+- `int`, `uint` and `byte` are no longer type names. `int` and `uint` still
+  report `PACO-E0328` naming `i64` and `u64`; `byte` now reports the same code
+  naming `u8`, and the stdlib spells byte buffers `[]u8`. Identifiers are
+  ASCII (`PACO-E0100`), and the documentation checker rejects an `int` after a
+  colon, an `int` in a generic argument and a `byte` slice
+  ([#302](https://github.com/pacolang/paco/issues/302)).
 - Ownership and borrow errors carry numbered codes — `PACO-E0501`–`PACO-E0505`
   for moves and task crossings, `PACO-E0601`–`PACO-E0607` for lifetimes and
   borrow conflicts — and point at the move, the first borrow and the last use

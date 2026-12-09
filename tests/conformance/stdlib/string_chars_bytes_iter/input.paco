@@ -12,6 +12,6 @@ fn main() {
     }
     print(byte_count);
     print(char_count);
-    let first_byte: byte = s.as_bytes()[0];
+    let first_byte: u8 = s.as_bytes()[0];
     print(first_byte)
 }

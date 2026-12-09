@@ -996,7 +996,7 @@ fn parser_parses_named_arguments_as_plain_positional_args() {
 
 #[test]
 fn parser_accepts_every_fixed_width_numeric_type_name_and_round_trips_through_fmt() {
-    for name in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "char", "byte"] {
+    for name in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "char"] {
         let source = format!("fn f(x: {name}) -> {name} {{ x }}");
         let module = parse_source(&source);
         let Item::Fn(function) = &module.items[0] else {

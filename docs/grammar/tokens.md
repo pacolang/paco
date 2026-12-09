@@ -26,10 +26,9 @@ type can have an `iter` method, like the `Bencher` in `b.iter(|| work())`.
 ```
 i8   i16  i32  i64
 u8   u16  u32  u64
-int  uint
 f16  f32  f64  bf16
 f8e4m3   f8e5m2
-bool  char  string  byte
+bool  char  string
 ```
 
 ### Floating-point types
@@ -67,10 +66,8 @@ either direction. Widening is as explicit as narrowing (`x as f32`). See §9 of
 Pattern: `[A-Za-z_][A-Za-z0-9_]*`
 
 An identifier that matches a keyword is a keyword, not an identifier. Primitive
-type names (`int`, `string`, etc.) are reserved and may not be used as
-identifiers.
-
-UTF-8 identifiers (non-ASCII letters): to be decided in a future revision.
+type names (`i64`, `string`, etc.) are reserved and may not be used as
+identifiers. There is no `int`, `uint` or `byte` type.
 
 ## Lifetimes
 
@@ -89,7 +86,7 @@ A `'` followed immediately by an identifier: `'a`, `'static`.
 *const  *mut                raw pointer types (FFI only, unsafe to dereference)
 ?                           error / absence propagation
 .   ..   ..=                field access / range
-...                         const parameter pack (const D: int...)
+...                         const parameter pack (const D: i64...)
 ->  =>                      return type arrow / match arm arrow
 ::                          module path / associated item separator
 as                          type cast (also a keyword)
@@ -105,7 +102,7 @@ intervening whitespace or comment. This avoids ambiguity in borrow expressions
 and receiver declarations.
 
 `<<` and `>>` are two adjacent `<` or `>` tokens, joined by the parser, so a
-nested generic argument list such as `Vec<Vec<int>>` closes one `>` at a time.
+nested generic argument list such as `Vec<Vec<i64>>` closes one `>` at a time.
 `<<=` and `>>=` are single tokens, like the other compound assignments.
 
 ## Delimiters
