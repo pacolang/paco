@@ -1,3 +1,4 @@
+mod closure_captures;
 mod comptime;
 mod diverging;
 mod drop_plan;

@@ -1,0 +1,10 @@
+fn main() {
+    let m = Mutex::new(5);
+    let mut seen = 0;
+    m.update(|v| {
+        seen = *v;
+        *v += 1;
+    });
+    print(seen);
+    print(m.lock());
+}

@@ -1,0 +1,7 @@
+fn main() {
+    let mut n = 0;
+    let bump = || n = n + 1;
+    bump();
+    bump();
+    print(n);
+}

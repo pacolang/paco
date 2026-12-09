@@ -1,0 +1,2 @@
+error[use-after-move] input.paco:5:33: cannot move `word` out of a variable captured by a closure
+  note: a closure may run more than once; `clone()` `word` or pass it as an argument

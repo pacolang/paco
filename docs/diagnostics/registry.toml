@@ -1374,6 +1374,18 @@ introduced_in = "phase-6"
 status = "active"
 lint = false
 
+[E0381]
+message_template = "cannot assign to `{name}` inside a closure: the closure holds a copy"
+severity = "error"
+explanation = """
+A closure captures the variables it uses by value. An assignment in its body changes the closure's own copy, so the caller would never see it."""
+cause = "The closure body writes to a variable captured from the enclosing function."
+fix = "Share it through a `Cell` (or a `Mutex` across tasks), or return the value from the closure."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "first-beta"
+status = "active"
+lint = false
+
 [E0401]
 message_template = "non-exhaustive match: missing `{witness}`"
 severity = "error"

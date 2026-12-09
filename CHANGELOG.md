@@ -77,6 +77,12 @@ language and the toolchain do as a whole is in the README and
   queued when the receiver is dropped is dropped by the channel, and a send
   after that returns `Err` and drops its value
   ([#258](https://github.com/pacolang/paco/issues/258)).
+- A closure that moves a captured value out of its body is rejected instead
+  of freeing the value twice when the closure is dropped
+  ([#260](https://github.com/pacolang/paco/issues/260)).
+- Assigning to a captured variable inside a closure is `PACO-E0381` instead
+  of silently changing the closure's own copy
+  ([#263](https://github.com/pacolang/paco/issues/263)).
 - A task that suspends inside an `iter fn` no longer corrupts its worker's
   generator and panic state
   ([#140](https://github.com/pacolang/paco/issues/140)).
