@@ -121,7 +121,11 @@ fn aarch64_conformance_matches_the_host_under_qemu() {
     let conformance = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance");
     let mut failures = Vec::new();
     for test in paco_test_harness::discover_golden_tests(&conformance, 2).unwrap() {
-        if !test.build || test.kind != paco_test_harness::TestKind::Run {
+        if !test.build
+            || test.kind != paco_test_harness::TestKind::Run
+            || test.platform_skip().is_some()
+            || matches!(test.status, paco_test_harness::GoldenStatus::Skipped { .. })
+        {
             continue;
         }
         for &backend in crate::backends() {
