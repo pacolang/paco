@@ -2367,7 +2367,12 @@ fn expand_derives_with_output(
     let mut derivable = paco_hir::derivable_traits(module);
     for (qualifier, imported) in imports {
         derivable.extend(paco_hir::derivable_traits(imported).into_iter().map(|(trait_name, fn_name)| {
-            let fn_name = if qualifier.is_empty() { fn_name } else { format!("{qualifier}::{fn_name}") };
+            let fn_name = if qualifier.is_empty() {
+                let prefix = imported.name.as_ref().map_or("core", |decl| decl.name.as_str());
+                format!("{prefix}::{fn_name}")
+            } else {
+                format!("{qualifier}::{fn_name}")
+            };
             (trait_name, fn_name)
         }));
     }

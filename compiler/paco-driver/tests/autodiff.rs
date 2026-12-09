@@ -36,8 +36,8 @@ fn a_grad_site_calls_the_generated_primal_and_pullback_not_the_stub() {
     let prefix = if binary.format() == object::BinaryFormat::MachO { "_" } else { "" };
     let names: Vec<String> =
         binary.symbols().filter_map(|symbol| symbol.name().ok()?.strip_prefix(prefix).map(str::to_string)).collect();
-    assert!(names.iter().any(|name| name == "cube__primal_1"), "{names:?}");
-    assert!(names.iter().any(|name| name == "cube__pullback_1"), "{names:?}");
+    assert!(names.iter().any(|name| name.ends_with("cube__primal_1")), "{names:?}");
+    assert!(names.iter().any(|name| name.ends_with("cube__pullback_1")), "{names:?}");
     assert!(!names.iter().any(|name| name.contains("autodiff::grad")), "the `grad` stub is never called: {names:?}");
 }
 
