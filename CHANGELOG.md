@@ -40,6 +40,11 @@ prints it.
 
 ### Fixed
 
+- Evaluation is strictly left to right, and a `Copy` operand is read before a
+  later sibling runs: `x + bump(&mut x)` uses the old `x`, and a dispatched
+  index such as `v[0] = grow(&mut v)` locates the element after `grow`. The
+  spec's §2 now states the order
+  ([#300](https://github.com/pacolang/paco/issues/300)).
 - `Ok`, `Err`, `Some` and `None` are reserved: an enum variant, item, type
   parameter or local binding cannot redeclare them, so a user `Ok` variant no
   longer takes over every `Ok(..)` in the module (`PACO-E0379`). A wrong

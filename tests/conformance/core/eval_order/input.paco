@@ -1,0 +1,36 @@
+module main;
+
+fn bump(x: &mut i64) -> i64 {
+    *x += 10;
+    1
+}
+
+fn say(n: i64) -> i64 {
+    print(n);
+    n
+}
+
+fn tag(s: string) -> i64 {
+    print(s);
+    0
+}
+
+struct P {
+    a: i64,
+    b: i64,
+}
+
+fn main() {
+    let mut x = 10;
+    print(x + bump(&mut x));
+    let mut y = 10;
+    print(y + { y = 50; 1 });
+    let t = (say(1), say(2), say(3));
+    let mut v: Vec<i64> = Vec::new();
+    v.push(0);
+    v.push(0);
+    let mut i = 0;
+    v[i] = { i = 1; 7 };
+    print(v[0]);
+    let p = P { b: tag("b"), a: tag("a") };
+}

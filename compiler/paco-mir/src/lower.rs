@@ -41,6 +41,21 @@ fn is_copy(ty: &Type) -> bool {
     ) || matches!(ty, Type::Fn(_, _, Some(_), _))
 }
 
+/// Whether evaluating `expr` may write a place, call a function or run any
+/// other code. Evaluation order fixes the value of an earlier operand before a
+/// later one runs, so an earlier `Copy` operand followed by an effect is
+/// copied to a temporary first. When in doubt, this returns `true`: the extra
+/// copy is cheap, a wrong value is not.
+fn has_effects(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(..) | Expr::Ident(..) => false,
+        Expr::Field { base, .. } => has_effects(base),
+        Expr::Index { base, index, .. } => has_effects(base) || index.iter().any(has_effects),
+        Expr::Borrow { expr, .. } => has_effects(expr),
+        _ => true,
+    }
+}
+
 /// Every identifier `expr` references, in the order first encountered
 /// (duplicates included — callers dedupe). Reuses `paco-syntax::ast::Visit`
 /// instead of a hand-written recursive match over every `Expr` variant.
@@ -2223,8 +2238,7 @@ impl<'a> Lowerer<'a> {
             }
             None => (CallTarget(self.registry.symbol(name)), Vec::new(), Vec::new()),
         };
-        let lowered: Vec<(Operand, Type)> =
-            args.iter().map(|arg| (self.lower_operand(arg), self.type_of(arg))).collect();
+        let lowered = self.lower_arguments(args, false);
         let mut args = self.hidden_values(None, callee, &slots, &symbolic, &lowered);
         args.extend(lowered.into_iter().map(|(operand, _)| operand));
         let ty = self.type_of(expr);
@@ -3265,6 +3279,48 @@ impl<'a> Lowerer<'a> {
         self.at(expr_span(expr), |this| this.lower_place_at(expr))
     }
 
+    /// `target = value` or `target op= value`: evaluates the place's
+    /// sub-expressions first, then the value, and stores. A dispatched index
+    /// is located after the value, so a reallocation it causes is visible.
+    fn lower_assign_expr(&mut self, target: &Expr, value: &Expr, compound: bool) -> Operand {
+        let (place, rvalue) = if compound {
+            self.lower_compound_assign(target, value)
+        } else if let Expr::Index { base, index, .. } = target
+            && index.len() == 1
+            && slice_elem_ty(&self.type_of(base)).is_none()
+        {
+            // A dispatched index (`Vec`, `Map`, a user `index`) must have its
+            // address computed after the value: the value may grow or replace
+            // the buffer. The index expression still runs before the value,
+            // and its result is frozen.
+            let index_ty = self.type_of(&index[0]);
+            let index_operand = self.lower_operand(&index[0]);
+            let index_operand = self.freeze_copy(index_operand, &index_ty);
+            let rvalue = self.lower_rvalue(value);
+            let receiver_operand = self.lower_operand(base);
+            let address = self.emit_index_dispatch(base, receiver_operand, index_operand);
+            let elem_ty = self.type_of(target);
+            (Place::Deref { address: Box::new(address), ty: elem_ty }, rvalue)
+        } else if matches!(target, Expr::Index { .. }) {
+            // The index expression runs before the value; a slice element's
+            // address is computed at the store, after the value.
+            let place = self.lower_place(target);
+            let place = self.pin_index_operands(place);
+            let rvalue = self.lower_rvalue(value);
+            (place, rvalue)
+        } else {
+            // A field or local target has no observable sub-expression; the
+            // value runs first, as it always has, so generated derivative
+            // code keeps its existing order.
+            let rvalue = self.lower_rvalue(value);
+            let place = self.lower_place(target);
+            (place, rvalue)
+        };
+        let span = if matches!(place, Place::Index { .. }) { expr_span(target) } else { expr_span(value) };
+        self.at(span, |this| this.push(Statement::Assign(place, rvalue)));
+        Operand::Constant(Constant::Unit)
+    }
+
     /// `target op= rhs`: the place first and once, then `value` (`target op
     /// rhs`), which reads the place through its `left` copy of `target`.
     fn lower_compound_assign(&mut self, target: &Expr, value: &Expr) -> (Place, Rvalue) {
@@ -3373,6 +3429,41 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Copies a `Copy` operand into a fresh local now, so its value is fixed
+    /// before a later sibling operand runs.
+    fn freeze_copy(&mut self, operand: Operand, ty: &Type) -> Operand {
+        let Operand::Copy(place) = operand else {
+            return operand;
+        };
+        // A function pointer is immutable and the autodiff transform matches
+        // it as the call's callee; leave it in place.
+        if matches!(ty, Type::Fn(..)) {
+            return Operand::Copy(place);
+        }
+        let temp = self.declare_local(None, ty.clone(), false);
+        self.push(Statement::Assign(Place::Local(temp), Rvalue::Use(Operand::Copy(place))));
+        Operand::Copy(Place::Local(temp))
+    }
+
+    /// Lowers a call's arguments left to right, freezing an earlier `Copy`
+    /// operand when a later one may run code.
+    fn lower_arguments(&mut self, args: &[Expr], borrow_args: bool) -> Vec<(Operand, Type)> {
+        let mut lowered = Vec::with_capacity(args.len());
+        for arg in args {
+            let ty = self.type_of(arg);
+            if borrow_args {
+                let place = self.lower_place(arg);
+                let borrow_ty = Type::Borrow { mutable: false, ty: Box::new(ty) };
+                let temp = self.declare_local(None, borrow_ty.clone(), false);
+                self.push(Statement::Assign(Place::Local(temp), Rvalue::Ref { mutable: false, place }));
+                lowered.push((Operand::Copy(Place::Local(temp)), borrow_ty));
+            } else {
+                lowered.push((self.lower_operand(arg), ty));
+            }
+        }
+        lowered
+    }
+
     fn lower_operand(&mut self, expr: &Expr) -> Operand {
         let typed = self.typed;
         if let Some(trait_name) = typed.coercion(expr)
@@ -3457,17 +3548,7 @@ impl<'a> Lowerer<'a> {
             Expr::AssociatedCall { ty, function, args, .. } => self.lower_associated_call(ty, function, args, expr),
             Expr::MethodCall { receiver, method, args, .. } => self.lower_method_call(receiver, method, args, expr),
             Expr::Try { expr: operand, .. } => self.lower_try(operand),
-            Expr::Assign { target, value, op, .. } => {
-                let (place, rvalue) = if op.is_some() {
-                    self.lower_compound_assign(target, value)
-                } else {
-                    let rvalue = self.lower_rvalue(value);
-                    (self.lower_place(target), rvalue)
-                };
-                let span = if matches!(place, Place::Index { .. }) { expr_span(target) } else { expr_span(value) };
-                self.at(span, |this| this.push(Statement::Assign(place, rvalue)));
-                Operand::Constant(Constant::Unit)
-            }
+            Expr::Assign { target, value, op, .. } => self.lower_assign_expr(target, value, op.is_some()),
             Expr::StructLiteral { ty, fields, .. } => self.lower_struct_literal(ty, fields, expr),
             _ => {
                 let ty = self.type_of(expr);
@@ -3573,11 +3654,20 @@ impl<'a> Lowerer<'a> {
                 }
             }
             Expr::Tuple(items, _) if items.is_empty() => Rvalue::Use(Operand::Constant(Constant::Unit)),
-            Expr::Tuple(items, _) => Rvalue::Aggregate {
-                ty: self.type_of(expr),
-                variant: None,
-                fields: items.iter().map(|item| self.lower_operand(item)).collect(),
-            },
+            Expr::Tuple(items, _) => {
+                let ty = self.type_of(expr);
+                let mut fields = Vec::with_capacity(items.len());
+                for (index, item) in items.iter().enumerate() {
+                    let item_ty = self.type_of(item);
+                    let operand = self.lower_operand(item);
+                    fields.push(if items[index + 1..].iter().any(has_effects) {
+                        self.freeze_copy(operand, &item_ty)
+                    } else {
+                        operand
+                    });
+                }
+                Rvalue::Aggregate { ty, variant: None, fields }
+            }
             Expr::Literal(_, _)
             | Expr::Ident(_, _)
             | Expr::Call { .. }
@@ -3644,7 +3734,9 @@ impl<'a> Lowerer<'a> {
                 None,
             ));
         }
-        let left = self.lower_operand(left);
+        let left_ty = self.type_of(left);
+        let left_operand = self.lower_operand(left);
+        let left = if has_effects(right) { self.freeze_copy(left_operand, &left_ty) } else { left_operand };
         let right = self.lower_operand(right);
         Rvalue::BinaryOp(lower_binary_op(*op), left, right)
     }
@@ -3741,8 +3833,14 @@ impl<'a> Lowerer<'a> {
             self.registry.struct_field_order(&type_name).unwrap_or_else(|| panic!("unknown struct `{type_name}`"));
 
         let mut values: HashMap<&str, Operand> = HashMap::new();
-        for (field_name, value_expr) in fields {
+        for (index, (field_name, value_expr)) in fields.iter().enumerate() {
+            let ty = self.type_of(value_expr);
             let operand = self.lower_operand(value_expr);
+            let operand = if fields[index + 1..].iter().any(|(_, later)| has_effects(later)) {
+                self.freeze_copy(operand, &ty)
+            } else {
+                operand
+            };
             values.insert(field_name.as_str(), operand);
         }
         let ordered_operands: Vec<Operand> = order
@@ -3780,21 +3878,36 @@ impl<'a> Lowerer<'a> {
     /// `lower_place`'s read and write call sites to carry that direction
     /// too, which is its own, separate change.
     fn lower_index_dispatch_address(&mut self, base: &Expr, index: &[Expr]) -> Operand {
-        let receiver_ty = self.type_of(base);
-        let type_name = type_name_of(&receiver_ty).unwrap_or_else(|| {
-            panic!("indexing receiver has no resolvable named type and no built-in `[]T` layout: {receiver_ty:?}")
-        });
         let receiver_operand = self.lower_operand(base);
         let index_operand = match index {
             [single] => self.lower_operand(single),
             many => {
                 let ty = Type::Tuple(many.iter().map(|item| self.type_of(item)).collect());
-                let fields = many.iter().map(|item| self.lower_operand(item)).collect();
+                let mut fields = Vec::with_capacity(many.len());
+                for (position, item) in many.iter().enumerate() {
+                    let item_ty = self.type_of(item);
+                    let operand = self.lower_operand(item);
+                    fields.push(if many[position + 1..].iter().any(has_effects) {
+                        self.freeze_copy(operand, &item_ty)
+                    } else {
+                        operand
+                    });
+                }
                 let tuple = self.declare_local(None, ty.clone(), false);
                 self.push(Statement::Assign(Place::Local(tuple), Rvalue::Aggregate { ty, variant: None, fields }));
                 Operand::Move(Place::Local(tuple))
             }
         };
+        self.emit_index_dispatch(base, receiver_operand, index_operand)
+    }
+
+    /// Emits the `index(&self, i)` call once the receiver and index operands
+    /// have been evaluated, and returns the element's address.
+    fn emit_index_dispatch(&mut self, base: &Expr, receiver_operand: Operand, index_operand: Operand) -> Operand {
+        let receiver_ty = self.type_of(base);
+        let type_name = type_name_of(&receiver_ty).unwrap_or_else(|| {
+            panic!("indexing receiver has no resolvable named type and no built-in `[]T` layout: {receiver_ty:?}")
+        });
         let ptr_local = self.declare_local(None, Type::Int(IntWidth::I64), false);
         let base_target = self.registry.symbol(&format!("{type_name}::index"));
         let symbolic = nominal_type_args(&self.symbolic_type_of(base)).to_vec();
@@ -4041,19 +4154,9 @@ impl<'a> Lowerer<'a> {
         let (key, slots) = self.instance_of(Some(&type_name), callee, &symbolic);
         let target = CallTarget(self.instantiations.record(&base_target, &key));
 
-        let mut lowered = vec![(self.lower_operand(receiver), receiver_ty.clone())];
-        for arg in args {
-            let ty = self.type_of(arg);
-            if borrow_args {
-                let place = self.lower_place(arg);
-                let borrow_ty = Type::Borrow { mutable: false, ty: Box::new(ty) };
-                let temp = self.declare_local(None, borrow_ty.clone(), false);
-                self.push(Statement::Assign(Place::Local(temp), Rvalue::Ref { mutable: false, place }));
-                lowered.push((Operand::Copy(Place::Local(temp)), borrow_ty));
-            } else {
-                lowered.push((self.lower_operand(arg), ty));
-            }
-        }
+        let receiver_operand = self.lower_operand(receiver);
+        let mut lowered = vec![(receiver_operand, receiver_ty.clone())];
+        lowered.extend(self.lower_arguments(args, borrow_args));
         let mut call_args = self.hidden_values(Some(&type_name), callee, &slots, &symbolic, &lowered);
         call_args.extend(lowered.into_iter().map(|(operand, _)| operand));
 
