@@ -101,6 +101,7 @@ fn assert_native_link(exe_path: &std::path::Path) {
 pub fn link(objects: &[PathBuf], output: &std::path::Path) -> Result<(), String> {
     paco_link::link_program(&paco_link::LinkRequest {
         objects,
+        extra_objects: &[],
         output,
         mode: paco_link::LinkMode::Static,
         extra_libs: &[],

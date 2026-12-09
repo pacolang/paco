@@ -1,0 +1,2 @@
+kind = "run"
+timeout_s = 30

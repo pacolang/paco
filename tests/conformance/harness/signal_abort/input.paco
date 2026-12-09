@@ -1,0 +1,7 @@
+extern "C" {
+    fn abort();
+}
+
+fn main() {
+    unsafe { abort() }
+}

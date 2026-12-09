@@ -1,12 +1,16 @@
 //! Golden test discovery for Paco compiler conformance tests.
 
 use std::{
+    collections::BTreeMap,
     error::Error,
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use walkdir::WalkDir;
+
+pub mod process;
 
 pub type HarnessResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -14,7 +18,26 @@ pub type HarnessResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 pub enum TestKind {
     Fail,
     Run,
+    /// `paco check` must accept the input and print no error; `expected.stderr`
+    /// is compared, so a case can pin a warning.
+    Check,
 }
+
+/// How much of the compiler's or program's standard error a case pins.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StderrMode {
+    /// The whole stream equals `expected.stderr`.
+    Exact,
+    /// Every line of `expected.stderr` appears in order, other lines between.
+    Contains,
+}
+
+/// The systems a case runs on, by the names `std::env::consts::OS` uses.
+pub const PLATFORMS: [&str; 3] = ["linux", "macos", "windows"];
+
+/// The signals a `signal` case may expect.
+pub const SIGNALS: [&str; 9] =
+    ["SIGABRT", "SIGBUS", "SIGFPE", "SIGILL", "SIGKILL", "SIGPIPE", "SIGSEGV", "SIGTERM", "SIGTRAP"];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GoldenStatus {
@@ -37,7 +60,29 @@ pub struct GoldenTest {
     /// Also run the program with every `print(e)` in `main` evaluated at
     /// compile time, as `print(comptime { e })`, expecting the same output.
     pub comptime_differential: bool,
+    /// How long the compiler or the compiled program may run.
+    pub timeout: Duration,
+    pub stderr_mode: StderrMode,
+    /// The systems the case runs on; empty means every system.
+    pub platforms: Vec<String>,
+    /// Variables added to the compiled program's environment.
+    pub env: BTreeMap<String, String>,
+    /// The signal the program must end with instead of an exit status.
+    pub signal: Option<String>,
+    /// C files compiled and linked into the program.
+    pub c_sources: Vec<PathBuf>,
     pub status: GoldenStatus,
+}
+
+impl GoldenTest {
+    /// Why the case does not run on this host, or `None` when it does.
+    pub fn platform_skip(&self) -> Option<String> {
+        if self.platforms.is_empty() || self.platforms.iter().any(|platform| platform == std::env::consts::OS) {
+            None
+        } else {
+            Some(format!("not on {}", std::env::consts::OS))
+        }
+    }
 }
 
 /// What a compiled `run` case must produce in one profile.
@@ -85,9 +130,31 @@ fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessRes
     let dir = flags_path.parent().ok_or_else(|| format!("flags file has no parent: {}", flags_path.display()))?;
     let flags = fs::read_to_string(flags_path)?;
     let flags: toml::Value = flags.parse()?;
+    let table = flags.as_table().ok_or_else(|| format!("{}: `flags.toml` must be a table", flags_path.display()))?;
+    const KNOWN: [&str; 12] = [
+        "kind",
+        "feature_min",
+        "build",
+        "exit",
+        "release_exit",
+        "comptime_differential",
+        "timeout_s",
+        "stderr",
+        "platforms",
+        "env",
+        "signal",
+        "c_sources",
+    ];
+    for key in table.keys() {
+        if !KNOWN.contains(&key.as_str()) {
+            return Err(format!("{}: unknown key `{key}` in flags.toml", flags_path.display()).into());
+        }
+    }
+
     let kind = match flags.get("kind").and_then(toml::Value::as_str) {
         Some("fail") => TestKind::Fail,
         Some("run") => TestKind::Run,
+        Some("check") => TestKind::Check,
         Some(other) => return Err(format!("unknown golden test kind `{other}`").into()),
         None => return Err("golden test flags.toml is missing `kind`".into()),
     };
@@ -98,9 +165,34 @@ fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessRes
     let release_exit: i32 =
         flags.get("release_exit").and_then(toml::Value::as_integer).map_or(Ok(exit), i32::try_from)?;
     let expected = match kind {
-        TestKind::Fail => dir.join("expected.stderr"),
+        TestKind::Fail | TestKind::Check => dir.join("expected.stderr"),
         TestKind::Run => dir.join("expected.stdout"),
     };
+
+    let timeout_s = flags.get("timeout_s").and_then(toml::Value::as_integer).unwrap_or(60);
+    let timeout_s = u64::try_from(timeout_s)
+        .ok()
+        .filter(|seconds| *seconds > 0)
+        .ok_or_else(|| format!("{}: `timeout_s` must be a positive number of seconds", flags_path.display()))?;
+    let timeout = Duration::from_secs(timeout_s);
+
+    let stderr_mode = match flags.get("stderr").and_then(toml::Value::as_str) {
+        None | Some("exact") => StderrMode::Exact,
+        Some("contains") => StderrMode::Contains,
+        Some(other) => {
+            return Err(format!(
+                "{}: unknown `stderr` mode `{other}` (expected `exact` or `contains`)",
+                flags_path.display()
+            )
+            .into());
+        }
+    };
+
+    let platforms = read_platforms(flags.get("platforms"), flags_path)?;
+    let env = read_env(flags.get("env"), flags_path)?;
+    let signal = read_signal(flags.get("signal"), flags_path, &platforms)?;
+    let c_sources = read_c_sources(flags.get("c_sources"), flags_path)?;
+
     let status =
         if feature_min > current_feature_level { GoldenStatus::Skipped { feature_min } } else { GoldenStatus::Active };
 
@@ -114,8 +206,91 @@ fn read_golden_test(flags_path: &Path, current_feature_level: u32) -> HarnessRes
         exit,
         release_exit,
         comptime_differential: flags.get("comptime_differential").and_then(toml::Value::as_bool).unwrap_or(false),
+        timeout,
+        stderr_mode,
+        platforms,
+        env,
+        signal,
+        c_sources,
         status,
     })
+}
+
+fn read_platforms(value: Option<&toml::Value>, flags_path: &Path) -> HarnessResult<Vec<String>> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let list =
+        value.as_array().ok_or_else(|| format!("{}: `platforms` must be an array of strings", flags_path.display()))?;
+    list.iter()
+        .map(|value| {
+            let name = value
+                .as_str()
+                .ok_or_else(|| format!("{}: `platforms` must be an array of strings", flags_path.display()))?;
+            if !PLATFORMS.contains(&name) {
+                return Err(format!(
+                    "{}: unknown platform `{name}` (expected one of {})",
+                    flags_path.display(),
+                    PLATFORMS.join(", ")
+                )
+                .into());
+            }
+            Ok(name.to_string())
+        })
+        .collect()
+}
+
+fn read_env(value: Option<&toml::Value>, flags_path: &Path) -> HarnessResult<BTreeMap<String, String>> {
+    let Some(value) = value else { return Ok(BTreeMap::new()) };
+    let table =
+        value.as_table().ok_or_else(|| format!("{}: `env` must be a table of strings", flags_path.display()))?;
+    table
+        .iter()
+        .map(|(name, value)| {
+            let value =
+                value.as_str().ok_or_else(|| format!("{}: `env.{name}` must be a string", flags_path.display()))?;
+            Ok((name.clone(), value.to_string()))
+        })
+        .collect()
+}
+
+fn read_signal(value: Option<&toml::Value>, flags_path: &Path, platforms: &[String]) -> HarnessResult<Option<String>> {
+    let Some(name) = value.and_then(toml::Value::as_str) else { return Ok(None) };
+    if !SIGNALS.contains(&name) {
+        return Err(format!(
+            "{}: unknown signal `{name}` (expected one of {})",
+            flags_path.display(),
+            SIGNALS.join(", ")
+        )
+        .into());
+    }
+    if platforms.is_empty() || platforms.iter().any(|platform| platform == "windows") {
+        return Err(
+            format!("{}: `signal = \"{name}\"` needs `platforms` without `windows`", flags_path.display()).into()
+        );
+    }
+    Ok(Some(name.to_string()))
+}
+
+fn read_c_sources(value: Option<&toml::Value>, flags_path: &Path) -> HarnessResult<Vec<PathBuf>> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let list = value
+        .as_array()
+        .ok_or_else(|| format!("{}: `c_sources` must be an array of file names", flags_path.display()))?;
+    list.iter()
+        .map(|value| {
+            let name = value
+                .as_str()
+                .ok_or_else(|| format!("{}: `c_sources` must be an array of file names", flags_path.display()))?;
+            let path = Path::new(name);
+            if path.is_absolute() || path.components().any(|part| part.as_os_str() == "..") {
+                return Err(format!(
+                    "{}: `c_sources` entry `{name}` must stay inside the case directory",
+                    flags_path.display()
+                )
+                .into());
+            }
+            Ok(path.to_path_buf())
+        })
+        .collect()
 }
 
 /// Finite-difference checks of gradients in conformance programs: a central
@@ -175,6 +350,106 @@ mod tests {
         let mismatched = [("run", "1\n".to_string()), ("cranelift", "1\n".to_string()), ("llvm", "2\n".to_string())];
         let error = differential(&mismatched).unwrap_err();
         assert!(error.starts_with("`llvm` disagrees with `run`"), "{error}");
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    fn case(flags: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("flags.toml"), flags).unwrap();
+        std::fs::write(dir.path().join("input.paco"), "fn main() {}\n").unwrap();
+        dir
+    }
+
+    fn read(dir: &tempfile::TempDir) -> HarnessResult<GoldenTest> {
+        read_golden_test(&dir.path().join("flags.toml"), 2)
+    }
+
+    #[test]
+    fn the_existing_keys_keep_their_defaults() {
+        let dir = case("kind = \"run\"\nbuild = true\n");
+        let test = read(&dir).unwrap();
+        assert_eq!(test.kind, TestKind::Run);
+        assert_eq!(test.timeout, Duration::from_secs(60));
+        assert_eq!(test.stderr_mode, StderrMode::Exact);
+        assert!(test.platforms.is_empty());
+        assert!(test.env.is_empty());
+        assert_eq!(test.signal, None);
+        assert!(test.c_sources.is_empty());
+        assert_eq!(test.expected, dir.path().join("expected.stdout"));
+    }
+
+    #[test]
+    fn check_kind_reads_expected_stderr() {
+        let dir = case("kind = \"check\"\n");
+        let test = read(&dir).unwrap();
+        assert_eq!(test.kind, TestKind::Check);
+        assert_eq!(test.expected, dir.path().join("expected.stderr"));
+    }
+
+    #[test]
+    fn the_seven_new_keys_are_read() {
+        let dir = case(
+            "kind = \"run\"\ntimeout_s = 3\nstderr = \"contains\"\nplatforms = [\"linux\", \"macos\"]\n\
+             env = { NAME = \"value\" }\nsignal = \"SIGABRT\"\nc_sources = [\"helper.c\"]\n",
+        );
+        let test = read(&dir).unwrap();
+        assert_eq!(test.timeout, Duration::from_secs(3));
+        assert_eq!(test.stderr_mode, StderrMode::Contains);
+        assert_eq!(test.platforms, vec!["linux".to_string(), "macos".to_string()]);
+        assert_eq!(test.env.get("NAME").map(String::as_str), Some("value"));
+        assert_eq!(test.signal.as_deref(), Some("SIGABRT"));
+        assert_eq!(test.c_sources, [PathBuf::from("helper.c")]);
+    }
+
+    #[test]
+    fn an_unknown_key_fails_the_case_and_is_named() {
+        let dir = case("kind = \"run\"\nkindd = \"run\"\n");
+        let error = read(&dir).unwrap_err().to_string();
+        assert!(error.contains("unknown key `kindd`"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_platform_fails_the_case_and_is_named() {
+        let dir = case("kind = \"run\"\nplatforms = [\"windwos\"]\n");
+        let error = read(&dir).unwrap_err().to_string();
+        assert!(error.contains("unknown platform `windwos`"), "{error}");
+    }
+
+    #[test]
+    fn a_signal_needs_platforms_without_windows() {
+        let dir = case("kind = \"run\"\nsignal = \"SIGABRT\"\n");
+        assert!(read(&dir).unwrap_err().to_string().contains("needs `platforms` without `windows`"));
+
+        let dir = case("kind = \"run\"\nplatforms = [\"linux\", \"windows\"]\nsignal = \"SIGABRT\"\n");
+        assert!(read(&dir).unwrap_err().to_string().contains("needs `platforms` without `windows`"));
+    }
+
+    #[test]
+    fn a_timeout_of_zero_is_rejected() {
+        let dir = case("kind = \"run\"\ntimeout_s = 0\n");
+        assert!(read(&dir).unwrap_err().to_string().contains("positive"));
+    }
+
+    #[test]
+    fn a_c_source_must_stay_inside_the_case_directory() {
+        let dir = case("kind = \"run\"\nc_sources = [\"../helper.c\"]\n");
+        assert!(read(&dir).unwrap_err().to_string().contains("must stay inside"));
+    }
+
+    #[test]
+    fn a_platform_list_without_the_host_skips_the_case() {
+        let other = if std::env::consts::OS == "windows" { "linux" } else { "windows" };
+        let dir = case(&format!("kind = \"run\"\nplatforms = [\"{other}\"]\n"));
+        let test = read(&dir).unwrap();
+        let expected = format!("not on {}", std::env::consts::OS);
+        assert_eq!(test.platform_skip().as_deref(), Some(expected.as_str()));
+
+        let dir = case(&format!("kind = \"run\"\nplatforms = [\"{}\"]\n", std::env::consts::OS));
+        assert_eq!(read(&dir).unwrap().platform_skip(), None);
     }
 }
 

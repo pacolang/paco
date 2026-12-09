@@ -1,0 +1,7 @@
+extern "C" {
+    fn harness_env_is_set() -> i32;
+}
+
+fn main() {
+    print(unsafe { harness_env_is_set() });
+}

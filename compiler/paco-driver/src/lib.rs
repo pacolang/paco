@@ -61,6 +61,10 @@ pub enum Commands {
         /// A library search directory for `#[link]` resolution; repeatable.
         #[arg(short = 'L', long = "search-dir")]
         search_dir: Vec<PathBuf>,
+        /// Objects to link into the program, in addition to the compiler's
+        /// own: the conformance harness supplies the compiled C files here.
+        #[arg(skip)]
+        extra_objects: Vec<PathBuf>,
     },
     Check {
         file: PathBuf,
@@ -200,6 +204,8 @@ pub struct BuildOptions {
     pub sysroot: Option<PathBuf>,
     /// Library search directories for `#[link]` resolution, from `-L`.
     pub search_dirs: Vec<PathBuf>,
+    /// Objects to link after the program's own, such as compiled C files.
+    pub extra_objects: Vec<PathBuf>,
 }
 
 /// The link mode and complete triple for a build: an explicit `--link`
@@ -369,7 +375,7 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
                 )),
             }
         }
-        Commands::Build { path, release, target, backend, link, sysroot, search_dir, .. } => {
+        Commands::Build { path, release, target, backend, link, sysroot, search_dir, extra_objects, .. } => {
             // Without the LLVM backend a plain `--release` builds with Cranelift; an explicit `--backend llvm` fails.
             let cranelift_release = release && backend.is_none() && !cfg!(feature = "llvm");
             let backend = backend.unwrap_or(if release && !cranelift_release {
@@ -380,7 +386,7 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             let sysroot = sysroot.or_else(|| std::env::var_os("PACO_SYSROOT").map(PathBuf::from));
             let mut output = build_file(
                 path.unwrap_or_else(|| PathBuf::from("main.paco")),
-                BuildOptions { release, target, backend, link, sysroot, search_dirs: search_dir },
+                BuildOptions { release, target, backend, link, sysroot, search_dirs: search_dir, extra_objects },
             )?;
             if cranelift_release {
                 output.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
@@ -1665,6 +1671,7 @@ pub fn build_cached(file: &std::path::Path, cache: &cache::Cache, compiler: &str
         link: None,
         sysroot: std::env::var_os("PACO_SYSROOT").map(PathBuf::from),
         search_dirs: Vec::new(),
+        extra_objects: Vec::new(),
     };
     let entry = compile(file, options, &output).and_then(|compilation| {
         cache.publish(file, &key, &output, compilation.inputs, &compilation.stdout, &compilation.stderr)
@@ -1743,7 +1750,8 @@ fn compile_parsed_module(
     options: BuildOptions,
     output: &std::path::Path,
 ) -> Result<Compilation, String> {
-    let BuildOptions { release, target: requested_target, backend, link, sysroot, search_dirs } = options;
+    let BuildOptions { release, target: requested_target, backend, link, sysroot, search_dirs, extra_objects } =
+        options;
     let profile = if release { paco_mir::Profile::Release } else { paco_mir::Profile::Debug };
 
     let entry_dir =
@@ -1817,6 +1825,7 @@ fn compile_parsed_module(
     let link_request = collect_link_request(&modules, search_dirs);
     let link_result = paco_link::link_program(&paco_link::LinkRequest {
         objects: &object_paths,
+        extra_objects: &extra_objects,
         output,
         mode: link_mode,
         extra_libs: &link_request.libraries,
@@ -3245,6 +3254,7 @@ fn compile_test_binary(
         link: None,
         sysroot: std::env::var_os("PACO_SYSROOT").map(PathBuf::from),
         search_dirs: Vec::new(),
+        extra_objects: Vec::new(),
     };
     compile_parsed_module(module, heads, test_file, sources, reporter, use_resolution_dir, options, output)?;
     Ok(selected)

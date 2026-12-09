@@ -1,12 +1,10 @@
 use paco_driver::{BackendChoice, Cli, Commands, LinkChoice, run};
-use paco_test_harness::{GoldenStatus, GoldenTest, TestKind, discover_golden_tests};
+use paco_link::toolchain::{CCompiler, Toolchain};
+use paco_test_harness::{GoldenStatus, GoldenTest, StderrMode, TestKind, discover_golden_tests, process};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Every `paco build` leg of the differential check (`paco run` is one
-/// more): the dev and release profiles through both backends, each linked
-/// statically (musl) and dynamically (glibc).
 /// How a paco without the `llvm` feature rejects code only LLVM compiles.
 pub const LLVM_MISSING: &str = "the LLVM backend (`paco build --release`) is not built in";
 
@@ -49,64 +47,126 @@ fn conformance_tests() {
         .join("tests")
         .join("conformance");
 
-    let tests = discover_golden_tests(&conformance_dir, 2).expect("failed to discover conformance tests");
+    let mut tests = discover_golden_tests(&conformance_dir, 2).expect("failed to discover conformance tests");
 
-    let only = std::env::var("PACO_CONFORMANCE_FILTER").ok();
+    if let Ok(only) = std::env::var("PACO_CONFORMANCE_FILTER") {
+        tests.retain(|test| test.path.display().to_string().contains(&only));
+    }
+    run_cases(tests);
+}
+
+/// Runs every case, or fails when the selection leaves only skipped cases.
+fn run_cases(tests: Vec<GoldenTest>) {
+    let mut ran = 0;
+    let mut skipped = 0;
     for test in tests {
-        if only.as_deref().is_some_and(|only| !test.path.display().to_string().contains(only)) {
-            continue;
-        }
         if let GoldenStatus::Skipped { feature_min } = test.status {
             println!("Skipping test: {} (requires feature level {})", test.path.display(), feature_min);
+            skipped += 1;
             continue;
+        }
+        if let Some(reason) = test.platform_skip() {
+            println!("skipped: {}: {reason}", test.path.display());
+            skipped += 1;
+            continue;
+        }
+        if !test.c_sources.is_empty() {
+            match c_source_support(&test.c_sources, Toolchain::locate().c_compiler(), ci()) {
+                CSourceSupport::Available => {}
+                CSourceSupport::Skip(reason) => {
+                    println!("skipped: {}: {reason}", test.path.display());
+                    skipped += 1;
+                    continue;
+                }
+                CSourceSupport::Fail(reason) => panic!("{}: {reason}", test.path.display()),
+            }
         }
 
         println!("Running test: {}", test.path.display());
-        let cli = Cli { command: Commands::Run { file: Some(test.input.clone()), format: None, args: Vec::new() } };
-
-        let expected_content = fs::read_to_string(&test.expected)
-            .unwrap_or_else(|e| panic!("failed to read expected file {}: {}", test.expected.display(), e));
-
-        let expected_normalized = expected_content.replace("\r\n", "\n");
-
         match test.kind {
-            TestKind::Run => check_run(&test),
-            TestKind::Fail => check_fail(&test, cli, &expected_normalized),
+            TestKind::Run => {
+                if !check_run(&test) {
+                    skipped += 1;
+                    continue;
+                }
+            }
+            TestKind::Fail => check_fail(&test),
+            TestKind::Check => check_check(&test),
         }
+        ran += 1;
+    }
+    assert!(ran > 0 || skipped == 0, "every conformance case was skipped");
+}
+
+fn ci() -> bool {
+    std::env::var_os("CI").is_some_and(|value| !value.is_empty())
+}
+
+/// Whether a `c_sources` case can run: with no compiler and `CI` set it fails,
+/// so CI can never pass by skipping; on a developer's machine it is skipped.
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum CSourceSupport {
+    Available,
+    Skip(String),
+    Fail(String),
+}
+
+fn c_source_support(sources: &[PathBuf], compiler: Option<CCompiler>, ci: bool) -> CSourceSupport {
+    if sources.is_empty() || compiler.is_some() {
+        return CSourceSupport::Available;
+    }
+    if ci {
+        CSourceSupport::Fail("`c_sources` needs a C compiler and CI is set".to_string())
+    } else {
+        CSourceSupport::Skip("no C compiler found".to_string())
     }
 }
 
 /// `paco run` against the golden output, then every `paco build` leg and,
-/// for a `comptime_differential` case, its all-`comptime` variant.
-fn check_run(test: &GoldenTest) {
+/// for a `comptime_differential` case, its all-`comptime` variant. Returns
+/// `false` when the case only links on a host library this machine lacks.
+fn check_run(test: &GoldenTest) -> bool {
     let work = work_dir(&test.path, "run");
-    let ran = paco_driver::run_program_in(&test.input, &[], &work, &stdin_of(&test.path));
-    let (output, status) = match ran {
-        Err(err) if !crate::llvm_backend() && err.contains(LLVM_MISSING) => {
-            println!("Skipping test: {} (needs the LLVM backend)", test.path.display());
-            return;
-        }
-        Err(err) if err.contains(LIBRARY_MISSING) => {
-            println!("Skipping test: {} (a linked library is missing on this host: {err})", test.path.display());
-            return;
-        }
-        result => result.unwrap_or_else(|err| panic!("`paco run` failed to build {}: {err}", test.path.display())),
-    };
     let expected = test.expected_run(false);
     let place = test.path.display();
-    let strip = |text: &str| paco_test_harness::strip_dir(&text.replace("\r\n", "\n"), &test.path);
-    assert_eq!(strip(&output.stdout), expected.stdout, "`paco run` stdout mismatch for test at {place}");
-    if let Some(stderr) = &expected.stderr {
-        assert_eq!(&strip(&output.stderr), stderr, "`paco run` stderr mismatch for test at {place}");
+    let direct = !test.c_sources.is_empty() || test.signal.is_some();
+    let (stdout, stderr, code, signal) = if !direct {
+        let result = run_compiler(test, ["run", "input.paco"], &work, &stdin_of(&test.path));
+        assert_not_timed_out(test, &result);
+        let stderr = String::from_utf8_lossy(&result.stderr).replace("\r\n", "\n");
+        if stderr.contains(LIBRARY_MISSING) {
+            eprintln!("skipped {}: a linked library is missing on this host", test.path.display());
+            return false;
+        }
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        (text(&result.stdout), stderr, result.code(), result.signal())
+    } else {
+        let objects = compile_c_sources(test, &work);
+        let build = build_native(&work, false, BackendChoice::Cranelift, None, &objects)
+            .unwrap_or_else(|error| panic!("`paco build` failed for {place}: {error}"));
+        let result = run_binary(&work.join("input.paco"), &work, test, &stdin_of(&test.path));
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+        (
+            format!("{}{}", build.stdout, text(&result.stdout)),
+            format!("{}{}", build.stderr, text(&result.stderr)),
+            result.code(),
+            result.signal(),
+        )
+    };
+
+    let strip = |text: &str| paco_test_harness::strip_dir(text, &test.path);
+    assert_eq!(strip(&stdout), expected.stdout, "`paco run` stdout mismatch for test at {place}");
+    if let Some(expected_stderr) = &expected.stderr {
+        assert_stderr(test, "paco run", &stderr, expected_stderr, &test.path);
     }
-    assert_eq!(status, Some(expected.exit), "`paco run` exit status for test at {place}");
+    assert_status(test, "paco run", code, signal, expected.exit, &place);
+
     if test.build {
         std::thread::scope(|scope| {
             let handles: Vec<_> = build_legs()
                 .iter()
                 .map(|&(leg, release, backend, link)| {
-                    let path = &test.path;
-                    scope.spawn(move || (leg, release, build_and_run(path, leg, release, backend, link, None)))
+                    scope.spawn(move || (leg, release, build_and_run(test, leg, release, backend, link, None)))
                 })
                 .collect();
             for handle in handles {
@@ -114,11 +174,12 @@ fn check_run(test: &GoldenTest) {
                 let Some(output) = output else { continue };
                 let expected = test.expected_run(release);
                 let place = test.path.display();
+                assert!(!output.timed_out, "`{leg}` timed out after {} s for test at {place}", test.timeout.as_secs());
                 assert_eq!(output.stdout, expected.stdout, "`{leg}` stdout mismatch for test at {place}");
-                if let Some(stderr) = expected.stderr {
-                    assert_eq!(output.stderr, stderr, "`{leg}` stderr mismatch for test at {place}");
+                if let Some(expected_stderr) = &expected.stderr {
+                    assert_stderr(test, leg, &output.stderr, expected_stderr, &test.path);
                 }
-                assert_eq!(output.status, Some(expected.exit), "`{leg}` exit status for test at {place}");
+                assert_status(test, leg, output.code, output.signal, expected.exit, &place);
             }
         });
     }
@@ -131,7 +192,7 @@ fn check_run(test: &GoldenTest) {
         .into_iter()
         .filter(|&(_, _, backend)| crate::llvm_backend() || backend != BackendChoice::Llvm)
         {
-            let output = build_and_run(&test.path, leg, release, backend, LinkChoice::Static, Some(&variant))
+            let output = build_and_run(test, leg, release, backend, LinkChoice::Static, Some(&variant))
                 .expect("comptime cases link statically");
             assert_eq!(
                 output.stdout,
@@ -141,102 +202,220 @@ fn check_run(test: &GoldenTest) {
             );
         }
     }
+    true
+}
+
+fn assert_not_timed_out(test: &GoldenTest, result: &process::ProcessResult) {
+    assert!(!result.timed_out, "timed out after {} s for test at {}", test.timeout.as_secs(), test.path.display());
+}
+
+fn assert_status(
+    test: &GoldenTest,
+    leg: &str,
+    code: Option<i32>,
+    signal: Option<i32>,
+    expected_exit: i32,
+    place: &dyn std::fmt::Display,
+) {
+    if let Some(expected) = &test.signal {
+        let number =
+            process::signal_number(expected).unwrap_or_else(|| panic!("`{expected}` has no number on this host"));
+        assert_eq!(signal, Some(number), "`{leg}` signal for test at {place}");
+    } else {
+        assert_eq!(code, Some(expected_exit), "`{leg}` exit status for test at {place}");
+    }
+}
+
+/// The `stderr` key decides whether the whole stream or an ordered
+/// subsequence of its lines must match `expected`.
+fn assert_stderr(test: &GoldenTest, leg: &str, actual: &str, expected: &str, place: &Path) {
+    let actual = paco_test_harness::strip_dir(&actual.replace("\r\n", "\n"), place);
+    match test.stderr_mode {
+        StderrMode::Exact => assert_eq!(
+            actual.trim_end_matches('\n'),
+            expected.trim_end_matches('\n'),
+            "`{leg}` stderr mismatch for test at {}",
+            place.display()
+        ),
+        StderrMode::Contains => {
+            if let Err(missing) = contains_in_order(&actual, expected) {
+                panic!(
+                    "`{leg}` stderr for test at {} is missing {missing:?} in order; got:\n{actual}",
+                    place.display()
+                );
+            }
+        }
+    }
+}
+
+/// Every line of `expected` appears in `actual`, in order, with other lines
+/// allowed between them.
+fn contains_in_order(actual: &str, expected: &str) -> Result<(), String> {
+    let mut actual = actual.lines();
+    for line in expected.lines() {
+        if !actual.any(|candidate| candidate == line) {
+            return Err(line.to_string());
+        }
+    }
+    Ok(())
 }
 
 /// `paco run`, and `paco build` for a `build` case, must fail with the
 /// golden diagnostics.
-fn check_fail(test: &GoldenTest, cli: Cli, expected_normalized: &str) {
-    match run(cli) {
-        Ok(output) => {
-            panic!(
-                "Test {} failed: expected failure, but successfully ran with stdout: {}",
-                test.path.display(),
-                output.stdout
-            );
-        }
-        Err(err) => {
-            assert_eq!(
-                normalize_error(&err, &test.path),
-                expected_normalized,
-                "stderr mismatch for test at {}",
-                test.path.display()
-            );
-        }
-    }
-    if test.build {
-        let build = Cli {
-            command: Commands::Build {
-                path: Some(test.input.clone()),
-                release: false,
-                format: None,
-                target: None,
-                backend: None,
-                link: None,
-                sysroot: None,
-                search_dir: Vec::new(),
-            },
-        };
-        let err = run(build).expect_err("expected `paco build` to fail");
-        assert_eq!(
-            normalize_error(&err, &test.path),
-            expected_normalized,
-            "`paco build` stderr mismatch for test at {}",
-            test.path.display()
+fn check_fail(test: &GoldenTest) {
+    let work = work_dir(&test.path, "fail");
+    let expected = fs::read_to_string(&test.expected)
+        .unwrap_or_else(|e| panic!("failed to read expected file {}: {e}", test.expected.display()));
+    let expected = expected.replace("\r\n", "\n");
+    let result = run_compiler(test, ["run", "input.paco"], &work, &stdin_of(&test.path));
+    assert_not_timed_out(test, &result);
+    if result.code() == Some(0) {
+        panic!(
+            "Test {} failed: expected failure, but successfully ran with stdout: {}",
+            test.path.display(),
+            String::from_utf8_lossy(&result.stdout)
         );
     }
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_stderr(test, "paco run", &stderr, &expected, &test.path);
+    if test.build {
+        let build =
+            build_native(&work, false, BackendChoice::Cranelift, None, &[]).expect_err("expected `paco build` to fail");
+        assert_stderr(test, "paco build", &build, &expected, &test.path);
+    }
+}
+
+/// `paco check` must accept the input and its standard error must match the
+/// case, so a warning can be pinned with `kind = "check"`.
+fn check_check(test: &GoldenTest) {
+    let work = work_dir(&test.path, "check");
+    let expected = fs::read_to_string(&test.expected)
+        .unwrap_or_else(|e| panic!("failed to read expected file {}: {e}", test.expected.display()));
+    let expected = expected.replace("\r\n", "\n");
+    let result = run_compiler(test, ["check", "input.paco"], &work, &[]);
+    assert_not_timed_out(test, &result);
+    assert_eq!(
+        result.code(),
+        Some(0),
+        "`paco check` failed for {}: exit status {:?}, stderr:\n{}",
+        test.path.display(),
+        result.code(),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_stderr(test, "paco check", &stderr, &expected, &test.path);
+}
+
+/// The compiler binary itself, so the deadline covers compilation too.
+fn run_compiler(test: &GoldenTest, args: [&str; 2], work: &Path, stdin: &[u8]) -> process::ProcessResult {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_paco-compile"));
+    command.args(args).current_dir(work).envs(&test.env);
+    process::run_with_timeout(&mut command, stdin, test.timeout)
+        .unwrap_or_else(|error| panic!("failed to run `paco {}`: {error}", args[0]))
+}
+
+fn run_binary(input: &Path, work: &Path, test: &GoldenTest, stdin: &[u8]) -> process::ProcessResult {
+    let mut command = Command::new(input.with_extension(std::env::consts::EXE_EXTENSION));
+    command.current_dir(work).envs(&test.env);
+    process::run_with_timeout(&mut command, stdin, test.timeout)
+        .unwrap_or_else(|error| panic!("failed to run the program for {}: {error}", test.path.display()))
+}
+
+/// Compiles a case's `c_sources` into its scratch directory.
+fn compile_c_sources(test: &GoldenTest, work: &Path) -> Vec<PathBuf> {
+    if test.c_sources.is_empty() {
+        return Vec::new();
+    }
+    let compiler = Toolchain::locate()
+        .c_compiler()
+        .unwrap_or_else(|| panic!("{} declares `c_sources` without a C compiler", test.path.display()));
+    test.c_sources
+        .iter()
+        .map(|source| {
+            let source = work.join(source);
+            let stem = source
+                .strip_prefix(work)
+                .unwrap_or(&source)
+                .to_string_lossy()
+                .replace(['/', '\\'], "_")
+                .trim_end_matches(".c")
+                .to_string();
+            let extension = if compiler.family == paco_link::toolchain::CCompilerFamily::Msvc { "obj" } else { "o" };
+            let object = work.join(format!("{stem}.{extension}"));
+            compiler.compile(&source, &object).unwrap_or_else(|error| panic!("{}: {error}", test.path.display()));
+            object
+        })
+        .collect()
 }
 
 struct LegOutput {
     stdout: String,
     stderr: String,
-    status: Option<i32>,
+    code: Option<i32>,
+    signal: Option<i32>,
+    timed_out: bool,
 }
 
 /// `None` for a static leg of a program with `extern` blocks, which only
 /// links dynamically.
 fn build_and_run(
-    test_dir: &Path,
+    test: &GoldenTest,
     leg: &str,
     release: bool,
     backend: BackendChoice,
     link: LinkChoice,
     source: Option<&str>,
 ) -> Option<LegOutput> {
-    let work = work_dir(test_dir, leg);
+    let work = work_dir(&test.path, leg);
     let input = work.join("input.paco");
     if let Some(source) = source {
         fs::write(&input, source).expect("test source should be writable");
     }
+    let objects = compile_c_sources(test, &work);
+    let build = build_native(&work, release, backend, Some(link), &objects);
+    match build {
+        Ok(_) => {}
+        Err(err) if link == LinkChoice::Static && err.contains("PACO-E0804") => return None,
+        Err(err) if err.contains(LIBRARY_MISSING) => {
+            eprintln!("skipped {} ({leg}): a linked library is missing on this host: {err}", test.path.display());
+            return None;
+        }
+        Err(err) => panic!("`paco build` ({leg}) failed for {}: {err}", test.path.display()),
+    }
+    let result = run_binary(&input, &work, test, &stdin_of(&test.path));
+    let text =
+        |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
+    Some(LegOutput {
+        stdout: text(&result.stdout),
+        stderr: text(&result.stderr),
+        code: result.code(),
+        signal: result.signal(),
+        timed_out: result.timed_out,
+    })
+}
+
+/// `paco build` for one leg; `Ok` carries what it printed at compile time.
+fn build_native(
+    work: &Path,
+    release: bool,
+    backend: BackendChoice,
+    link: Option<LinkChoice>,
+    extra_objects: &[PathBuf],
+) -> Result<paco_driver::DriverOutput, String> {
     let build = Cli {
         command: Commands::Build {
-            path: Some(input.clone()),
+            path: Some(work.join("input.paco")),
             release,
             format: None,
             target: None,
             backend: Some(backend),
-            link: Some(link),
+            link,
             sysroot: None,
             search_dir: Vec::new(),
+            extra_objects: extra_objects.to_vec(),
         },
     };
-    if let Err(err) = run(build) {
-        if link == LinkChoice::Static && err.contains("PACO-E0804") {
-            return None;
-        }
-        if err.contains(LIBRARY_MISSING) {
-            eprintln!("skipped {} ({leg}): a linked library is missing on this host: {err}", test_dir.display());
-            return None;
-        }
-        panic!("`paco build` ({leg}) failed for {}: {err}", test_dir.display());
-    }
-    let output = paco_driver::output_with_stdin(
-        Command::new(input.with_extension(std::env::consts::EXE_EXTENSION)).current_dir(&work),
-        &stdin_of(test_dir),
-    )
-    .expect("compiled binary should run");
-    let text =
-        |bytes: &[u8]| paco_test_harness::strip_dir(&String::from_utf8_lossy(bytes).replace("\r\n", "\n"), &work);
-    Some(LegOutput { stdout: text(&output.stdout), stderr: text(&output.stderr), status: output.status.code() })
+    run(build).map_err(|error| paco_test_harness::strip_dir(&error, work).replace("\r\n", "\n"))
 }
 
 /// A fresh copy of the case directory for one run, which is also the
@@ -266,10 +445,6 @@ fn copy_dir(from: &Path, to: &Path) {
             fs::copy(entry.path(), target).expect("file should be copyable");
         }
     }
-}
-
-fn normalize_error(err: &str, test_dir: &Path) -> String {
-    paco_test_harness::strip_dir(err, test_dir).replace("\r\n", "\n")
 }
 
 /// `source` with every `print(e)` statement of `main` rewritten to
@@ -310,4 +485,109 @@ fn comptime_variant(source: &str) -> String {
         variant.insert_str(span.start(), "comptime { ");
     }
     variant
+}
+
+#[cfg(test)]
+mod harness_self_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn case(flags: &str, input: &str, expected: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("flags.toml"), flags).unwrap();
+        fs::write(dir.path().join("input.paco"), input).unwrap();
+        if flags.contains("kind = \"run\"") {
+            fs::write(dir.path().join("expected.stdout"), expected).unwrap();
+        } else {
+            fs::write(dir.path().join("expected.stderr"), expected).unwrap();
+        }
+        dir
+    }
+
+    fn discovered(dir: &tempfile::TempDir) -> Vec<GoldenTest> {
+        discover_golden_tests(dir.path(), 2).unwrap()
+    }
+
+    fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+        payload
+            .downcast_ref::<&str>()
+            .map(|text| text.to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_default()
+    }
+
+    /// Runs one case and returns the panic its failure produced, if any.
+    fn run_failing(tests: Vec<GoldenTest>) -> String {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_cases(tests))) {
+            Ok(()) => panic!("the case was expected to fail"),
+            Err(payload) => panic_message(payload),
+        }
+    }
+
+    #[test]
+    fn a_hanging_program_fails_with_the_timeout_message() {
+        let dir = case("kind = \"run\"\ntimeout_s = 1\n", "fn main() { loop { } }\n", "");
+        let started = Instant::now();
+        let message = run_failing(discovered(&dir));
+        assert!(message.contains("timed out after 1 s"), "{message}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the deadline took {:?} to end the case",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_check_case_with_an_error_fails_and_names_the_exit_status() {
+        let dir = case("kind = \"check\"\n", "fn main() { let x: i64 = \"s\"; }\n", "");
+        let message = run_failing(discovered(&dir));
+        assert!(message.contains("exit status Some(1)"), "{message}");
+    }
+
+    #[test]
+    fn contains_accepts_lines_with_extras_between_and_rejects_reordering() {
+        assert!(contains_in_order("a\nnoise\nb\nmore\n", "a\nb\n").is_ok());
+        assert!(contains_in_order("b\nnoise\na\n", "a\nb\n").is_err());
+        assert!(contains_in_order("", "").is_ok());
+    }
+
+    #[test]
+    fn a_selection_of_only_skipped_cases_fails_the_run() {
+        let other = if std::env::consts::OS == "windows" { "linux" } else { "windows" };
+        let dir = case(&format!("kind = \"run\"\nplatforms = [\"{other}\"]\n"), "fn main() {}\n", "");
+        let message = run_failing(discovered(&dir));
+        assert!(message.contains("every conformance case was skipped"), "{message}");
+    }
+
+    #[test]
+    fn c_sources_need_a_compiler_and_never_skip_under_ci() {
+        let sources = [PathBuf::from("helper.c")];
+        assert_eq!(
+            c_source_support(&sources, None, true),
+            CSourceSupport::Fail("`c_sources` needs a C compiler and CI is set".to_string())
+        );
+        assert!(matches!(c_source_support(&sources, None, false), CSourceSupport::Skip(_)));
+        let compiler = CCompiler { path: PathBuf::from("cc"), family: paco_link::toolchain::CCompilerFamily::Gnu };
+        assert_eq!(c_source_support(&sources, Some(compiler), true), CSourceSupport::Available);
+        assert_eq!(c_source_support(&[], None, true), CSourceSupport::Available);
+    }
+
+    #[test]
+    fn a_c_file_with_a_warning_fails_at_the_c_compile_step() {
+        if Toolchain::locate().c_compiler().is_none() {
+            eprintln!("skipped: no host C compiler");
+            return;
+        }
+        let dir = case("kind = \"run\"\nc_sources = [\"helper.c\"]\n", "fn main() {}\n", "");
+        fs::write(dir.path().join("helper.c"), "int f(void) { int unused; return 0; }\n").unwrap();
+        let tests = discovered(&dir);
+        let work = work_dir(&tests[0].path, "c-warning");
+        let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            compile_c_sources(&tests[0], &work);
+        })) {
+            Ok(_) => panic!("an unused variable must fail under -Werror"),
+            Err(payload) => panic_message(payload),
+        };
+        assert!(message.contains("failed to compile"), "{message}");
+    }
 }
