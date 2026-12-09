@@ -53,7 +53,9 @@ doesn't compile or that contradicts the design.
   float types in either direction** — even widening needs an explicit `as`.
   A numeric *literal* is not a typed value: it takes the type its context
   expects (`x + 1` with `x: i32`, `take(4)`, `v.push(1)` on a `Vec<u8>`) and is
-  `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`.
+  `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`. `as` never
+  panics: integers truncate or extend, float to integer saturates and maps NaN
+  to 0.
 - **FFI**: `extern "C" { fn ...; }` declares foreign functions, all implicitly
   `unsafe fn`. Call them inside `unsafe { }`, which is an expression block. Raw
   pointers `*const T` / `*mut T` are FFI-only — never an escape hatch for

@@ -130,6 +130,36 @@ Decisions:
   keyword-only parameters and no defaults.
 - **One canonical formatter** (`paco fmt`).
 
+### Evaluation order
+
+Evaluation is strictly left to right. In a binary operator, an operand's
+value is fixed when it is evaluated.
+
+1. A binary operator evaluates its left operand, then its right; the left
+   value is the one from before the right ran. `&&` and `||` evaluate the
+   right operand only when needed.
+2. A call evaluates the callee, then the receiver, then the arguments left to
+   right. A `&mut self` receiver's place is evaluated first, but its borrow
+   starts at the call, so `v.push(v.len())` is accepted.
+3. `place = value` evaluates the sub-expressions of `place` (an index, a
+   receiver), then `value`, then stores. `place op= value` evaluates those
+   sub-expressions once, then `value`, then reads the place, applies the
+   operator and stores.
+4. A struct, enum or union literal evaluates its field expressions in the
+   order written, not declaration order. Tuples and arrays evaluate elements
+   left to right; `[value; N]` evaluates `value` once.
+5. `a[i]` evaluates `a`, then `i`, then checks bounds. `a..b` evaluates `a`,
+   then `b`.
+6. The address of a place is computed at the read, store or call, after
+   everything rules 1–5 put before it: in `v[i] = grow(&mut v)`, `grow` runs
+   first and `v[i]` is located in the buffer as it is afterwards.
+7. If evaluation panics, the values already produced are dropped in reverse
+   order of creation. A temporary lives until the end of the statement that
+   created it; a condition temporary is dropped before the body runs, and a
+   `match` scrutinee temporary lives until the end of the `match`.
+8. A borrow that stays live while a later operand runs is the ordinary borrow
+   conflict (`PACO-E0604`).
+
 ---
 
 ## 3. Ownership, borrowing, and lifetimes
