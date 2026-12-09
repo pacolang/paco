@@ -1352,9 +1352,11 @@ lint = false
 message_template = "`{name}` is private in `{module}`"
 severity = "error"
 explanation = """
-Items are private to their module unless declared `pub`."""
-cause = "A non-`pub` function or type of another module was referenced."
-fix = "Mark the item `pub` in its module, or use a public alternative."
+Items are private to their module unless declared `pub`. Struct fields follow
+the same rule: a field without `pub` can be read, initialized and destructured
+only inside the module that declares the struct."""
+cause = "A non-`pub` function, type or struct field of another module was referenced."
+fix = "Mark the item or field `pub` in its module, or use a public alternative."
 spec_ref = "docs/design/spec.md#13-modules-visibility-and-tooling"
 adr_ref = "docs/design/decisions/0015-modules-and-visibility.md"
 introduced_in = "phase-6"

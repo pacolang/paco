@@ -758,6 +758,14 @@ struct Program {
     /// match the referent, as `match *e` would.
     referent_matches: RefCell<HashSet<*const Expr>>,
     private_imports: HashSet<String>,
+    /// Structs declared by the module being checked; their fields are all
+    /// visible to it.
+    own_structs: HashSet<String>,
+    /// Types the compiler provides (the prelude); their fields are language
+    /// surface, so they stay visible from every module.
+    prelude_types: HashSet<String>,
+    /// Public field names of each struct, by plain and qualified name.
+    pub_fields: HashMap<String, HashSet<String>>,
     instantiations: RefCell<Vec<InstantiationEdge>>,
     instantiation_limits: HashMap<String, usize>,
     bounds: HashMap<String, Vec<(String, Vec<String>)>>,
@@ -1033,6 +1041,10 @@ impl Program {
                     );
                     self.struct_bounds.insert(qualified.clone(), param_bounds(&decl.generics));
                     self.struct_bounds.entry(decl.name.clone()).or_insert_with(|| param_bounds(&decl.generics));
+                    let public: HashSet<String> =
+                        decl.fields.iter().filter(|field| field.is_pub).map(|field| field.name.clone()).collect();
+                    self.pub_fields.insert(qualified.clone(), public.clone());
+                    self.pub_fields.entry(decl.name.clone()).or_insert(public);
                     imported_shapes.insert(qualified);
                 }
                 Item::Enum(decl) if decl.is_pub => {
@@ -1259,6 +1271,7 @@ impl Program {
         let root = Span::new_root(0, 0);
         for name in ["Sender", "Receiver", "JoinHandle", "Arc", "Generator", "Rc", "Cell", "RefCell", "Mutex", "RwLock"]
         {
+            self.prelude_types.insert(name.to_string());
             self.structs.insert(
                 name.to_string(),
                 StructInfo {
@@ -1270,11 +1283,13 @@ impl Program {
             );
         }
         for name in ["SendError", "RecvError", "TcpListener", "TcpStream"] {
+            self.prelude_types.insert(name.to_string());
             self.structs.insert(
                 name.to_string(),
                 StructInfo { generics: Vec::new(), kinds: Vec::new(), fields: Vec::new(), assoc: Vec::new() },
             );
         }
+        self.prelude_types.insert("TaskPanic".to_string());
         self.structs.insert(
             "TaskPanic".to_string(),
             StructInfo {
@@ -2154,6 +2169,11 @@ impl Program {
                             fields,
                             assoc: struct_assoc(decl),
                         },
+                    );
+                    self.own_structs.insert(decl.name.clone());
+                    self.pub_fields.insert(
+                        decl.name.clone(),
+                        decl.fields.iter().filter(|f| f.is_pub).map(|f| f.name.clone()).collect(),
                     );
                     self.struct_bounds.insert(decl.name.clone(), param_bounds(&decl.generics));
                 }
@@ -4796,53 +4816,72 @@ fn bind_pattern_types(
         Pat::Tuple(elements, span) => {
             bind_tuple_pattern(elements, *span, expected, false, program, context, reporter);
         }
-        Pat::Struct { path, fields, rest, span } => {
-            let struct_name = path.join("::");
-            let expected_fields = match expected {
-                Type::Struct(name, _) if name.rsplit("::").next() == path.last().map(String::as_str) => {
-                    instantiated_struct_fields(expected, program, reporter)
-                }
-                _ => None,
-            };
-            let Some(expected_fields) = expected_fields else {
-                if *expected == Type::Error {
-                    // The scrutinee's own error is reported; bind the fields so their uses add none.
-                    for (_, pattern) in fields {
-                        bind_pattern_types(pattern, &Type::Error, program, context, reporter);
-                    }
-                    return;
-                }
-                reporter.push(Diagnostic::error(
-                    "PACO-E0302",
-                    *span,
-                    format!("struct pattern `{struct_name}` does not match {}", expected.name()),
-                ));
-                return;
-            };
-            let expected_fields = named::open_pattern_fields(expected_fields, fields, *span, program, context);
-            for (field, pattern) in fields {
-                let Some(field_ty) = expected_fields.get(field) else {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0311",
-                        pattern_span(pattern),
-                        format!("unknown field `{field}`"),
-                    ));
-                    continue;
-                };
-                bind_pattern_types(pattern, field_ty, program, context, reporter);
+        Pat::Struct { .. } => {
+            bind_struct_pattern_types(pattern, expected, program, context, reporter);
+        }
+    }
+}
+
+fn bind_struct_pattern_types(
+    pattern: &Pat,
+    expected: &Type,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+) {
+    let Pat::Struct { path, fields, rest, span } = pattern else {
+        return;
+    };
+    let (rest, span) = (*rest, *span);
+    let struct_name = path.join("::");
+    let expected_fields = match expected {
+        Type::Struct(name, _) if name.rsplit("::").next() == path.last().map(String::as_str) => {
+            instantiated_struct_fields(expected, program, reporter)
+        }
+        _ => None,
+    };
+    let Some(expected_fields) = expected_fields else {
+        if *expected == Type::Error {
+            // The scrutinee's own error is reported; bind the fields so their uses add none.
+            for (_, pattern) in fields {
+                bind_pattern_types(pattern, &Type::Error, program, context, reporter);
             }
-            if !rest {
-                let mut missing: Vec<&String> =
-                    expected_fields.keys().filter(|name| !fields.iter().any(|(field, _)| field == *name)).collect();
-                missing.sort();
-                if let Some(first) = missing.first() {
-                    reporter.push(Diagnostic::error(
-                        "PACO-E0305",
-                        *span,
-                        format!("struct pattern `{struct_name}` does not mention field `{first}`; list it or add `..`"),
-                    ));
-                }
-            }
+            return;
+        }
+        reporter.push(Diagnostic::error(
+            "PACO-E0302",
+            span,
+            format!("struct pattern `{struct_name}` does not match {}", expected.name()),
+        ));
+        return;
+    };
+    let expected_fields = named::open_pattern_fields(expected_fields, fields, span, program, context);
+    let expected_name = match expected {
+        Type::Struct(name, _) => name.as_str(),
+        _ => "",
+    };
+    for (field, pattern) in fields {
+        let Some(field_ty) = expected_fields.get(field) else {
+            reporter.push(Diagnostic::error("PACO-E0311", pattern_span(pattern), format!("unknown field `{field}`")));
+            continue;
+        };
+        if !field_is_visible(program, expected_name, field) {
+            report_private_field(expected_name, field, pattern_span(pattern), reporter);
+            bind_pattern_types(pattern, &Type::Error, program, context, reporter);
+            continue;
+        }
+        bind_pattern_types(pattern, field_ty, program, context, reporter);
+    }
+    if !rest {
+        let mut missing: Vec<&String> =
+            expected_fields.keys().filter(|name| !fields.iter().any(|(field, _)| field == *name)).collect();
+        missing.sort();
+        if let Some(first) = missing.first() {
+            reporter.push(Diagnostic::error(
+                "PACO-E0305",
+                span,
+                format!("struct pattern `{struct_name}` does not mention field `{first}`; list it or add `..`"),
+            ));
         }
     }
 }
@@ -6094,6 +6133,11 @@ fn infer_struct_literal(
         if !provided.insert(field_name.clone()) {
             reporter.push(Diagnostic::error("PACO-E0311", span, format!("duplicate field `{field_name}`")));
         }
+        if expected_fields.contains_key(field_name) && !field_is_visible(program, name, field_name) {
+            report_private_field(name, field_name, paco_syntax::parse::expr_span(value), reporter);
+            infer_expr(value, program, context, reporter);
+            continue;
+        }
         let Some(expected_ty) = expected_fields.get(field_name) else {
             reporter.push(Diagnostic::error("PACO-E0311", span, format!("unknown field `{field_name}` for `{name}`")));
             infer_expr(value, program, context, reporter);
@@ -6159,12 +6203,31 @@ fn infer_field(
         return Type::Error;
     };
     if let Some(ty) = fields.get(field) {
+        if let Type::Struct(name, _) = &base_ty
+            && !field_is_visible(program, name, field)
+        {
+            report_private_field(name, field, span, reporter);
+            return Type::Error;
+        }
         return named::field_type(base, ty.clone(), field, span, program, context);
     }
     fields.get(field).cloned().unwrap_or_else(|| {
         reporter.push(Diagnostic::error("PACO-E0311", span, format!("unknown field `{field}`")));
         Type::Error
     })
+}
+
+/// Whether the module being checked may name `field`: a field of its own
+/// struct, or a `pub` field of an imported one.
+fn field_is_visible(program: &Program, struct_name: &str, field: &str) -> bool {
+    program.own_structs.contains(struct_name)
+        || program.prelude_types.contains(struct_name)
+        || program.pub_fields.get(struct_name).is_some_and(|fields| fields.contains(field))
+}
+
+fn report_private_field(struct_name: &str, field: &str, span: Span, reporter: &mut Reporter) {
+    let module = struct_name.rsplit_once("::").map_or(struct_name, |(module, _)| module);
+    reporter.push(Diagnostic::error("PACO-E0333", span, format!("field `{field}` is private in `{module}`")));
 }
 
 /// Type-checks `base[index...]`. `[]T`/`&[]T`/`&mut []T` are a compiler-known

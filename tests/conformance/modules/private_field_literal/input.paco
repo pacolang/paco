@@ -1,0 +1,6 @@
+use geo;
+
+fn main() {
+    let p = geo::Point { x: 4 };
+    print("made");
+}
