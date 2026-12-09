@@ -1834,7 +1834,7 @@ fn check_closure(
 /// A closure may run more than once, so it cannot hand a captured value away:
 /// the second run would move a value it no longer owns. Until the closure
 /// redesign (#273) the diagnostic is the existing `use-after-move`; when
-/// ownership errors get numbered codes (#283) it becomes `PACO-E0504`.
+/// ownership errors get numbered codes (#283) it becomes that issue's code.
 fn report_captures_moved_by_the_closure(
     captures: &[LocalId],
     outer: &OwnershipState,
