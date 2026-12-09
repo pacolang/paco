@@ -1,0 +1,22 @@
+use stdlib::io;
+use stdlib::string;
+
+fn main() {
+    match io::read_file(&"no-such-paco-dir/file.txt") {
+        Ok(_) => print("unexpected"),
+        Err(e) => {
+            match e.kind {
+                io::ErrorKind::NotFound => print("not found"),
+                _ => print("other"),
+            }
+            print(e.display().starts_with(&"no-such-paco-dir/file.txt: "));
+        }
+    }
+    match io::write_file(&"no-such-paco-dir/file.txt", &"x") {
+        Ok(_) => print("unexpected"),
+        Err(e) => match e.kind {
+            io::ErrorKind::NotFound => print("write not found"),
+            _ => print("write other"),
+        },
+    }
+}

@@ -1,48 +1,16 @@
 module net;
 
-/// What kind of failure a `NetError` is, as the operating system reports it.
-/// The order matches `KINDS` in the runtime's `net.rs`.
-#[derive(Copy)]
-pub enum ErrorKind {
-    AddrInUse,
-    AddrNotAvailable,
-    PermissionDenied,
-    ConnectionRefused,
-    ConnectionReset,
-    ConnectionAborted,
-    NotConnected,
-    BrokenPipe,
-    TimedOut,
-    InvalidInput,
-    InvalidData,
-    UnexpectedEof,
-    Other,
-}
+use stdlib::io;
 
 /// A failed network operation: its kind, and the operating system's
 /// message, such as `Address in use (os error 98)`.
 pub struct NetError {
-    pub kind: ErrorKind,
+    pub kind: io::ErrorKind,
     pub message: string,
 }
 
 fn error(code: i64) -> NetError {
-    let kind = match rt_net_error_kind(code) {
-        0 => ErrorKind::AddrInUse,
-        1 => ErrorKind::AddrNotAvailable,
-        2 => ErrorKind::PermissionDenied,
-        3 => ErrorKind::ConnectionRefused,
-        4 => ErrorKind::ConnectionReset,
-        5 => ErrorKind::ConnectionAborted,
-        6 => ErrorKind::NotConnected,
-        7 => ErrorKind::BrokenPipe,
-        8 => ErrorKind::TimedOut,
-        9 => ErrorKind::InvalidInput,
-        10 => ErrorKind::InvalidData,
-        11 => ErrorKind::UnexpectedEof,
-        _ => ErrorKind::Other,
-    };
-    NetError { kind: kind, message: rt_net_error_message(code) }
+    NetError { kind: io::error_kind(code), message: io::error_message(code) }
 }
 
 /// Listens for TCP connections on every interface at `port`. Port 0 lets

@@ -594,8 +594,8 @@ const RUNTIME_INTRINSICS: [&str; 37] = [
     "rt_tcp_read",
     "rt_tcp_read_string",
     "rt_tcp_write",
-    "rt_net_error_kind",
-    "rt_net_error_message",
+    "rt_os_error_kind",
+    "rt_os_error_message",
 ];
 
 /// Module-wide data behind panic reports: NUL-terminated file names and
@@ -2314,31 +2314,20 @@ fn compile_builtin_call<M: Module>(
         | "rt_monotonic_ns"
         | "rt_wall_ns"
         | "rt_tcp_port"
-        | "rt_net_error_kind" => {
+        | "rt_os_error_kind" => {
             let next = call_returning(module, builder, &runtime_name, types::I64, &values);
             write_place(builder, destination.expect("returns a value"), next, cx);
         }
-        "bytes_write_string" | "fs_write_string" => {
+        "bytes_write_string" => {
             let written = call_returning(module, builder, &runtime_name, types::I8, &values);
             write_place(builder, destination.expect("returns a value"), written, cx);
         }
-        "rt_wait_fd" => {
+        "rt_wait_fd" | "fs_read_to_string" | "fs_write_string" | "stdin_read_to_string" | "stdin_read_line" => {
             let status = call_returning(module, builder, &runtime_name, types::I32, &values);
             write_place(builder, destination.expect("returns a value"), status, cx);
         }
-        "string_char_at"
-        | "string_byte_at"
-        | "string_slice_utf8"
-        | "fs_read_to_string"
-        | "stdin_read_to_string"
-        | "stdin_read_line"
-        | "string_from_bytes"
-        | "string_parse_float"
-        | "rt_tcp_listen"
-        | "rt_tcp_accept"
-        | "rt_tcp_read"
-        | "rt_tcp_read_string"
-        | "rt_tcp_write" => {
+        "string_char_at" | "string_byte_at" | "string_slice_utf8" | "string_from_bytes" | "string_parse_float"
+        | "rt_tcp_listen" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string" | "rt_tcp_write" => {
             compile_enum_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
         }
         "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => call_void(module, builder, &runtime_name, &values),

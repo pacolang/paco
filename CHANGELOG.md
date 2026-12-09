@@ -50,6 +50,13 @@ language and the toolchain do as a whole is in the README and
 
 ### Changed
 
+- `io::IoError` carries `kind: io::ErrorKind`, the OS `message` and the
+  `path`; `io::ErrorKind` is now the one error-kind enum, shared with
+  `stdlib::net`, and `IoError::display()` renders `<path>: <message>`.
+  `io::read_file`, `write_file`, `read_stdin` and `read_line` report the
+  real kind and message instead of a fixed sentence
+  ([#253](https://github.com/pacolang/paco/issues/253)).
+
 - A numeric literal takes its type from its context (`x + 1` with `x: i32`),
   and is `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`
   ([#182](https://github.com/pacolang/paco/issues/182)).

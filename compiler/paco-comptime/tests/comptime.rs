@@ -35,7 +35,8 @@ fn mutex_update_runs_its_closure_on_the_value_inside_comptime() {
 
 #[test]
 fn file_io_inside_comptime_is_rejected() {
-    let error = run(r#"fn main() { comptime { fs_read_to_string(&"x") }; }"#).unwrap_err();
+    let error =
+        run(r#"fn main() { comptime { let mut out: string = ""; fs_read_to_string(&"x", &mut out); }; }"#).unwrap_err();
     assert!(error.contains("file I/O"), "{error}");
     assert!(error.contains("not allowed inside `comptime`"), "{error}");
 }
@@ -44,8 +45,8 @@ fn file_io_inside_comptime_is_rejected() {
 fn writing_a_file_or_reading_stdin_inside_comptime_is_rejected() {
     for (call, what) in [
         (r#"fs_write_string(&"x", &"y")"#, "file I/O"),
-        ("stdin_read_to_string()", "reading stdin"),
-        ("stdin_read_line()", "reading stdin"),
+        (r#"let mut out: string = ""; stdin_read_to_string(&mut out)"#, "reading stdin"),
+        (r#"let mut out: string = ""; stdin_read_line(&mut out)"#, "reading stdin"),
     ] {
         let error = run(&format!("fn main() {{ comptime {{ {call} }}; }}")).unwrap_err();
         assert!(error.contains(what), "{error}");

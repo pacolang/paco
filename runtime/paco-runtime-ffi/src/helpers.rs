@@ -3,6 +3,8 @@ use std::ffi::c_void;
 use paco_runtime::text;
 use std::io::Write;
 
+use crate::os_error::{INVALID_PATH, INVALID_UTF8, code_of};
+
 /// A Paco `string` or `[]byte` descriptor. A *valid* one has `len <= 0`, or
 /// `ptr` pointing to `len` initialized bytes that nothing writes during the
 /// call it is passed to.
@@ -380,37 +382,44 @@ pub unsafe extern "C" fn paco_string_hash(s: *const PacoStr) -> u64 {
     text::hash_bytes(unsafe { (*s).bytes() })
 }
 
+/// Reads the file at `path` into `out` as UTF-8. Returns 0, or an error code
+/// (`INVALID_PATH`, `INVALID_UTF8` or the OS error) when it fails.
+///
 /// # Safety
 /// `path` must point to a valid `PacoStr` and `out` to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_fs_read_to_string(path: *const PacoStr, out: *mut PacoStr) -> i32 {
     // SAFETY: the caller guarantees `path` points to a valid `PacoStr`.
-    let Ok(path) = std::str::from_utf8(unsafe { (*path).bytes() }) else { return 0 };
+    let Ok(path) = std::str::from_utf8(unsafe { (*path).bytes() }) else { return INVALID_PATH as i32 };
     if path.contains('\0') {
-        return 0;
+        return INVALID_PATH as i32;
     }
     match std::fs::read(path) {
         Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => {
             // SAFETY: the caller guarantees `out` points to writable `PacoStr`
             // storage, which nothing else refers to during this call.
             write_str(unsafe { &mut *out }, &bytes);
-            1
+            0
         }
-        _ => 0,
+        Ok(_) => INVALID_UTF8 as i32,
+        Err(error) => code_of(&error) as i32,
     }
 }
 
 /// Writes `contents` to the file at `path`, creating it or replacing what it
-/// held. Returns 1, or 0 when the path isn't valid or the write fails.
+/// held. Returns 0, or an error code (`INVALID_PATH` or the OS error).
 ///
 /// # Safety
 /// `path` and `contents` must point to valid `PacoStr`s.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn paco_fs_write_string(path: *const PacoStr, contents: *const PacoStr) -> u8 {
+pub unsafe extern "C" fn paco_fs_write_string(path: *const PacoStr, contents: *const PacoStr) -> i32 {
     // SAFETY: the caller guarantees both point to valid `PacoStr`s.
     let (path, contents) = unsafe { ((*path).bytes(), (*contents).bytes()) };
-    let Ok(path) = std::str::from_utf8(path) else { return 0 };
-    u8::from(!path.contains('\0') && std::fs::write(path, contents).is_ok())
+    let Ok(path) = std::str::from_utf8(path) else { return INVALID_PATH as i32 };
+    if path.contains('\0') {
+        return INVALID_PATH as i32;
+    }
+    std::fs::write(path, contents).map_or_else(|error| code_of(&error) as i32, |()| 0)
 }
 
 /// # Safety

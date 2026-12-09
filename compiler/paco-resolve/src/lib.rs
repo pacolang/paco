@@ -80,8 +80,8 @@ const PRELUDE_VALUES: &[&str] = &[
     "rt_tcp_read",
     "rt_tcp_read_string",
     "rt_tcp_write",
-    "rt_net_error_kind",
-    "rt_net_error_message",
+    "rt_os_error_kind",
+    "rt_os_error_message",
 ];
 
 pub fn resolve_module(module: &Module, reporter: &mut Reporter) -> Result<(), ResolveError> {
