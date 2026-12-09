@@ -230,40 +230,19 @@ mod tests {
     fn the_deadline_kills_a_child_the_program_started() {
         use std::time::Instant;
 
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("child.pid");
-        let mut command = shell(&format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()));
+        // `sleep` inherits the shell's stdout and stderr, and `run_with_timeout`
+        // joins its reader threads: those cannot reach EOF while a descendant
+        // holds the pipes. A prompt return therefore proves the group kill
+        // reached the grandchild. Polling the pid afterwards only observes pid
+        // reuse, which made this case flaky on a busy runner.
+        let started = Instant::now();
+        let mut command = shell("sleep 30 & wait");
         let result = run_with_timeout(&mut command, b"", Duration::from_secs(1)).unwrap();
-        assert!(result.timed_out);
-        let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        // The kill is asynchronous for a grandchild: its parent (the shell)
-        // is gone, so init reaps it. A zombie is already dead, but `kill(0)`
-        // still sees it; wait for the process to leave the process table.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while process_is_running(pid) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(!process_is_running(pid), "the program's child {pid} outlived the deadline");
-    }
-
-    /// Whether `pid` is a running process rather than absent or a zombie.
-    #[cfg(unix)]
-    fn process_is_running(pid: i32) -> bool {
-        #[cfg(target_os = "linux")]
-        {
-            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
-            // `pid (name) state ...`: the state follows the parenthesised name.
-            stat.rsplit_once(") ").and_then(|(_, rest)| rest.chars().next()).is_some_and(|state| state != 'Z')
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().ok().is_some_and(
-                |output| {
-                    let state = String::from_utf8_lossy(&output.stdout);
-                    !state.trim().is_empty() && !state.trim_start().starts_with('Z')
-                },
-            )
-        }
+        assert!(result.timed_out, "the deadline must end the program");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "a grandchild kept the program's output pipe open past the deadline"
+        );
     }
 
     /// A `sh` command; the Windows tests above use `cmd` directly.
