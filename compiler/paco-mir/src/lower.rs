@@ -351,6 +351,27 @@ impl<'a> TypeRegistry<'a> {
                 name if self.enums.contains_key(name) => Type::Enum(name.to_string(), Vec::new()),
                 _ => Type::Unknown,
             },
+            // A type from another module, written `module::Type`; the
+            // registry indexes imported public types under that qualified
+            // name.
+            Ty::Path(path, _) => {
+                let key = path.join("::");
+                if self.structs.contains_key(&key) {
+                    Type::Struct(key, Vec::new())
+                } else if self.enums.contains_key(&key) {
+                    Type::Enum(key, Vec::new())
+                } else if let Some(name) = path.last() {
+                    if self.structs.contains_key(name) {
+                        Type::Struct(name.clone(), Vec::new())
+                    } else if self.enums.contains_key(name) {
+                        Type::Enum(name.clone(), Vec::new())
+                    } else {
+                        Type::Unknown
+                    }
+                } else {
+                    Type::Unknown
+                }
+            }
             Ty::Slice(inner, _) => Type::Slice(Box::new(self.resolve_ty_identity_with_generics(inner, generics))),
             Ty::Borrow { mutable, ty, .. } => {
                 Type::Borrow { mutable: *mutable, ty: Box::new(self.resolve_ty_identity_with_generics(ty, generics)) }

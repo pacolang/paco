@@ -1,0 +1,15 @@
+use stdlib::io;
+
+enum AppError {
+    Io(io::IoError),
+}
+
+fn describe(e: AppError) -> string {
+    match e {
+        AppError::Io(error) => "I/O error",
+    }
+}
+
+fn main() {
+    print("hi");
+}

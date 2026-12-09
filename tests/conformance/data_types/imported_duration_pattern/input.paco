@@ -1,0 +1,15 @@
+use stdlib::time;
+
+enum Wait {
+    For(time::Duration),
+}
+
+fn millis(wait: Wait) -> i64 {
+    match wait {
+        Wait::For(duration) => duration.as_millis() as i64,
+    }
+}
+
+fn main() {
+    print(millis(Wait::For(time::Duration::millis(5 as u64))));
+}
