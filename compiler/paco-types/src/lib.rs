@@ -1212,6 +1212,7 @@ impl Program {
         self.register_prelude_pointer_builtins();
         self.register_prelude_tcp();
         self.register_prelude_handle_methods();
+        self.register_prelude_task_panic_methods();
         self.register_shared_cell("Rc", "get", None, true);
         self.register_shared_cell("Arc", "get", None, true);
         self.register_shared_cell("Cell", "get", Some("set"), false);
@@ -1256,7 +1257,6 @@ impl Program {
     /// The prelude's built-in generic handle types and its field-less
     /// error/network types.
     fn register_prelude_structs(&mut self) {
-        let root = Span::new_root(0, 0);
         for name in ["Sender", "Receiver", "JoinHandle", "Arc", "Generator", "Rc", "Cell", "RefCell", "Mutex", "RwLock"]
         {
             self.structs.insert(
@@ -1277,12 +1277,7 @@ impl Program {
         }
         self.structs.insert(
             "TaskPanic".to_string(),
-            StructInfo {
-                generics: Vec::new(),
-                kinds: Vec::new(),
-                fields: vec![("message".to_string(), Ty::Path(vec!["string".to_string()], root), root)],
-                assoc: Vec::new(),
-            },
+            StructInfo { generics: Vec::new(), kinds: Vec::new(), fields: Vec::new(), assoc: Vec::new() },
         );
     }
 
@@ -1889,6 +1884,22 @@ impl Program {
                 extern_abi: None,
             },
         );
+        // `for value in rx` drives the receiver through `next`, as the spec's
+        // channel example does; `recv`'s `Err` (the channel is closed and
+        // empty) is the iterator's `None`.
+        self.methods.insert(
+            ("Receiver".to_string(), "next".to_string()),
+            FunctionSig {
+                generics: Vec::new(),
+                params: Vec::new(),
+                body_params: vec![Type::Struct("Receiver".to_string(), vec![Type::Generic("T".to_string())])],
+                return_ty: Type::Enum("Option".to_string(), vec![Type::Generic("T".to_string())]),
+                receiver: Some(Receiver { mutable: true }),
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
         self.methods.insert(
             ("JoinHandle".to_string(), "join".to_string()),
             FunctionSig {
@@ -1912,6 +1923,23 @@ impl Program {
                 params: Vec::new(),
                 body_params: vec![Type::Struct("Generator".to_string(), vec![Type::Generic("T".to_string())])],
                 return_ty: Type::Enum("Option".to_string(), vec![Type::Generic("T".to_string())]),
+                receiver: Some(Receiver { mutable: false }),
+                requires_unsafe: false,
+                requires_comptime: false,
+                extern_abi: None,
+            },
+        );
+    }
+
+    /// A `TaskPanic` is read through this method, never through its field.
+    fn register_prelude_task_panic_methods(&mut self) {
+        self.methods.insert(
+            ("TaskPanic".to_string(), "message".to_string()),
+            FunctionSig {
+                generics: Vec::new(),
+                params: Vec::new(),
+                body_params: vec![Type::Struct("TaskPanic".to_string(), Vec::new())],
+                return_ty: Type::String,
                 receiver: Some(Receiver { mutable: false }),
                 requires_unsafe: false,
                 requires_comptime: false,

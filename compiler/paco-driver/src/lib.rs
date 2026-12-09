@@ -3022,7 +3022,7 @@ fn locate_method_name(source: &str, receiver_end: usize, call_end: usize, method
 
 /// A discovered `_test.paco` file's own `#[test]`- (or `#[bench]`-) marked
 /// case, once its compiled binary has run: `message` is `None` for a pass,
-/// and the panic message (`TaskPanic.message`, already isolated per spawned
+/// and the panic message (`TaskPanic.message()`, already isolated per spawned
 /// task by the runtime) for a failure. `detail` is what a passing benchmark
 /// measured, empty for a test.
 struct TestCaseReport {
@@ -3187,7 +3187,7 @@ fn synthesize_bench_main(names: &[String]) -> String {
              match h{index}.join() {{\n        \
                  Result::Ok(_) => {{}},\n        \
                  Result::Err(e) => {{\n            \
-                     print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message));\n            \
+                     print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message()));\n            \
                      failures = failures + 1;\n        \
                  }},\n    \
              }}\n"
@@ -3232,7 +3232,7 @@ fn synthesize_test_main(names: &[String], should_panic: &[String]) -> String {
             format!(
                 "Result::Ok(_) => print(\"PACO_TEST {name} PASS\"),\n        \
                  Result::Err(e) => {{\n            \
-                     print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message));\n            \
+                     print(string_concat(&\"PACO_TEST {name} FAIL \", &e.message()));\n            \
                      failures = failures + 1;\n        \
                  }},\n"
             )
