@@ -170,6 +170,18 @@ pub(crate) fn write_str(out: &mut PacoStr, bytes: &[u8]) {
     out.len = bytes.len() as i64;
 }
 
+/// Writes into a `&mut string` the caller owns: the old value is dropped, as
+/// an assignment would, before the new one is stored. The runtime's other
+/// `out` parameters are uninitialized, so they keep using [`write_str`].
+pub(crate) fn write_owned_str(out: &mut PacoStr, bytes: &[u8]) {
+    if !out.ptr.is_null() {
+        // SAFETY: a `&mut string` out parameter holds a live runtime string;
+        // this call replaces it exactly once.
+        unsafe { paco_free(out.ptr.cast_mut().cast()) };
+    }
+    write_str(out, bytes);
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_print_int(value: i64) {
     print_line(text::int_to_string(value).as_bytes());
@@ -398,7 +410,7 @@ pub unsafe extern "C" fn paco_fs_read_to_string(path: *const PacoStr, out: *mut 
         Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => {
             // SAFETY: the caller guarantees `out` points to writable `PacoStr`
             // storage, which nothing else refers to during this call.
-            write_str(unsafe { &mut *out }, &bytes);
+            write_owned_str(unsafe { &mut *out }, &bytes);
             0
         }
         Ok(_) => INVALID_UTF8 as i32,

@@ -5,7 +5,7 @@
 use std::io::Read;
 use std::sync::Mutex;
 
-use crate::helpers::{PacoStr, write_str};
+use crate::helpers::{PacoStr, write_owned_str};
 use crate::os_error::{INVALID_UTF8, code_of};
 
 /// Bytes read from stdin past the last line `paco_stdin_read_line` returned.
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn paco_stdin_read_to_string(out: *mut PacoStr) -> i32 {
         Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => {
             // SAFETY: the caller guarantees `out` points to writable `PacoStr`
             // storage, which nothing else refers to during this call.
-            write_str(unsafe { &mut *out }, &bytes);
+            write_owned_str(unsafe { &mut *out }, &bytes);
             0
         }
         Ok(_) => INVALID_UTF8 as i32,
@@ -136,6 +136,6 @@ pub unsafe extern "C" fn paco_stdin_read_line(out: *mut PacoStr) -> i32 {
     }
     // SAFETY: the caller guarantees `out` points to writable `PacoStr`
     // storage, which nothing else refers to during this call.
-    write_str(unsafe { &mut *out }, &line);
+    write_owned_str(unsafe { &mut *out }, &line);
     0
 }
