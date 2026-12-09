@@ -20,7 +20,7 @@ use paco_diag::{Diagnostic, Reporter, Severity};
 use paco_span::{SourceMap, Span};
 use paco_syntax::{
     ast::{AttributeArg, Expr, FnDecl, Item, Literal, Module, Ty, UsePathKind},
-    lex::{Token, TokenKind, lex},
+    lex::{Token, TokenKind, lex, lex_with_comments},
     parse::{expr_span, parse_module},
 };
 
@@ -1196,11 +1196,18 @@ fn parse_source(
 ) -> Result<(Module, Vec<(String, Span)>), String> {
     let file_id = sources.add_file(path.display().to_string(), source);
     let source_ref = sources.source(file_id).unwrap_or("");
-    let tokens = lex(source_ref, file_id, reporter);
+    let (tokens, comments) = lex_with_comments(source_ref, file_id, reporter);
     if reporter.has_errors() {
         return Err(reporter.emit_to_string(sources));
     }
     let mut module = parse_module(&tokens, reporter).map_err(|_| reporter.emit_to_string(sources))?;
+    for span in paco_syntax::doc_comments::misplaced_doc_comments(&module, source_ref, &comments) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0116",
+            span,
+            "a `///` comment must document an item, field, variant or method",
+        ));
+    }
     if reporter.has_errors() {
         return Err(reporter.emit_to_string(sources));
     }
@@ -2085,17 +2092,40 @@ fn format_file(file: PathBuf, write: bool) -> Result<DriverOutput, String> {
     let source_ref = sources.source(file_id).unwrap_or("");
     let mut reporter = Reporter::new();
 
-    let tokens = lex(source_ref, file_id, &mut reporter);
+    let (tokens, comments) = lex_with_comments(source_ref, file_id, &mut reporter);
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
 
     let module = parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
+    for span in paco_syntax::doc_comments::misplaced_doc_comments(&module, source_ref, &comments) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0116",
+            span,
+            "a `///` comment must document an item, field, variant or method",
+        ));
+    }
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
 
-    let formatted = paco_syntax::fmt::format_module(&module, Some(source_ref));
+    let mut formatted = paco_syntax::fmt::format_module_with_comments(&module, source_ref, &comments);
+
+    // Never emit output the parser cannot read: a formatter gap falls back to
+    // the source, which parsed above, rather than writing broken code.
+    let mut valid = Reporter::new();
+    let (formatted_tokens, _) = lex_with_comments(&formatted, file_id, &mut valid);
+    if valid.has_errors() || parse_module(&formatted_tokens, &mut valid).is_err() {
+        formatted = source_ref.to_string();
+    }
+
+    let mut check = Reporter::new();
+    let (_, output_comments) = lex_with_comments(&formatted, file_id, &mut check);
+    let before: Vec<&str> = comments.iter().map(|comment| comment.text.as_str()).collect();
+    let after: Vec<&str> = output_comments.iter().map(|comment| comment.text.as_str()).collect();
+    if before != after {
+        return Err(format!("internal error: formatter would change comments in {}", file.display()));
+    }
 
     if write {
         fs::write(&file, &formatted).map_err(|error| format!("failed to write `{}`: {error}", file.display()))?;
@@ -2172,12 +2202,19 @@ fn check_program_at(file: PathBuf, use_resolution_dir: Option<PathBuf>) -> Resul
     let source = sources.source(file_id).unwrap_or("");
     let mut reporter = Reporter::new();
 
-    let tokens = lex(source, file_id, &mut reporter);
+    let (tokens, comments) = lex_with_comments(source, file_id, &mut reporter);
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }
 
     let module = parse_module(&tokens, &mut reporter).map_err(|_| emit(&reporter, &sources))?;
+    for span in paco_syntax::doc_comments::misplaced_doc_comments(&module, source, &comments) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0116",
+            span,
+            "a `///` comment must document an item, field, variant or method",
+        ));
+    }
     if reporter.has_errors() {
         return Err(emit(&reporter, &sources));
     }

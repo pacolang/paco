@@ -54,6 +54,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Changed
 
+- `paco fmt` keeps every comment: line, block and `///` doc comments are
+  reinserted at the node they preceded or trailed, formatting is idempotent,
+  and a `///` anywhere but directly above a declaration is `PACO-E0116`.
+  Trailing commas in call arguments are accepted so commented argument lists
+  format cleanly ([#294](https://github.com/pacolang/paco/issues/294)).
 - `io::IoError` carries `kind: io::ErrorKind`, the OS `message` and the
   `path`; `io::ErrorKind` is now the one error-kind enum, shared with
   `stdlib::net`, and `IoError::display()` renders `<path>: <message>`.

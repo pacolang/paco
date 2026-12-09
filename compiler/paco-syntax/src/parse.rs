@@ -1307,7 +1307,7 @@ impl Parser<'_, '_> {
                 self.advance();
             }
             args.push(self.expr()?);
-            if !self.matches(TokenKind::Comma) {
+            if !self.matches(TokenKind::Comma) || self.check(TokenKind::RightParen) {
                 break;
             }
         }

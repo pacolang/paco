@@ -112,8 +112,30 @@ impl Token {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CommentKind {
+    Line,
+    Block,
+    Doc,
+}
+
+/// A comment the lexer found, with the exact source text (only a line
+/// comment's trailing whitespace is trimmed).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Comment {
+    pub kind: CommentKind,
+    pub text: String,
+    pub span: Span,
+}
+
+/// Lexes `source`, returning the tokens and the comments separately. The
+/// parser's token stream contains no comments; the formatter puts them back.
+pub fn lex_with_comments(source: &str, file_id: FileId, reporter: &mut Reporter) -> (Vec<Token>, Vec<Comment>) {
+    Lexer { source, file_id, reporter, tokens: Vec::new(), comments: Vec::new(), offset: 0 }.run()
+}
+
 pub fn lex(source: &str, file_id: FileId, reporter: &mut Reporter) -> Vec<Token> {
-    Lexer { source, file_id, reporter, tokens: Vec::new(), offset: 0 }.run()
+    lex_with_comments(source, file_id, reporter).0
 }
 
 struct Lexer<'a, 'reporter> {
@@ -121,16 +143,17 @@ struct Lexer<'a, 'reporter> {
     file_id: FileId,
     reporter: &'reporter mut Reporter,
     tokens: Vec<Token>,
+    comments: Vec<Comment>,
     offset: usize,
 }
 
 impl Lexer<'_, '_> {
-    fn run(mut self) -> Vec<Token> {
+    fn run(mut self) -> (Vec<Token>, Vec<Comment>) {
         while !self.is_at_end() {
             self.scan_token();
         }
         self.tokens.push(Token::new(TokenKind::Eof, "", Span::new(self.file_id, self.offset, self.offset)));
-        self.tokens
+        (self.tokens, self.comments)
     }
 
     fn scan_token(&mut self) {
@@ -205,8 +228,8 @@ impl Lexer<'_, '_> {
             '^' if self.match_char('=') => self.push(TokenKind::CaretEqual, start),
             '^' => self.push(TokenKind::Caret, start),
             '~' => self.push(TokenKind::Tilde, start),
-            '/' if self.match_char('/') => self.skip_line_comment(),
-            '/' if self.match_char('*') => self.skip_block_comment(start),
+            '/' if self.match_char('/') => self.line_comment(start),
+            '/' if self.match_char('*') => self.block_comment(start),
             '/' if self.match_char('=') => self.push(TokenKind::SlashEqual, start),
             '/' => self.push(TokenKind::Slash, start),
             '"' => self.string(start),
@@ -418,17 +441,26 @@ impl Lexer<'_, '_> {
         self.push(TokenKind::Char, start);
     }
 
-    fn skip_line_comment(&mut self) {
+    fn line_comment(&mut self, start: usize) {
         while !self.is_at_end() && self.peek() != Some('\n') {
             self.advance();
         }
+        let text = self.source[start..self.offset].trim_end();
+        let kind =
+            if text.starts_with("///") && !text.starts_with("////") { CommentKind::Doc } else { CommentKind::Line };
+        self.comments.push(Comment { kind, text: text.to_string(), span: Span::new(self.file_id, start, self.offset) });
     }
 
-    fn skip_block_comment(&mut self, start: usize) {
+    fn block_comment(&mut self, start: usize) {
         while !self.is_at_end() {
             if self.peek() == Some('*') && self.peek_next() == Some('/') {
                 self.advance();
                 self.advance();
+                self.comments.push(Comment {
+                    kind: CommentKind::Block,
+                    text: self.source[start..self.offset].to_string(),
+                    span: Span::new(self.file_id, start, self.offset),
+                });
                 return;
             }
             self.advance();
