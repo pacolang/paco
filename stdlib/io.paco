@@ -1,41 +1,126 @@
 module io;
 
+/// Why an I/O operation failed, shared by `stdlib::io` and `stdlib::net`.
+/// The order matches the runtime's `KINDS` in `paco-runtime-ffi`'s
+/// `os_error.rs`.
+#[derive(Copy)]
+pub enum ErrorKind {
+    NotFound,
+    PermissionDenied,
+    AlreadyExists,
+    IsADirectory,
+    AddrInUse,
+    AddrNotAvailable,
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionAborted,
+    NotConnected,
+    BrokenPipe,
+    TimedOut,
+    InvalidInput,
+    InvalidData,
+    UnexpectedEof,
+    Other,
+}
+
+/// A failed I/O operation: its kind, the operating system's message and the
+/// path it was given, when it had one.
 pub struct IoError {
+    pub kind: ErrorKind,
     pub message: string,
+    pub path: Option<string>,
+
+    /// `<path>: <message>` when the operation had a path, `<message>`
+    /// otherwise.
+    pub fn display(&self) -> string {
+        let message = string_concat(&self.message, &"");
+        match &self.path {
+            Option::Some(path) => string_concat(&path, &string_concat(&": ", &message)),
+            Option::None => message,
+        }
+    }
+}
+
+/// The kind of the runtime's error code.
+pub fn error_kind(code: i64) -> ErrorKind {
+    match rt_os_error_kind(code) {
+        0 => ErrorKind::NotFound,
+        1 => ErrorKind::PermissionDenied,
+        2 => ErrorKind::AlreadyExists,
+        3 => ErrorKind::IsADirectory,
+        4 => ErrorKind::AddrInUse,
+        5 => ErrorKind::AddrNotAvailable,
+        6 => ErrorKind::ConnectionRefused,
+        7 => ErrorKind::ConnectionReset,
+        8 => ErrorKind::ConnectionAborted,
+        9 => ErrorKind::NotConnected,
+        10 => ErrorKind::BrokenPipe,
+        11 => ErrorKind::TimedOut,
+        12 => ErrorKind::InvalidInput,
+        13 => ErrorKind::InvalidData,
+        14 => ErrorKind::UnexpectedEof,
+        _ => ErrorKind::Other,
+    }
+}
+
+/// The message the runtime keeps for an error code.
+pub fn error_message(code: i64) -> string {
+    rt_os_error_message(code)
+}
+
+fn with_path(code: i32, path: &string) -> IoError {
+    IoError {
+        kind: error_kind(code as i64),
+        message: error_message(code as i64),
+        path: Option::Some(string_concat(path, &""))
+    }
+}
+
+fn without_path(code: i32) -> IoError {
+    IoError { kind: error_kind(code as i64), message: error_message(code as i64), path: Option::None }
 }
 
 pub fn read_file(path: &string) -> Result<string, IoError> {
-    match fs_read_to_string(path) {
-        Some(content) => Result::Ok(content),
-        None => Result::Err(IoError { message: "failed to read file" })
+    let mut content: string = "";
+    let code = fs_read_to_string(path, &mut content);
+    if code == 0 {
+        Result::Ok(content)
+    } else {
+        Result::Err(with_path(code, path))
     }
 }
 
 /// Writes `contents` to the file at `path`, creating it or replacing what it
 /// held.
 pub fn write_file(path: &string, contents: &string) -> Result<(), IoError> {
-    if fs_write_string(path, contents) {
+    let code = fs_write_string(path, contents);
+    if code == 0 {
         Result::Ok(())
     } else {
-        Result::Err(IoError { message: "failed to write file" })
+        Result::Err(with_path(code, path))
     }
 }
 
 /// The rest of stdin, up to the end of input.
 pub fn read_stdin() -> Result<string, IoError> {
-    match stdin_read_to_string() {
-        Some(content) => Result::Ok(content),
-        None => Result::Err(IoError { message: "failed to read stdin" })
+    let mut content: string = "";
+    let code = stdin_read_to_string(&mut content);
+    if code == 0 {
+        Result::Ok(content)
+    } else {
+        Result::Err(without_path(code))
     }
 }
 
 /// The next line of stdin without its `\n` or `\r\n`, or `None` at the end
 /// of input.
 pub fn read_line() -> Result<Option<string>, IoError> {
-    match stdin_read_line() {
-        Some(line) => Result::Ok(without_newline(line)),
-        None => Result::Err(IoError { message: "failed to read stdin" })
+    let mut line: string = "";
+    let code = stdin_read_line(&mut line);
+    if code != 0 {
+        return Result::Err(without_path(code));
     }
+    Result::Ok(without_newline(line))
 }
 
 /// `line` without the one `\n` that `stdin_read_line` ends every line with;

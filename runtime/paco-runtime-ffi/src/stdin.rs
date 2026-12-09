@@ -5,7 +5,8 @@
 use std::io::Read;
 use std::sync::Mutex;
 
-use crate::helpers::{PacoStr, write_str};
+use crate::helpers::{PacoStr, write_owned_str};
+use crate::os_error::{INVALID_UTF8, code_of};
 
 /// Bytes read from stdin past the last line `paco_stdin_read_line` returned.
 /// It is never locked across a read, which may suspend the task.
@@ -93,8 +94,8 @@ fn read_line() -> std::io::Result<Vec<u8>> {
     }
 }
 
-/// Reads the rest of stdin into `out`. Returns 1, or 0 when reading fails or
-/// the input isn't UTF-8.
+/// Reads the rest of stdin into `out`. Returns 0, or `INVALID_UTF8` when the
+/// input isn't UTF-8, or the OS error when reading fails.
 ///
 /// # Safety
 /// `out` must point to writable memory.
@@ -104,33 +105,37 @@ pub unsafe extern "C" fn paco_stdin_read_to_string(out: *mut PacoStr) -> i32 {
         Ok(bytes) if std::str::from_utf8(&bytes).is_ok() => {
             // SAFETY: the caller guarantees `out` points to writable `PacoStr`
             // storage, which nothing else refers to during this call.
-            write_str(unsafe { &mut *out }, &bytes);
-            1
+            write_owned_str(unsafe { &mut *out }, &bytes);
+            0
         }
-        _ => 0,
+        Ok(_) => INVALID_UTF8 as i32,
+        Err(error) => code_of(&error) as i32,
     }
 }
 
 /// Reads the next line of stdin into `out`, ending in exactly one `\n`: a
 /// `\r\n` becomes `\n`, and a last line without one gets it. At the end of
-/// input `out` is the empty string. Returns 1, or 0 when reading fails or the
-/// line isn't UTF-8.
+/// input `out` is the empty string. Returns 0, or `INVALID_UTF8` when the
+/// line isn't UTF-8, or the OS error when reading fails.
 ///
 /// # Safety
 /// `out` must point to writable memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn paco_stdin_read_line(out: *mut PacoStr) -> i32 {
-    let Ok(mut line) = read_line() else { return 0 };
+    let mut line = match read_line() {
+        Ok(line) => line,
+        Err(error) => return code_of(&error) as i32,
+    };
     if !line.is_empty() {
         let terminator = if line.ends_with(b"\r\n") { 2 } else { usize::from(line.ends_with(b"\n")) };
         line.truncate(line.len() - terminator);
         line.push(b'\n');
     }
     if std::str::from_utf8(&line).is_err() {
-        return 0;
+        return INVALID_UTF8 as i32;
     }
     // SAFETY: the caller guarantees `out` points to writable `PacoStr`
     // storage, which nothing else refers to during this call.
-    write_str(unsafe { &mut *out }, &line);
-    1
+    write_owned_str(unsafe { &mut *out }, &line);
+    0
 }

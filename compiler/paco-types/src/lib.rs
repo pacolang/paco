@@ -1703,18 +1703,19 @@ impl Program {
 
     fn register_prelude_runtime_builtins(&mut self) {
         let string_ref = Type::Borrow { mutable: false, ty: Box::new(Type::String) };
-        let optional_string = Type::Enum("Option".to_string(), vec![Type::String]);
+        let string_mut = Type::Borrow { mutable: true, ty: Box::new(Type::String) };
         let u64_ty = Type::Int(IntWidth::U64);
+        let i32_ty = Type::Int(IntWidth::I32);
         let safe_builtins = [
             ("stderr_write", vec![Type::String], Type::Unit),
             ("rt_sleep_ns", vec![u64_ty.clone()], Type::Unit),
             ("rt_monotonic_ns", Vec::new(), u64_ty.clone()),
             ("rt_wall_ns", Vec::new(), u64_ty),
-            ("rt_exit", vec![Type::Int(IntWidth::I32)], Type::Unit),
-            ("fs_read_to_string", vec![string_ref.clone()], optional_string.clone()),
-            ("fs_write_string", vec![string_ref.clone(), string_ref], Type::Bool),
-            ("stdin_read_to_string", Vec::new(), optional_string.clone()),
-            ("stdin_read_line", Vec::new(), optional_string),
+            ("rt_exit", vec![i32_ty.clone()], Type::Unit),
+            ("fs_read_to_string", vec![string_ref.clone(), string_mut.clone()], i32_ty.clone()),
+            ("fs_write_string", vec![string_ref.clone(), string_ref], i32_ty.clone()),
+            ("stdin_read_to_string", vec![string_mut.clone()], i32_ty.clone()),
+            ("stdin_read_line", vec![string_mut], i32_ty),
         ];
         for (name, params, return_ty) in safe_builtins {
             self.functions.insert(
@@ -1814,8 +1815,8 @@ impl Program {
     }
 
     /// The TCP intrinsics `stdlib::net` wraps. A fallible one returns
-    /// `Result<T, i64>`, whose error is a code `rt_net_error_kind` and
-    /// `rt_net_error_message` describe.
+    /// `Result<T, i64>`, whose error is a code `rt_os_error_kind` and
+    /// `rt_os_error_message` describe.
     fn register_prelude_tcp(&mut self) {
         let listener = Type::Struct("TcpListener".to_string(), Vec::new());
         let stream = Type::Struct("TcpStream".to_string(), Vec::new());
@@ -1830,8 +1831,8 @@ impl Program {
             ("rt_tcp_read", vec![borrow(&stream), i64_ty.clone()], or_code(bytes.clone())),
             ("rt_tcp_read_string", vec![borrow(&stream), i64_ty.clone()], or_code(Type::String)),
             ("rt_tcp_write", vec![borrow(&stream), borrow(&bytes)], or_code(Type::Unit)),
-            ("rt_net_error_kind", vec![i64_ty.clone()], i64_ty.clone()),
-            ("rt_net_error_message", vec![i64_ty], Type::String),
+            ("rt_os_error_kind", vec![i64_ty.clone()], i64_ty.clone()),
+            ("rt_os_error_message", vec![i64_ty], Type::String),
         ];
         for (name, params, return_ty) in builtins {
             self.functions.insert(
@@ -4939,7 +4940,7 @@ fn bind_enum_pattern_types(
         return;
     };
     // The segment before the variant names the enum; any before it name its
-    // module, as in `net::ErrorKind::AddrInUse`.
+    // module, as in `io::ErrorKind::AddrInUse`.
     let short_name = enum_name.rsplit("::").next().unwrap_or(enum_name);
     if path.len() >= 2 && path[path.len() - 2] != short_name {
         reporter.push(Diagnostic::error("PACO-E0302", span, format!("enum pattern does not match `{enum_name}`")));

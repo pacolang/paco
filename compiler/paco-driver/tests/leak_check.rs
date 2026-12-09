@@ -48,6 +48,7 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
             || test.kind != TestKind::Run
             || test.signal.is_some()
             || matches!(test.status, GoldenStatus::Skipped { .. })
+            || test.platform_skip().is_some()
         {
             continue;
         }

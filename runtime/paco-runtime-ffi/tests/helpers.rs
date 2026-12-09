@@ -228,13 +228,13 @@ fn read_to_string_rejects_invalid_utf8_and_missing_files() {
     // writable local, and `show` frees the one string a successful read
     // allocates; failed reads allocate none.
     unsafe {
-        assert_eq!(paco_fs_read_to_string(&str_of(path), &mut out), 1);
+        assert_eq!(paco_fs_read_to_string(&str_of(path), &mut out), 0);
         let mut text = String::new();
         show(&mut text, out);
         assert_eq!(text, "olá\n");
-        assert_eq!(paco_fs_read_to_string(&str_of(bad.to_str().unwrap().as_bytes()), &mut out), 0);
-        assert_eq!(paco_fs_read_to_string(&str_of(dir.join("none").to_str().unwrap().as_bytes()), &mut out), 0);
-        assert_eq!(paco_fs_read_to_string(&str_of(b"a\0b"), &mut out), 0);
+        assert_eq!(paco_fs_read_to_string(&str_of(bad.to_str().unwrap().as_bytes()), &mut out), -2);
+        assert_ne!(paco_fs_read_to_string(&str_of(dir.join("none").to_str().unwrap().as_bytes()), &mut out), 0);
+        assert_eq!(paco_fs_read_to_string(&str_of(b"a\0b"), &mut out), -5);
     }
 }
 
@@ -246,13 +246,13 @@ fn write_string_creates_or_replaces_a_file_and_rejects_bad_paths() {
     let path = file.to_str().unwrap().as_bytes();
     // SAFETY: every argument is `str_of` over a live byte string.
     unsafe {
-        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("first, longer".as_bytes())), 1);
-        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("olá".as_bytes())), 1);
+        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("first, longer".as_bytes())), 0);
+        assert_eq!(paco_fs_write_string(&str_of(path), &str_of("olá".as_bytes())), 0);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "olá");
         let missing = dir.join("none").join("out.txt");
-        assert_eq!(paco_fs_write_string(&str_of(missing.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
-        assert_eq!(paco_fs_write_string(&str_of(dir.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
-        assert_eq!(paco_fs_write_string(&str_of(b"a\0b"), &str_of(b"x")), 0);
+        assert_ne!(paco_fs_write_string(&str_of(missing.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
+        assert_ne!(paco_fs_write_string(&str_of(dir.to_str().unwrap().as_bytes()), &str_of(b"x")), 0);
+        assert_eq!(paco_fs_write_string(&str_of(b"a\0b"), &str_of(b"x")), -5);
     }
 }
 

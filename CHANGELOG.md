@@ -43,6 +43,10 @@ language and the toolchain do as a whole is in the README and
 - `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
   `T` has the trait's methods, and a method call on it goes through a vtable
   ([#176](https://github.com/pacolang/paco/issues/176)).
+- `#[derive(Clone)]` and `#[derive(Eq)]`, which generate the methods field by
+  field for structs and variant by variant for enums; `Vec<T>` gained
+  `clone` and `eq` so a derived clone/equality can hold one
+  ([#178](https://github.com/pacolang/paco/issues/178)).
 - `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
   channel closes, and `TaskPanic::message()` is the one way to read a task's
   panic message — both as spec §8 and `AGENTS.md` already showed
@@ -55,6 +59,12 @@ language and the toolchain do as a whole is in the README and
   and a `///` anywhere but directly above a declaration is `PACO-E0116`.
   Trailing commas in call arguments are accepted so commented argument lists
   format cleanly ([#294](https://github.com/pacolang/paco/issues/294)).
+- `io::IoError` carries `kind: io::ErrorKind`, the OS `message` and the
+  `path`; `io::ErrorKind` is now the one error-kind enum, shared with
+  `stdlib::net`, and `IoError::display()` renders `<path>: <message>`.
+  `io::read_file`, `write_file`, `read_stdin` and `read_line` report the
+  real kind and message instead of a fixed sentence
+  ([#253](https://github.com/pacolang/paco/issues/253)).
 
 - A numeric literal takes its type from its context (`x + 1` with `x: i32`),
   and is `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`

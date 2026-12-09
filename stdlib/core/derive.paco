@@ -22,3 +22,99 @@ pub comptime fn derive_display(t: type) -> Code {
         }
     }
 }
+
+/// `#[derive(Clone)]`: field by field for a struct, variant by variant for an
+/// enum. A field whose type has no `clone` is a normal unresolved-method error
+/// at the generated call.
+pub comptime fn derive_clone(t: type) -> Code {
+    if is_enum(t) {
+        let mut arms: Vec<Code> = Vec::new();
+        for v in variants_of(t) {
+            let mut binds: Vec<Code> = Vec::new();
+            let mut copies: Vec<Code> = Vec::new();
+            for f in v.fields {
+                let name = string_concat(&"a", &f.name);
+                binds.push(Code::ident(name.clone()));
+                copies.push(quote { #(Code::ident(name)).clone() });
+            }
+            let pattern = if binds.len() == 0 {
+                quote { #(t)::#(&v.name) }
+            } else {
+                quote { #(t)::#(&v.name)(#(&binds)) }
+            };
+            let body = if copies.len() == 0 {
+                quote { #(t)::#(&v.name) }
+            } else {
+                quote { #(t)::#(&v.name)(#(&copies)) }
+            };
+            arms.push(quote { #(pattern) => #(body) });
+        }
+        quote { methods #(t) { pub fn clone(&self) -> #(t) { match self { #(&arms) } } } }
+    } else {
+        let mut fields: Vec<Code> = Vec::new();
+        for f in fields_of(t) {
+            fields.push(quote { #(&f.name): self.#(&f.name).clone() });
+        }
+        quote { methods #(t) { pub fn clone(&self) -> #(t) { #(t) { #(&fields) } } } }
+    }
+}
+
+/// `#[derive(Eq)]`: every struct field compared with `==`, and every pair of
+/// enum variants compared by name before their fields. Two different variants
+/// are never equal.
+pub comptime fn derive_eq(t: type) -> Code {
+    if is_enum(t) {
+        let mut arms: Vec<Code> = Vec::new();
+        for v in variants_of(t) {
+            let mut binds: Vec<Code> = Vec::new();
+            for f in v.fields {
+                binds.push(Code::ident(string_concat(&"a", &f.name)));
+            }
+            let pattern = if binds.len() == 0 {
+                quote { #(t)::#(&v.name) }
+            } else {
+                quote { #(t)::#(&v.name)(#(&binds)) }
+            };
+            let mut inner: Vec<Code> = Vec::new();
+            for w in variants_of(t) {
+                let mut other_binds: Vec<Code> = Vec::new();
+                for f in w.fields {
+                    other_binds.push(Code::ident(string_concat(&"b", &f.name)));
+                }
+                let other_pattern = if other_binds.len() == 0 {
+                    quote { #(t)::#(&w.name) }
+                } else {
+                    quote { #(t)::#(&w.name)(#(&other_binds)) }
+                };
+                let body = if v.name != w.name {
+                    quote { false }
+                } else if v.fields.len() == 0 {
+                    quote { true }
+                } else {
+                    let mut comparisons: Vec<Code> = Vec::new();
+                    for f in v.fields {
+                        comparisons.push(quote {
+                            #(Code::ident(string_concat(&"a", &f.name)))
+                                == #(Code::ident(string_concat(&"b", &f.name)))
+                        });
+                    }
+                    Code::join(comparisons, " && ")
+                };
+                inner.push(quote { #(other_pattern) => #(body) });
+            }
+            arms.push(quote { #(pattern) => match other { #(&inner) } });
+        }
+        quote { methods #(t) { pub fn eq(&self, other: #(t)) -> bool { match self { #(&arms) } } } }
+    } else {
+        let mut comparisons: Vec<Code> = Vec::new();
+        for f in fields_of(t) {
+            comparisons.push(quote { self.#(&f.name) == other.#(&f.name) });
+        }
+        let body = if comparisons.len() == 0 {
+            quote { true }
+        } else {
+            Code::join(comparisons, " && ")
+        };
+        quote { methods #(t) { pub fn eq(&self, other: #(t)) -> bool { #(body) } } }
+    }
+}

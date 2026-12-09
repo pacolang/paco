@@ -1,11 +1,12 @@
+use stdlib::io;
 use stdlib::net;
 
 fn describe(result: Result<net::Listener, net::NetError>) {
     match result {
         Ok(_) => print("listening"),
         Err(e) => match e.kind {
-            net::ErrorKind::AddrInUse => print("address in use"),
-            net::ErrorKind::InvalidInput => print("invalid input: " + e.message),
+            io::ErrorKind::AddrInUse => print("address in use"),
+            io::ErrorKind::InvalidInput => print("invalid input: " + e.message),
             _ => print(e.message),
         },
     }

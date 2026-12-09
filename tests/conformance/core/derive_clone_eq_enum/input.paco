@@ -1,0 +1,16 @@
+#[derive(Clone, Eq)]
+enum Shape {
+    Dot,
+    Line(i64),
+    Text(string),
+}
+
+fn main() {
+    let a = Shape::Line(3);
+    let b = a.clone();
+    print(a == b);
+    print(Shape::Dot == Shape::Dot);
+    print(Shape::Dot == Shape::Line(1));
+    print(Shape::Text("hi") == Shape::Text("hi"));
+    print(Shape::Text("hi") == Shape::Text("ho"));
+}

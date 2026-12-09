@@ -13,7 +13,7 @@ use paco_runtime_ffi::{PacoStr, paco_free, paco_rt_init, paco_stdin_read_line, p
 fn read(entry: unsafe extern "C" fn(*mut PacoStr) -> i32) -> String {
     let mut out = PacoStr { ptr: std::ptr::null(), len: 0 };
     // SAFETY: `out` is a writable local.
-    if unsafe { entry(&mut out) } == 0 {
+    if unsafe { entry(&mut out) } != 0 {
         return "failed".to_string();
     }
     // SAFETY: a successful read leaves `out` a live runtime string of `len`
