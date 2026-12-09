@@ -808,11 +808,10 @@ fn param_bounds<'p>(params: impl IntoIterator<Item = &'p ast::GenericParam>) -> 
         .collect()
 }
 
-/// Whether `ty` satisfies `trait_name`. Primitives satisfy the operator
-/// traits natively (FP8 has none); other types satisfy a declared trait
-/// structurally, by having all of its methods.
-/// Whether values of `ty` are duplicated rather than moved. `generic_copy`
-/// says which type parameters in scope are bounded by `Copy`.
+/// Whether values of `ty` are duplicated rather than moved. One predicate for
+/// every phase: `copy_types` names the user types that derive `Copy` and the
+/// type parameters in scope that are bounded by it. A `&mut T` is not `Copy`;
+/// an `extern "C"` function pointer is.
 fn is_copy_type(ty: &Type, copy_types: &HashSet<String>, generic_copy: &dyn Fn(&str) -> bool) -> bool {
     match ty {
         Type::Int(_)
@@ -823,6 +822,8 @@ fn is_copy_type(ty: &Type, copy_types: &HashSet<String>, generic_copy: &dyn Fn(&
         | Type::Never
         | Type::Borrow { mutable: false, .. }
         | Type::RawPointer { .. }
+        | Type::TypeValue(_)
+        | Type::Code
         | Type::Dim(_)
         | Type::Pack(_)
         | Type::Spread(_)
@@ -833,10 +834,21 @@ fn is_copy_type(ty: &Type, copy_types: &HashSet<String>, generic_copy: &dyn Fn(&
             copy_types.contains(name) && args.iter().all(|arg| is_copy_type(arg, copy_types, generic_copy))
         }
         Type::Generic(name) => generic_copy(name),
+        Type::Fn(_, _, extern_abi, _) => extern_abi.is_some(),
         _ => false,
     }
 }
 
+/// The shared `Copy` predicate for code that has no generic bounds of its own:
+/// `copy_types` holds every user type that derives `Copy` and every type
+/// parameter bounded by it.
+pub fn is_copy(ty: &Type, copy_types: &HashSet<String>) -> bool {
+    is_copy_type(ty, copy_types, &|name| copy_types.contains(name))
+}
+
+/// Whether `ty` satisfies `trait_name`. Primitives satisfy the operator traits
+/// natively (FP8 has none); other types satisfy a declared trait structurally,
+/// by having all of its methods.
 fn satisfies(ty: &Type, trait_name: &str, program: &Program, context: Option<&FunctionContext<'_>>) -> bool {
     if trait_name == "Copy" {
         let bounded = |name: &str| {

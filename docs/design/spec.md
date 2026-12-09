@@ -202,12 +202,13 @@ free. The following are `Copy`:
 - shared borrows `&T` — a view is just an address
 - raw pointers `*const T`, `*mut T`
 - tuples and arrays whose elements are all `Copy`
+- `Option<T>` and `Result<T, E>` when their contents are `Copy`; both derive it
 
 The following are **not** `Copy`, and move:
 
 - `string`, `StringBuf`, `Vec<T>`, `[]T` — they own a heap buffer
 - `&mut T` — duplicating a unique borrow would break the aliasing rule outright
-- every user-defined `struct` and `enum`, **by default**
+- every other user-defined `struct` and `enum`, **by default**
 
 A user type opts in with `#[derive(Copy)]`, which the compiler accepts only when
 every field is itself `Copy`. The default is move because copying is a cost, and

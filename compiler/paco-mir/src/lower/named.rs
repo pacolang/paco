@@ -513,7 +513,7 @@ impl<'a> Lowerer<'a> {
                 self.push(Statement::Assign(Place::Local(borrow), Rvalue::Ref { mutable: false, place }));
                 Operand::Copy(Place::Local(borrow))
             }
-            _ if is_copy(receiver_ty) => Operand::Copy(place),
+            _ if self.is_copy(receiver_ty) => Operand::Copy(place),
             _ => Operand::Move(place),
         };
         let rvalue = if method == "assume_dims" {
@@ -524,7 +524,7 @@ impl<'a> Lowerer<'a> {
         self.push(Statement::Assign(Place::Local(out), rvalue));
         self.finish_current(Terminator::Goto(join));
         self.switch_to(join);
-        if is_copy(&result_ty) { Operand::Copy(Place::Local(out)) } else { Operand::Move(Place::Local(out)) }
+        if self.is_copy(&result_ty) { Operand::Copy(Place::Local(out)) } else { Operand::Move(Place::Local(out)) }
     }
 
     fn dim_error(

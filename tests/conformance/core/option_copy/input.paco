@@ -1,0 +1,11 @@
+fn main() {
+    let a: Option<i64> = Some(1);
+    let b = a;
+    print(a.unwrap_or(0));
+    print(b.unwrap_or(0));
+
+    let c: Result<i64, i64> = Ok(2);
+    let d = c;
+    print(c.unwrap_or(0));
+    print(d.unwrap_or(0));
+}

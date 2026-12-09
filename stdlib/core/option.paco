@@ -1,5 +1,6 @@
 module core;
 
+#[derive(Copy)]
 pub enum Option<T> {
     Some(T),
     None,
