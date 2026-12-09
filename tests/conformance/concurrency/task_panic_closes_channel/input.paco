@@ -18,6 +18,6 @@ fn main() {
     print(total);
     match producer.join() {
         Ok(value) => print("ok"),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 }

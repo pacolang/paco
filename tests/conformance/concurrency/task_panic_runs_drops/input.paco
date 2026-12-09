@@ -31,7 +31,7 @@ fn main() {
     let handle = spawn work(1);
     match handle.join() {
         Ok(value) => print(value),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
     print("still running");
 }

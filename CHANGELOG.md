@@ -43,6 +43,10 @@ language and the toolchain do as a whole is in the README and
 - `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
   `T` has the trait's methods, and a method call on it goes through a vtable
   ([#176](https://github.com/pacolang/paco/issues/176)).
+- `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
+  channel closes, and `TaskPanic::message()` is the one way to read a task's
+  panic message — both as spec §8 and `AGENTS.md` already showed
+  ([#264](https://github.com/pacolang/paco/issues/264)).
 
 ### Changed
 
