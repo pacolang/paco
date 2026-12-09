@@ -1,0 +1,19 @@
+enum Status {
+    Ok,
+    Failed,
+}
+
+fn half(n: i64) -> Result<i64, string> {
+    if n % 2 == 0 {
+        Ok(n / 2)
+    } else {
+        Err("odd")
+    }
+}
+
+fn main() {
+    match half(4) {
+        Ok(n) => print(n),
+        Err(e) => print(e),
+    }
+}

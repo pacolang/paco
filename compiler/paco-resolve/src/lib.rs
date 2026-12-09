@@ -88,6 +88,102 @@ pub fn resolve_module(module: &Module, reporter: &mut Reporter) -> Result<(), Re
     resolve_module_with_imports(module, &HashSet::new(), reporter)
 }
 
+const RESERVED_PRELUDE_NAMES: &[&str] = &["Ok", "Err", "Some", "None"];
+
+fn check_reserved_name(name: &str, span: Span, reporter: &mut Reporter) {
+    if RESERVED_PRELUDE_NAMES.contains(&name) {
+        reporter.push(Diagnostic::error(
+            "PACO-E0379",
+            span,
+            format!("`{name}` is a prelude name used in patterns and by `?`; choose another name"),
+        ));
+    }
+}
+
+fn check_reserved_pattern(pattern: &Pat, reporter: &mut Reporter) {
+    match pattern {
+        Pat::Ident(name, span) | Pat::Binding { name, span, .. } => check_reserved_name(name, *span, reporter),
+        Pat::Or(alternatives, _) | Pat::Tuple(alternatives, _) => {
+            for alternative in alternatives {
+                check_reserved_pattern(alternative, reporter);
+            }
+        }
+        Pat::Enum { fields, .. } => {
+            for field in fields {
+                check_reserved_pattern(field, reporter);
+            }
+        }
+        Pat::Struct { fields, .. } => {
+            for (_, field) in fields {
+                check_reserved_pattern(field, reporter);
+            }
+        }
+        Pat::Reference { pattern, .. } => check_reserved_pattern(pattern, reporter),
+        Pat::Range { start, end, .. } => {
+            check_reserved_pattern(start, reporter);
+            check_reserved_pattern(end, reporter);
+        }
+        Pat::Wildcard(_) | Pat::Literal(_, _) | Pat::Splice(..) => {}
+    }
+}
+
+/// Reports every declaration that takes one of the four names reserved for
+/// the prelude's `Option`/`Result` variants.
+fn check_reserved_declarations(module: &Module, reporter: &mut Reporter) {
+    for item in &module.items {
+        match item {
+            Item::Fn(function) => {
+                check_reserved_name(&function.name, function.span, reporter);
+            }
+            Item::Const(decl) => check_reserved_name(&decl.name, decl.span, reporter),
+            Item::Struct(decl) => {
+                check_reserved_name(&decl.name, decl.span, reporter);
+                for param in &decl.generics {
+                    check_reserved_name(&param.name, param.span, reporter);
+                }
+            }
+            Item::Enum(decl) => {
+                check_reserved_name(&decl.name, decl.span, reporter);
+                for param in &decl.generics {
+                    check_reserved_name(&param.name, param.span, reporter);
+                }
+                let prelude_enum = match decl.name.as_str() {
+                    "Option" => decl.variants.iter().map(|variant| variant.name.as_str()).eq(["Some", "None"]),
+                    "Result" => decl.variants.iter().map(|variant| variant.name.as_str()).eq(["Ok", "Err"]),
+                    _ => false,
+                };
+                for variant in &decl.variants {
+                    if !prelude_enum {
+                        check_reserved_name(&variant.name, variant.span, reporter);
+                    }
+                }
+            }
+            Item::Trait(decl) => {
+                check_reserved_name(&decl.name, decl.span, reporter);
+                for param in &decl.generics {
+                    check_reserved_name(&param.name, param.span, reporter);
+                }
+                for method in &decl.methods {
+                    for param in &method.generics {
+                        check_reserved_name(&param.name, param.span, reporter);
+                    }
+                }
+            }
+            Item::Methods(block) => {
+                for param in &block.generics {
+                    check_reserved_name(&param.name, param.span, reporter);
+                }
+            }
+            Item::Extern(block) => {
+                for function in &block.functions {
+                    check_reserved_name(&function.name, function.span, reporter);
+                }
+            }
+            Item::Use(_) => {}
+        }
+    }
+}
+
 /// Same as [`resolve_module`], but `imported_names` (qualified or bare
 /// function names) are also treated as known.
 pub fn resolve_module_with_imports(
@@ -95,6 +191,7 @@ pub fn resolve_module_with_imports(
     imported_names: &HashSet<String>,
     reporter: &mut Reporter,
 ) -> Result<(), ResolveError> {
+    check_reserved_declarations(module, reporter);
     let mut functions = module
         .items
         .iter()
@@ -109,6 +206,11 @@ pub fn resolve_module_with_imports(
     for item in &module.items {
         if let Item::Extern(block) = item {
             functions.extend(block.functions.iter().map(|function| function.name.clone()));
+        }
+        if let Item::Enum(decl) = item {
+            // A bare variant name is a constructor, like `Ok(..)`: the type
+            // checker resolves which enum declares it.
+            functions.extend(decl.variants.iter().map(|variant| variant.name.clone()));
         }
     }
     functions.extend(imported_names.iter().cloned());
@@ -222,6 +324,14 @@ impl Resolver<'_, '_> {
     }
 
     fn function(&mut self, function: &FnDecl, owner_params: &[GenericParam]) {
+        if let Some(reporter) = self.reporter.as_deref_mut() {
+            for param in &function.generics {
+                check_reserved_name(&param.name, param.span, reporter);
+            }
+        }
+        for param in &function.params {
+            self.reserve_pattern(&param.pattern);
+        }
         let const_params =
             owner_params.iter().chain(&function.generics).filter(|param| param.is_const() || param.is_dim());
         self.scopes = vec![const_params.map(|param| (param.name.clone(), None)).collect()];
@@ -251,7 +361,17 @@ impl Resolver<'_, '_> {
         if let Some(value) = &statement.value {
             self.expr(value);
         }
+        self.reserve_pattern(&statement.pattern);
         self.bind_pattern(&statement.pattern, None, &mut HashMap::new());
+    }
+
+    /// A `let` binding, parameter or closure parameter cannot take a reserved
+    /// prelude name. Match patterns are not checked: `None` there is the
+    /// prelude variant, not a new binding.
+    fn reserve_pattern(&mut self, pattern: &Pat) {
+        if let Some(reporter) = self.reporter.as_deref_mut() {
+            check_reserved_pattern(pattern, reporter);
+        }
     }
 
     fn ident(&mut self, name: &str, span: Span) {
@@ -328,6 +448,7 @@ impl Resolver<'_, '_> {
             Expr::Closure { params, body, .. } => {
                 self.scopes.push(Scope::new());
                 for param in params {
+                    self.reserve_pattern(&param.pattern);
                     self.bind_pattern(&param.pattern, None, &mut HashMap::new());
                 }
                 self.expr(body);
@@ -351,6 +472,9 @@ impl Resolver<'_, '_> {
                         Expr::Assign { target, value, .. } => {
                             self.expr(value);
                             if let Expr::Ident(name, span) = target.as_ref() {
+                                if let Some(reporter) = self.reporter.as_deref_mut() {
+                                    check_reserved_name(name, *span, reporter);
+                                }
                                 self.bind(name, *span, None, &mut HashMap::new());
                             }
                         }

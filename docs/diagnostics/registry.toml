@@ -1388,6 +1388,18 @@ introduced_in = "phase-6"
 status = "active"
 lint = false
 
+[E0379]
+message_template = "`{name}` is a prelude name used in patterns and by `?`; choose another name"
+severity = "error"
+explanation = """
+`Ok`, `Err`, `Some` and `None` appear in patterns and behind `?`, where a reader cannot be expected to look for a local redefinition. A declaration that would shadow one of them — an item, enum variant, type parameter or local binding — is rejected. The names stay free after a dot or a path (a field, a method, a module name)."""
+cause = "An item, enum variant, type parameter or binding used one of the four prelude names."
+fix = "Choose a different name for the declaration."
+spec_ref = "docs/design/spec.md#13-modules-visibility-and-tooling"
+introduced_in = "phase-13"
+status = "active"
+lint = false
+
 [E0381]
 message_template = "cannot assign to `{name}` inside a closure: the closure holds a copy"
 severity = "error"

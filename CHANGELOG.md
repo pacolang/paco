@@ -6,6 +6,17 @@ Every notable change to paco is recorded here. The format follows
 covers the compiler, the runtime and the standard library; `paco --version`
 prints it.
 
+## [Unreleased]
+
+### Fixed
+
+- `Ok`, `Err`, `Some` and `None` are reserved: an enum variant, item, type
+  parameter or local binding cannot redeclare them, so a user `Ok` variant no
+  longer takes over every `Ok(..)` in the module (`PACO-E0379`). A wrong
+  number of arguments to a variant is reported at the call, with the
+  declaration as a secondary label
+  ([#266](https://github.com/pacolang/paco/issues/266)).
+
 ## [0.1.0-beta.1] - 2026-12-09
 
 The first release. The entries below are the changes made for it under the

@@ -1,0 +1,8 @@
+enum Reply {
+    Done(i64),
+}
+
+fn main() {
+    let x = Reply::Done();
+    print(1);
+}

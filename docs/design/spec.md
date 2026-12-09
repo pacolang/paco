@@ -1632,6 +1632,9 @@ A prelude name may be shadowed by a module-level declaration, and the local
 definition wins without a warning. The exception is the operator traits:
 shadowing `Add` does not change what `+` means, because the operator binds to the
 prelude trait rather than to whatever `Add` currently names. See RFC 0022.
+`Ok`, `Err`, `Some` and `None` are reserved wherever a bare name is looked up
+as a value or a type: an item, enum variant, type parameter or local binding
+cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
 
 ### Tooling
 
