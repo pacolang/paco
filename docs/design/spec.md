@@ -141,8 +141,9 @@ value is fixed when it is evaluated.
 2. A call evaluates the callee, then the receiver, then the arguments left to
    right. A `&mut self` receiver's place is evaluated first, but its borrow
    starts at the call, so `v.push(v.len())` is accepted.
-3. `place = value` evaluates the sub-expressions of `place` (an index, a
-   receiver), then `value`, then stores. `place op= value` evaluates those
+3. `place = value` evaluates the place's sub-expressions and the value before
+   storing. The index of an indexed place runs before the value; a field or
+   local target's value runs first. `place op= value` evaluates the place's
    sub-expressions once, then `value`, then reads the place, applies the
    operator and stores.
 4. A struct, enum or union literal evaluates its field expressions in the
