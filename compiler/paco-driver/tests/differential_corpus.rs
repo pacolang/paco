@@ -107,7 +107,7 @@ fn associated_constructor() {
 fn enum_match() {
     assert_run_matches_release_llvm(
         "enum_match",
-        "enum Maybe { Some(i64), None } fn main() { let value: Maybe = Maybe::Some(41); let result: i64 = match value { Maybe::Some(x) => x + 1, Maybe::None => 0, }; print(result) }",
+        "enum Maybe { Present(i64), Nothing } fn main() { let value: Maybe = Maybe::Present(41); let result: i64 = match value { Maybe::Present(x) => x + 1, Maybe::Nothing => 0, }; print(result) }",
     );
 }
 
@@ -116,7 +116,7 @@ fn enum_match() {
 fn if_let_else() {
     assert_run_matches_release_llvm(
         "if_let_else",
-        "enum Maybe { Some(i64), None } fn main() { let value: Maybe = Maybe::Some(7); if let Maybe::Some(x) = value { print(x) } else { print(0) } }",
+        "enum Maybe { Present(i64), Nothing } fn main() { let value: Maybe = Maybe::Present(7); if let Maybe::Present(x) = value { print(x) } else { print(0) } }",
     );
 }
 
@@ -125,7 +125,7 @@ fn if_let_else() {
 fn while_let() {
     assert_run_matches_release_llvm(
         "while_let",
-        "enum Maybe { Some(i64), None } fn next(value: i64) -> Maybe { if value > 0 { Maybe::Some(value) } else { Maybe::None } } fn main() { let mut current: i64 = 3; while let Maybe::Some(n) = next(current) { print(n); current = current - 1 } }",
+        "enum Maybe { Present(i64), Nothing } fn next(value: i64) -> Maybe { if value > 0 { Maybe::Present(value) } else { Maybe::Nothing } } fn main() { let mut current: i64 = 3; while let Maybe::Present(n) = next(current) { print(n); current = current - 1 } }",
     );
 }
 

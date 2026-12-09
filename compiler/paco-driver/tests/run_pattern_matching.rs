@@ -6,13 +6,13 @@ use crate::scratch::write_temp_paco;
 #[test]
 fn run_matches_enum_variant_payload() {
     let source = r#"
-enum Maybe { Some(i64), None }
+enum Maybe { Present(i64), Nothing }
 
 fn main() {
-    let value: Maybe = Maybe::Some(41);
+    let value: Maybe = Maybe::Present(41);
     let result: i64 = match value {
-        Maybe::Some(x) => x + 1,
-        Maybe::None => 0,
+        Maybe::Present(x) => x + 1,
+        Maybe::Nothing => 0,
     };
     print(result)
 }
@@ -47,11 +47,11 @@ fn main() {
 #[test]
 fn run_executes_if_let_else() {
     let source = r#"
-enum Maybe { Some(i64), None }
+enum Maybe { Present(i64), Nothing }
 
 fn main() {
-    let value: Maybe = Maybe::Some(7);
-    if let Maybe::Some(x) = value {
+    let value: Maybe = Maybe::Present(7);
+    if let Maybe::Present(x) = value {
         print(x)
     } else {
         print(0)
@@ -69,19 +69,19 @@ fn main() {
 #[test]
 fn run_executes_while_let_until_pattern_miss() {
     let source = r#"
-enum Maybe { Some(i64), None }
+enum Maybe { Present(i64), Nothing }
 
 fn next(value: i64) -> Maybe {
     if value > 0 {
-        Maybe::Some(value)
+        Maybe::Present(value)
     } else {
-        Maybe::None
+        Maybe::Nothing
     }
 }
 
 fn main() {
     let mut current: i64 = 3;
-    while let Maybe::Some(n) = next(current) {
+    while let Maybe::Present(n) = next(current) {
         print(n);
         current = current - 1
     }
