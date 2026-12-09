@@ -161,6 +161,8 @@ struct Program {
     test_asserts: HashSet<String>,
     /// User types marked `#[derive(Copy)]`, by plain and qualified name.
     copy_types: HashSet<String>,
+    /// User types declaring `fn drop(&mut self)`, by plain and qualified name.
+    drop_types: HashSet<String>,
     /// Each owner's generic parameters bounded by `Copy`.
     copy_params: HashMap<String, Vec<String>>,
     expr_types: Rc<HashMap<*const Expr, paco_types::Type>>,
@@ -213,6 +215,13 @@ impl Program {
             self.copy_types.insert(plain.to_string());
         }
         self.copy_params.entry(name.to_string()).or_default().extend(ast::bounded_by(generics, "Copy"));
+    }
+
+    fn note_drop(&mut self, name: &str, plain: &str, methods: &[FnDecl]) {
+        if methods.iter().any(|method| method.name == "drop") {
+            self.drop_types.insert(name.to_string());
+            self.drop_types.insert(plain.to_string());
+        }
     }
 
     fn note_tangent(&mut self, name: &str, decl: &paco_syntax::ast::StructDecl) {
@@ -276,6 +285,7 @@ impl Program {
                 Item::Struct(decl) => {
                     let name = key(&decl.name);
                     self.note_copy(&name, &decl.name, &decl.attrs, &decl.generics);
+                    self.note_drop(&name, &decl.name, &decl.methods);
                     self.note_tangent(&name, decl);
                     self.type_params.insert(name.clone(), paco_syntax::ast::generic_names(&decl.generics));
                     for field in &decl.fields {
@@ -288,6 +298,7 @@ impl Program {
                 Item::Enum(decl) => {
                     let name = key(&decl.name);
                     self.note_copy(&name, &decl.name, &decl.attrs, &decl.generics);
+                    self.note_drop(&name, &decl.name, &decl.methods);
                     self.type_params.insert(name.clone(), paco_syntax::ast::generic_names(&decl.generics));
                     for variant in &decl.variants {
                         let fields = match &variant.fields {
@@ -304,6 +315,10 @@ impl Program {
                 Item::Methods(block) => {
                     if let Some(name) = type_name(&block.target) {
                         let name = key(&name);
+                        if block.methods.iter().any(|method| method.name == "drop") {
+                            self.drop_types.insert(name.clone());
+                            self.drop_types.insert(type_name(&block.target).unwrap_or_default());
+                        }
                         self.copy_params
                             .entry(name.clone())
                             .or_default()
@@ -340,6 +355,7 @@ impl Program {
                         continue;
                     }
                     self.note_copy(&name, &decl.name, &decl.attrs, &decl.generics);
+                    self.note_drop(&name, &decl.name, &decl.methods);
                     self.note_tangent(&name, decl);
                     self.note_tangent(&decl.name, decl);
                     self.type_params.insert(name.clone(), paco_syntax::ast::generic_names(&decl.generics));
@@ -363,6 +379,7 @@ impl Program {
                         continue;
                     }
                     self.note_copy(&name, &decl.name, &decl.attrs, &decl.generics);
+                    self.note_drop(&name, &decl.name, &decl.methods);
                     self.type_params.insert(name.clone(), paco_syntax::ast::generic_names(&decl.generics));
                     for variant in &decl.variants {
                         let fields = match &variant.fields {
@@ -386,6 +403,10 @@ impl Program {
                 Item::Methods(block) => {
                     if let Some(name) = type_name(&block.target) {
                         let qualified = key(&name);
+                        if block.methods.iter().any(|method| method.name == "drop") {
+                            self.drop_types.insert(name.clone());
+                            self.drop_types.insert(qualified.clone());
+                        }
                         for method in &block.methods {
                             self.methods
                                 .entry((name.clone(), method.name.clone()))
@@ -714,7 +735,13 @@ impl Owner {
 struct BorrowBinding {
     owner: Owner,
     mutable: bool,
-    last_use: usize,
+    /// Where the borrow was taken, for the "first borrow is here" label.
+    created_at: Span,
+    /// The last use of the binding that holds the borrow, as a source span.
+    /// Zero (start 0) means the holder is never used again, so the borrow is
+    /// already dead; `usize::MAX` marks a temporary that stays live through
+    /// the expression that created it.
+    last_use: Span,
     local_escape: bool,
     field_path: Option<Vec<String>>,
 }
@@ -733,9 +760,12 @@ struct OwnershipState {
     /// which is unordered. Needed to emit destructor calls in reverse
     /// declaration order (spec.md's RAII drop-order requirement).
     scope_order: Vec<Vec<LocalId>>,
+    /// The source span of each scope, parallel to `scopes`, so a "dropped
+    /// here" label can point at the end of the owner's scope.
+    scope_spans: Vec<Span>,
     reachable: bool,
     current_statement: usize,
-    last_uses: Vec<HashMap<LocalId, usize>>,
+    last_uses: Vec<HashMap<LocalId, Span>>,
     temporary_borrows: Vec<BorrowBinding>,
     /// Scope-stack depth (`scopes.len()`) at each enclosing loop's entry, so
     /// `break`/`continue` only drop locals declared inside that loop body.
@@ -761,6 +791,7 @@ impl OwnershipState {
             locals,
             scopes: Vec::new(),
             scope_order: Vec::new(),
+            scope_spans: Vec::new(),
             reachable: true,
             current_statement: 0,
             last_uses: Vec::new(),
@@ -774,14 +805,16 @@ impl OwnershipState {
 }
 
 impl OwnershipState {
-    fn push_scope(&mut self) {
+    fn push_scope(&mut self, span: Span) {
         self.scopes.push(HashMap::new());
         self.scope_order.push(Vec::new());
+        self.scope_spans.push(span);
     }
 
     fn pop_scope(&mut self) {
         self.scopes.pop();
         self.scope_order.pop();
+        self.scope_spans.pop();
     }
 
     fn define(&mut self, pattern: &Pat, copy: bool, ty: Option<Ty>) {
@@ -823,6 +856,18 @@ impl OwnershipState {
         self.scopes.iter_mut().rev().find_map(|scope| scope.get_mut(&id))
     }
 
+    /// The span of the scope that owns `id`, whose end is where the binding is
+    /// dropped.
+    fn binding_scope_span(&self, id: Option<LocalId>) -> Option<Span> {
+        let id = id?;
+        self.scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, scope)| scope.contains_key(&id))
+            .and_then(|(index, _)| self.scope_spans.get(index).copied())
+    }
+
     fn get(&self, expr: &Expr) -> Option<&BindingState> {
         self.binding_by_id(self.id(expr))
     }
@@ -839,7 +884,7 @@ fn check_function(function: &FnDecl, self_ty: Option<&str>, program: &Program, r
         copy_names.extend(program.copy_params.get(owner).into_iter().flatten().cloned());
     }
     let mut state = OwnershipState::new(program.locals.clone(), Rc::new(copy_names));
-    state.push_scope();
+    state.push_scope(function.body.span);
     for param in &function.params {
         if let Pat::Ident(..) = &param.pattern {
             let ty = resolve_self_ty(&param.ty, self_ty);
@@ -869,7 +914,7 @@ fn check_lifetime_signature(function: &FnDecl, program: &Program, reporter: &mut
         .collect();
     let escape = EscapeScope { names: local_owners, types: local_owner_types, origins: HashMap::new() };
     if let Some(owner) = returned_local_borrow_owner(&function.body, program, &escape) {
-        reporter.push(Diagnostic::error("lifetime-error", *span, borrow_outlives_owner_message(&owner.name)));
+        reporter.push(escaped_borrow(&owner.name, *span, Some(end_of_span(function.body.span))));
         return true;
     }
     if lifetime.is_some() {
@@ -878,7 +923,7 @@ fn check_lifetime_signature(function: &FnDecl, program: &Program, reporter: &mut
     let borrowed_params = function.params.iter().filter(|param| matches!(param.ty, Ty::Borrow { .. })).count();
     if borrowed_params > 1 {
         reporter.push(Diagnostic::error(
-            "ambiguous-lifetime",
+            "PACO-E0603",
             *span,
             format!(
                 "ambiguous returned reference lifetime in `{}`; add an explicit `'a` lifetime annotation",
@@ -1117,10 +1162,23 @@ fn check_block_borrow_escape(expr: &Expr, program: &Program, reporter: &mut Repo
         return false;
     };
     if let Some(owner) = returned_local_borrow_owner(block, program, &EscapeScope::default()) {
-        reporter.push(Diagnostic::error("lifetime-error", block.span, borrow_outlives_owner_message(&owner.name)));
+        reporter.push(escaped_borrow(&owner.name, block.span, Some(end_of_span(block.span))));
         return true;
     }
     false
+}
+
+/// A borrow that escapes its owner (`PACO-E0601`), with a label at the place
+/// the owner is dropped when one is known.
+fn escaped_borrow(name: &str, span: Span, drop_span: Option<Span>) -> Diagnostic {
+    let diagnostic = Diagnostic::error("PACO-E0601", span, borrow_outlives_owner_message(name));
+    if name == TEMPORARY_BORROW_OWNER {
+        return diagnostic;
+    }
+    match drop_span {
+        Some(drop_span) => diagnostic.with_secondary(drop_span, format!("`{name}` is dropped here")),
+        None => diagnostic,
+    }
 }
 
 fn borrow_outlives_owner_message(name: &str) -> String {
@@ -1134,10 +1192,10 @@ fn borrow_outlives_owner_message(name: &str) -> String {
 fn check_return_borrow_escape(value: &Expr, program: &Program, state: &OwnershipState, reporter: &mut Reporter) {
     for origin in borrow_origins_from_expr(value, program, state) {
         if origin_is_local(&origin, state) {
-            reporter.push(Diagnostic::error(
-                "lifetime-error",
+            reporter.push(escaped_borrow(
+                &origin.owner.name,
                 expr_span(value),
-                borrow_outlives_owner_message(&origin.owner.name),
+                state.binding_scope_span(origin.owner.id).map(end_of_span),
             ));
             return;
         }
@@ -1178,17 +1236,23 @@ fn check_scope_end_escapes(scope_span: Span, state: &OwnershipState, reporter: &
             let used_after = enclosing_uses
                 .iter()
                 .filter_map(|uses| uses.get(&binding.id))
-                .any(|position| *position > scope_span.end());
+                .any(|position| position.start() > scope_span.end());
             let outlives_iteration = loop_boundary.is_some_and(|boundary| index < boundary);
             if used_after || outlives_iteration {
-                reporter.push(Diagnostic::error(
-                    "lifetime-error",
+                let diagnostic = Diagnostic::error(
+                    "PACO-E0602",
                     scope_span,
                     format!(
                         "borrow of local `{}` is stored in `{holder}`, which outlives it; `{}` is dropped at the end of this scope",
                         borrow.owner.name, borrow.owner.name
                     ),
-                ));
+                );
+                reporter.push(if borrow.owner.is_temporary() {
+                    diagnostic
+                } else {
+                    diagnostic
+                        .with_secondary(end_of_span(scope_span), format!("`{}` is dropped here", borrow.owner.name))
+                });
             }
         }
     }
@@ -1200,6 +1264,29 @@ fn place_root(expr: &Expr) -> Option<&Expr> {
         Expr::Field { base, .. } | Expr::Index { base, .. } => place_root(base),
         Expr::Unary { op: paco_syntax::ast::UnaryOp::Deref, expr, .. } => place_root(expr),
         _ => None,
+    }
+}
+
+/// Whether a place path reads through an index, which makes moving out of it
+/// a move from a collection element rather than from a local.
+fn place_has_index(expr: &Expr) -> bool {
+    match expr {
+        Expr::Index { .. } => true,
+        Expr::Field { base, .. } => place_has_index(base),
+        Expr::Unary { op: paco_syntax::ast::UnaryOp::Deref, expr, .. } => place_has_index(expr),
+        _ => false,
+    }
+}
+
+/// Whether a type declares its own `drop` method, which forbids moving a
+/// field out of it (`PACO-E0503`).
+fn ty_has_drop(ty: &Ty, program: &Program) -> bool {
+    match ty {
+        Ty::Path(path, _) | Ty::Generic { path, .. } => {
+            let name = path.join("::");
+            program.drop_types.contains(&name) || path.last().is_some_and(|last| program.drop_types.contains(last))
+        }
+        _ => false,
     }
 }
 
@@ -1241,26 +1328,43 @@ fn store_borrows(
             };
             if escapes {
                 let holder = &holder.name;
-                reporter.push(Diagnostic::error(
-                    "lifetime-error",
+                let diagnostic = Diagnostic::error(
+                    "PACO-E0602",
                     span,
                     if origin.owner.is_temporary() {
                         format!("borrow of temporary value is stored in `{holder}`, which outlives it")
                     } else {
                         format!("borrow of local `{}` is stored in `{holder}`, which outlives it", origin.owner.name)
                     },
-                ));
+                );
+                reporter.push(if origin.owner.is_temporary() {
+                    diagnostic
+                } else {
+                    match state.binding_scope_span(origin.owner.id) {
+                        Some(owner_scope) => diagnostic.with_secondary(
+                            end_of_span(owner_scope),
+                            format!("`{}` is dropped here", origin.owner.name),
+                        ),
+                        None => diagnostic,
+                    }
+                });
                 return;
             }
         }
         if external || (holder.id == Some(root_id) && !attach_to_root) {
             continue;
         }
-        let last_use = state.last_uses.iter().filter_map(|uses| uses.get(&holder.id?).copied()).max().unwrap_or(0);
+        let last_use = state
+            .last_uses
+            .iter()
+            .filter_map(|uses| uses.get(&holder.id?).copied())
+            .max_by_key(|span| span.start())
+            .unwrap_or_else(|| Span::new_root(0, 0));
         if let Some(binding) = state.binding_by_id_mut(holder.id) {
             binding.borrows.extend(origins.iter().map(|origin| BorrowBinding {
                 owner: origin.owner.clone(),
                 mutable: origin.mutable,
+                created_at: origin.created_at,
                 last_use,
                 local_escape: false,
                 field_path: None,
@@ -1327,7 +1431,8 @@ fn bind_pattern_origins(pattern: &Pat, origins: &[BorrowOrigin], program: &Progr
                 .map(|origin| BorrowBinding {
                     owner: origin.owner.clone(),
                     mutable: origin.mutable,
-                    last_use: 0,
+                    created_at: origin.created_at,
+                    last_use: Span::new_root(0, 0),
                     local_escape: origin.local_escape,
                     field_path: None,
                 })
@@ -1337,7 +1442,7 @@ fn bind_pattern_origins(pattern: &Pat, origins: &[BorrowOrigin], program: &Progr
 }
 
 fn check_block(block: &Block, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
-    state.push_scope();
+    state.push_scope(block.span);
     let last_uses = block_last_uses(block, &program.locals);
     state.last_uses.push(last_uses.clone());
     for statement in &block.stmts {
@@ -1452,7 +1557,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         // reasoning as `paco-resolve`'s/`paco-types`' own quote handling.
         Expr::Quote(body, _) => check_quote_splices(body, program, state, reporter),
         Expr::Borrow { mutable, expr, span } => {
-            for borrow in temporary_borrow_bindings(*mutable, expr, state.current_statement, state) {
+            for borrow in temporary_borrow_bindings(*mutable, expr, *span, state) {
                 check_borrow_conflict(*span, &borrow, state, reporter);
             }
             check_expr(expr, program, state, reporter);
@@ -1732,19 +1837,23 @@ fn check_loop_body(
     let repeats: Vec<_> = std::iter::once(&body_state).chain(&continues).filter(|repeat| repeat.reachable).collect();
     for scope_index in 0..before.scopes.len() {
         for (id, binding) in &before.scopes[scope_index] {
-            let moved_again = repeats.iter().any(|repeat| {
+            let moved_at = repeats.iter().find_map(|repeat| {
                 repeat
                     .scopes
                     .get(scope_index)
                     .and_then(|scope| scope.get(id))
-                    .is_some_and(|after| after.move_count > binding.move_count && after.moved_at.is_some())
+                    .filter(|after| after.move_count > binding.move_count)
+                    .and_then(|after| after.moved_at)
             });
-            if moved_again {
-                reporter.push(Diagnostic::error(
-                    "use-after-move",
-                    span,
-                    format!("loop body may move `{}` on more than one iteration", binding.name),
-                ));
+            if let Some(moved_at) = moved_at {
+                reporter.push(
+                    Diagnostic::error(
+                        "PACO-E0502",
+                        span,
+                        format!("loop body may move `{}` on more than one iteration", binding.name),
+                    )
+                    .with_secondary(moved_at, "value moved here"),
+                );
             }
         }
     }
@@ -1840,7 +1949,7 @@ fn check_closure(
 ) {
     let captures = closure_captures(body, state);
     let mut inner = state.clone();
-    inner.push_scope();
+    inner.push_scope(span);
     for param in params {
         bind_pattern(
             &param.pattern,
@@ -1862,9 +1971,8 @@ fn check_closure(
 }
 
 /// A closure may run more than once, so it cannot hand a captured value away:
-/// the second run would move a value it no longer owns. Until the closure
-/// redesign (#273) the diagnostic is the existing `use-after-move`; when
-/// ownership errors get numbered codes (#283) it becomes that issue's code.
+/// the second run would move a value it no longer owns. The diagnostic is
+/// `PACO-E0504`; #273 decides how a `move` closure states its captures.
 fn report_captures_moved_by_the_closure(
     captures: &[LocalId],
     outer: &OwnershipState,
@@ -1880,9 +1988,12 @@ fn report_captures_moved_by_the_closure(
         {
             reporter.push(
                 Diagnostic::error(
-                    "use-after-move",
+                    "PACO-E0504",
                     moved_at,
-                    format!("cannot move `{}` out of a variable captured by a closure", binding.name),
+                    format!(
+                        "cannot move out of `{}`: it is captured by a closure; borrow it or `clone()` it",
+                        binding.name
+                    ),
                 )
                 .with_note(format!(
                     "a closure may run more than once; `clone()` `{}` or pass it as an argument",
@@ -2011,7 +2122,8 @@ fn check_method_call(
                 .map(|(owner, mutable)| BorrowBinding {
                     owner,
                     mutable,
-                    last_use: state.current_statement,
+                    created_at: expr_span(receiver),
+                    last_use: forever_span(),
                     local_escape: false,
                     field_path: None,
                 })
@@ -2090,12 +2202,20 @@ fn check_argument_temporary_borrow_conflicts_with(
     let mut temporaries = initial;
     for arg in args {
         for borrow in temporary_borrows_for_expr(arg, program, state) {
-            if temporaries.iter().any(|existing| existing.owner == borrow.owner && (existing.mutable || borrow.mutable))
+            if let Some(existing) = temporaries
+                .iter()
+                .find(|existing| existing.owner == borrow.owner && (existing.mutable || borrow.mutable))
             {
-                reporter.push(Diagnostic::error(
-                    "borrow-conflict",
-                    expr_span(arg),
-                    format!("cannot borrow `{}` because another call argument already borrows it", borrow.owner.name),
+                reporter.push(with_borrow_labels(
+                    Diagnostic::error(
+                        "PACO-E0605",
+                        expr_span(arg),
+                        format!(
+                            "cannot borrow `{}` because another call argument already borrows it",
+                            borrow.owner.name
+                        ),
+                    ),
+                    existing,
                 ));
                 return temporaries;
             }
@@ -2140,7 +2260,7 @@ fn push_temporary_borrows_except(
     state.temporary_borrows.extend(
         borrows.iter().filter(|borrow| !excluded.iter().any(|excluded| same_borrow(borrow, excluded))).cloned().map(
             |mut borrow| {
-                borrow.last_use = usize::MAX;
+                borrow.last_use = forever_span();
                 borrow
             },
         ),
@@ -2154,7 +2274,8 @@ fn temporary_borrows_for_expr(expr: &Expr, program: &Program, state: &OwnershipS
         .map(|origin| BorrowBinding {
             owner: origin.owner,
             mutable: origin.mutable,
-            last_use: state.current_statement,
+            created_at: origin.created_at,
+            last_use: forever_span(),
             local_escape: origin.local_escape,
             field_path: origin.field_path,
         })
@@ -2201,6 +2322,18 @@ fn expr_span(expr: &Expr) -> Span {
     }
 }
 
+/// A borrow that stays live for the rest of the expression that created it,
+/// such as the `&self` of a method call.
+fn forever_span() -> Span {
+    Span::new_root(usize::MAX, usize::MAX)
+}
+
+/// A zero-width span at the closing brace of `span`, where a local is dropped.
+fn end_of_span(span: Span) -> Span {
+    let end = span.end();
+    Span::new(span.file_id(), end.saturating_sub(1), end)
+}
+
 fn check_match(
     scrutinee: &Expr,
     arms: &[MatchArm],
@@ -2219,7 +2352,7 @@ fn check_match(
     let mut branch_states = Vec::new();
     for arm in arms {
         let mut arm_state = before.clone();
-        arm_state.push_scope();
+        arm_state.push_scope(expr_span(&arm.body));
         bind_pattern(&arm.pattern, scrutinee_copy, subject_ty.clone(), program, &mut arm_state);
         bind_pattern_origins(&arm.pattern, &scrutinee_origins, program, &mut arm_state);
         if let Some(guard) = &arm.guard {
@@ -2283,25 +2416,50 @@ fn consume_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, repo
                 check_expr(base, program, state, reporter);
                 return;
             }
-            // Moving a non-`Copy` field out of a plain local variable (not
-            // behind a reference) is an ordinary partial move: this checker
-            // has no per-field state, so it conservatively treats it as
-            // moving the whole base binding — sound, since nothing later
-            // can use `base` (a real remaining field) without this
-            // checker's flat, whole-binding move tracking flagging it.
-            if matches!(base.as_ref(), Expr::Ident(..))
-                && !expr_ty(base, program, state)
-                    .as_ref()
-                    .is_some_and(|ty| matches!(ty, Ty::Borrow { .. } | Ty::RawPointer { .. }))
-            {
-                consume_expr(base, program, state, reporter);
+            let root = place_root(base);
+            let root_ty = root.and_then(|root| expr_ty(root, program, state));
+            let owned_root = matches!(root, Some(Expr::Ident(..)))
+                && !root_ty.as_ref().is_some_and(|ty| matches!(ty, Ty::Borrow { .. } | Ty::RawPointer { .. }));
+            let has_index = place_has_index(base);
+            // Moving a non-`Copy` field out of an owned local is an ordinary
+            // partial move: this checker has no per-field state, so it
+            // conservatively treats it as moving the whole root binding —
+            // sound, since nothing later can use a remaining field without
+            // the flat, whole-binding move tracking flagging it.
+            if owned_root && !has_index {
+                if root_ty.as_ref().is_some_and(|ty| ty_has_drop(ty, program)) {
+                    check_expr(base, program, state, reporter);
+                    reporter.push(Diagnostic::error(
+                        "PACO-E0503",
+                        *span,
+                        format!(
+                            "cannot move a field out of `{}`: its type has a `drop` method (moving out of a borrow, an index or a capture is `PACO-E0504`)",
+                            paco_syntax::fmt::format_expr(base)
+                        ),
+                    ));
+                } else {
+                    consume_expr(base, program, state, reporter);
+                }
                 return;
             }
             check_expr(base, program, state, reporter);
+            if root.is_none() {
+                return;
+            }
+            let reason = if root_ty.as_ref().is_some_and(|ty| matches!(ty, Ty::Borrow { .. })) {
+                "behind a borrow"
+            } else if has_index {
+                "an element of a collection"
+            } else {
+                "behind a borrow"
+            };
             reporter.push(Diagnostic::error(
-                "use-after-move",
+                "PACO-E0504",
                 *span,
-                "field moves are not supported by ownership analysis",
+                format!(
+                    "cannot move out of `{}`: it is {reason}; borrow it or `clone()` it",
+                    paco_syntax::fmt::format_expr(expr)
+                ),
             ));
         }
         Expr::Block(block) => consume_block(block, program, state, reporter),
@@ -2323,7 +2481,7 @@ fn consume_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, repo
 
 fn check_let(
     statement: &LetStmt,
-    last_uses: &HashMap<LocalId, usize>,
+    last_uses: &HashMap<LocalId, Span>,
     program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
@@ -2379,7 +2537,7 @@ fn for_iter_value<'e>(value: &'e Expr, program: &Program, state: &OwnershipState
 }
 
 fn consume_block(block: &Block, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
-    state.push_scope();
+    state.push_scope(block.span);
     let last_uses = block_last_uses(block, &program.locals);
     state.last_uses.push(last_uses.clone());
     for statement in &block.stmts {
@@ -2431,7 +2589,7 @@ fn consume_match(
     let mut branch_states = Vec::new();
     for arm in arms {
         let mut arm_state = before.clone();
-        arm_state.push_scope();
+        arm_state.push_scope(expr_span(&arm.body));
         bind_pattern(&arm.pattern, scrutinee_copy, subject_ty.clone(), program, &mut arm_state);
         bind_pattern_origins(&arm.pattern, &scrutinee_origins, program, &mut arm_state);
         if let Some(guard) = &arm.guard {
@@ -2464,8 +2622,11 @@ fn check_ident_use(expr: &Expr, state: &OwnershipState, reporter: &mut Reporter)
 }
 
 fn check_local_use(binding: &BindingState, span: Span, reporter: &mut Reporter) {
-    if binding.moved_at.is_some() {
-        reporter.push(Diagnostic::error("use-after-move", span, format!("use of moved value `{}`", binding.name)));
+    if let Some(moved_at) = binding.moved_at {
+        reporter.push(
+            Diagnostic::error("PACO-E0501", span, format!("use of moved value `{}`", binding.name))
+                .with_secondary(moved_at, "value moved here"),
+        );
     }
 }
 
@@ -2476,11 +2637,10 @@ fn consume_local(id: LocalId, span: Span, state: &mut OwnershipState, reporter: 
     };
     check_local_use(binding, span, reporter);
     let owner = Owner { id: Some(id), name: binding.name.clone() };
-    if active_borrows_of(&owner, state).next().is_some() {
-        reporter.push(Diagnostic::error(
-            "borrow-conflict",
-            span,
-            format!("cannot move `{}` while it is borrowed", owner.name),
+    if let Some((_, existing)) = active_borrows_of(&owner, state).next() {
+        reporter.push(with_borrow_labels(
+            Diagnostic::error("PACO-E0606", span, format!("cannot move `{}` while it is borrowed", owner.name)),
+            existing,
         ));
     }
     if let Some(binding) = state.binding_by_id_mut(Some(id))
@@ -2621,10 +2781,10 @@ fn define_let_pattern(
     if let Pat::Ident(_, span) = pattern {
         for borrow in &borrows {
             if borrow.owner.is_temporary() || borrow.local_escape {
-                reporter.push(Diagnostic::error(
-                    "lifetime-error",
+                reporter.push(escaped_borrow(
+                    &borrow.owner.name,
                     *span,
-                    borrow_outlives_owner_message(&borrow.owner.name),
+                    state.binding_scope_span(borrow.owner.id).map(end_of_span),
                 ));
             } else if !borrow_checked_at_value {
                 check_borrow_conflict(*span, borrow, state, reporter);
@@ -2649,6 +2809,7 @@ fn bind_destructuring_pattern(
         .map(|borrow| BorrowOrigin {
             owner: borrow.owner,
             mutable: borrow.mutable,
+            created_at: borrow.created_at,
             local_escape: borrow.local_escape,
             field_path: None,
         })
@@ -2660,7 +2821,7 @@ fn bind_destructuring_pattern(
 fn borrow_bindings(
     value: Option<&Expr>,
     pattern: &Pat,
-    last_uses: &HashMap<LocalId, usize>,
+    last_uses: &HashMap<LocalId, Span>,
     program: &Program,
     state: &OwnershipState,
 ) -> Vec<BorrowBinding> {
@@ -2668,15 +2829,19 @@ fn borrow_bindings(
         return Vec::new();
     };
     let last_use = match pattern {
-        Pat::Ident(..) => program.locals.pat(pattern).and_then(|id| last_uses.get(&id).copied()).unwrap_or(0),
-        _ => 0,
+        Pat::Ident(..) => program
+            .locals
+            .pat(pattern)
+            .and_then(|id| last_uses.get(&id).copied())
+            .unwrap_or_else(|| Span::new_root(0, 0)),
+        _ => Span::new_root(0, 0),
     };
     borrow_bindings_for_name(value, last_use, program, state)
 }
 
 fn borrow_bindings_for_name(
     value: &Expr,
-    last_use: usize,
+    last_use: Span,
     program: &Program,
     state: &OwnershipState,
 ) -> Vec<BorrowBinding> {
@@ -2685,6 +2850,7 @@ fn borrow_bindings_for_name(
         .map(|origin| BorrowBinding {
             owner: origin.owner,
             mutable: origin.mutable,
+            created_at: origin.created_at,
             last_use,
             local_escape: origin.local_escape,
             field_path: origin.field_path,
@@ -2696,15 +2862,22 @@ fn borrow_bindings_for_name(
 struct BorrowOrigin {
     owner: Owner,
     mutable: bool,
+    created_at: Span,
     local_escape: bool,
     field_path: Option<Vec<String>>,
 }
 
 fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipState) -> Vec<BorrowOrigin> {
     match expr {
-        Expr::Borrow { mutable, expr, .. } => borrow_owners_or_temporary(expr, *mutable, program, state)
+        Expr::Borrow { mutable, expr, span } => borrow_owners_or_temporary(expr, *mutable, program, state)
             .into_iter()
-            .map(|(owner, mutable)| BorrowOrigin { owner, mutable, local_escape: false, field_path: None })
+            .map(|(owner, mutable)| BorrowOrigin {
+                owner,
+                mutable,
+                created_at: *span,
+                local_escape: false,
+                field_path: None,
+            })
             .collect(),
         Expr::Ident(..) => state
             .get(expr)
@@ -2715,6 +2888,7 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
                     .map(|borrow| BorrowOrigin {
                         owner: borrow.owner.clone(),
                         mutable: borrow.mutable,
+                        created_at: borrow.created_at,
                         local_escape: borrow.local_escape,
                         field_path: borrow.field_path.clone(),
                     })
@@ -2749,6 +2923,7 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
             .map(|borrow| BorrowOrigin {
                 owner: borrow.owner.clone(),
                 mutable: borrow.mutable,
+                created_at: borrow.created_at,
                 local_escape: borrow.local_escape,
                 field_path: borrow.field_path.clone(),
             })
@@ -2780,7 +2955,7 @@ fn borrow_origins_from_expr(expr: &Expr, program: &Program, state: &OwnershipSta
             arms.iter()
                 .flat_map(|arm| {
                     let mut arm_state = state.clone();
-                    arm_state.push_scope();
+                    arm_state.push_scope(expr_span(&arm.body));
                     bind_pattern(&arm.pattern, false, scrutinee_ty.clone(), program, &mut arm_state);
                     bind_pattern_origins(&arm.pattern, &scrutinee_origins, program, &mut arm_state);
                     borrow_origins_from_expr(&arm.body, program, &arm_state)
@@ -2862,7 +3037,7 @@ fn held_borrow_origins(
 
 fn borrow_origins_from_block(block: &Block, program: &Program, state: &OwnershipState) -> Vec<BorrowOrigin> {
     let mut local_state = state.clone();
-    local_state.push_scope();
+    local_state.push_scope(block.span);
     let last_uses = block_last_uses(block, &program.locals);
     for statement in &block.stmts {
         local_state.current_statement = statement_position(statement);
@@ -2933,7 +3108,13 @@ fn borrow_origins_from_params(
                 .map(|receiver| {
                     borrow_owners_or_temporary(receiver, returned_mutable, program, state)
                         .into_iter()
-                        .map(|(owner, mutable)| BorrowOrigin { owner, mutable, local_escape: false, field_path: None })
+                        .map(|(owner, mutable)| BorrowOrigin {
+                            owner,
+                            mutable,
+                            created_at: expr_span(receiver),
+                            local_escape: false,
+                            field_path: None,
+                        })
                         .collect::<Vec<_>>()
                 })
                 .unwrap_or_default()
@@ -2946,6 +3127,7 @@ fn borrow_origins_from_params(
                         .map(|origin| BorrowOrigin {
                             owner: origin.owner,
                             mutable: returned_mutable,
+                            created_at: origin.created_at,
                             local_escape: origin.local_escape,
                             field_path: None,
                         })
@@ -2961,18 +3143,14 @@ fn borrow_origins_from_params(
     if return_lifetime.is_some() || contributing_params == 1 { origins } else { Vec::new() }
 }
 
-fn temporary_borrow_bindings(
-    mutable: bool,
-    expr: &Expr,
-    current_statement: usize,
-    state: &OwnershipState,
-) -> Vec<BorrowBinding> {
+fn temporary_borrow_bindings(mutable: bool, expr: &Expr, span: Span, state: &OwnershipState) -> Vec<BorrowBinding> {
     borrow_owners(expr, mutable, state)
         .into_iter()
         .map(|(owner, mutable)| BorrowBinding {
             owner,
             mutable,
-            last_use: current_statement,
+            created_at: span,
+            last_use: forever_span(),
             local_escape: false,
             field_path: None,
         })
@@ -2999,6 +3177,7 @@ fn field_borrow_origins(expr: &Expr, state: &OwnershipState) -> Vec<BorrowOrigin
                 .map(|borrow| BorrowOrigin {
                     owner: borrow.owner.clone(),
                     mutable: borrow.mutable,
+                    created_at: borrow.created_at,
                     local_escape: borrow.local_escape,
                     field_path: None,
                 })
@@ -3023,11 +3202,11 @@ fn borrow_owners_or_temporary(
     }
 }
 
-fn current_last_use(expr: &Expr, state: &OwnershipState) -> usize {
+fn current_last_use(expr: &Expr, state: &OwnershipState) -> Span {
     let Some(id) = state.id(expr) else {
-        return 0;
+        return Span::new_root(0, 0);
     };
-    state.last_uses.iter().rev().find_map(|uses| uses.get(&id).copied()).unwrap_or(0)
+    state.last_uses.iter().rev().find_map(|uses| uses.get(&id).copied()).unwrap_or_else(|| Span::new_root(0, 0))
 }
 
 fn target_identifier(expr: &Expr) -> Option<&Expr> {
@@ -3086,28 +3265,39 @@ fn borrow_owners(expr: &Expr, mutable: bool, state: &OwnershipState) -> Vec<(Own
 }
 
 fn check_borrow_conflict(span: Span, new_borrow: &BorrowBinding, state: &OwnershipState, reporter: &mut Reporter) {
-    if let Some((holder, _)) =
+    if let Some((holder, existing)) =
         active_borrows_of(&new_borrow.owner, state).find(|(_, existing)| new_borrow.mutable || existing.mutable)
     {
-        reporter.push(Diagnostic::error(
-            "borrow-conflict",
-            span,
-            format!(
-                "cannot borrow `{}` as {} because it is already borrowed by `{holder}`",
-                new_borrow.owner.name,
-                if new_borrow.mutable { "mutable" } else { "shared" },
+        reporter.push(with_borrow_labels(
+            Diagnostic::error(
+                "PACO-E0604",
+                span,
+                format!(
+                    "cannot borrow `{}` as {} because it is already borrowed by `{holder}`",
+                    new_borrow.owner.name,
+                    if new_borrow.mutable { "mutable" } else { "shared" },
+                ),
             ),
+            existing,
         ));
+    }
+}
+
+fn with_borrow_labels(diagnostic: Diagnostic, borrow: &BorrowBinding) -> Diagnostic {
+    let diagnostic = diagnostic.with_secondary(borrow.created_at, "first borrow is here");
+    if borrow.last_use.start() != 0 && borrow.last_use.start() != usize::MAX {
+        diagnostic.with_secondary(borrow.last_use, "borrow is still used here")
+    } else {
+        diagnostic
     }
 }
 
 fn check_assignment_while_borrowed(place: &Expr, span: Span, state: &OwnershipState, reporter: &mut Reporter) {
     let owner = state.owner(place);
-    if active_borrows_of(&owner, state).next().is_some() {
-        reporter.push(Diagnostic::error(
-            "borrow-conflict",
-            span,
-            format!("cannot assign to `{}` while it is borrowed", owner.name),
+    if let Some((_, existing)) = active_borrows_of(&owner, state).next() {
+        reporter.push(with_borrow_labels(
+            Diagnostic::error("PACO-E0607", span, format!("cannot assign to `{}` while it is borrowed", owner.name)),
+            existing,
         ));
     }
 }
@@ -3131,10 +3321,10 @@ fn active_borrows_of<'a>(
         .flat_map(|scope| scope.values())
         .flat_map(|binding| binding.borrows.iter().map(|borrow| (binding.name.as_str(), borrow)))
         .chain(state.temporary_borrows.iter().map(|borrow| (TEMPORARY_BORROW_OWNER, borrow)))
-        .filter(move |(_, borrow)| borrow.owner == *owner && borrow.last_use >= state.current_statement)
+        .filter(move |(_, borrow)| borrow.owner == *owner && borrow.last_use.start() >= state.current_statement)
 }
 
-fn block_last_uses(block: &Block, locals: &Locals) -> HashMap<LocalId, usize> {
+fn block_last_uses(block: &Block, locals: &Locals) -> HashMap<LocalId, Span> {
     let mut uses = HashMap::new();
     for statement in &block.stmts {
         collect_statement_uses(statement, locals, &mut uses);
@@ -3153,7 +3343,7 @@ fn statement_position(statement: &Stmt) -> usize {
     }
 }
 
-fn collect_statement_uses(statement: &Stmt, locals: &Locals, uses: &mut HashMap<LocalId, usize>) {
+fn collect_statement_uses(statement: &Stmt, locals: &Locals, uses: &mut HashMap<LocalId, Span>) {
     match statement {
         Stmt::Let(statement) => {
             if let Some(value) = &statement.value {
@@ -3251,19 +3441,19 @@ fn named_type_holds_borrow(name: &str, program: &Program, seen: &mut HashSet<Str
 }
 
 fn report_bare_reference(name: &str, direct: bool, span: Span, reporter: &mut Reporter) {
-    let verb = if direct { "is" } else { "holds" };
+    let verb = if direct { "it is" } else { "it holds" };
     reporter.push(Diagnostic::error(
-        "shared-without-sync",
+        "PACO-E0505",
         span,
-        format!("`{name}` {verb} a bare reference; wrap it in `Arc` to share it with another task"),
+        format!("`{name}` cannot cross into another task: {verb} a bare reference; share it through `Arc`"),
     ));
 }
 
-fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, usize>) {
+fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, Span>) {
     match expr {
         Expr::Ident(_, span) => {
             if let Some(id) = locals.expr(expr) {
-                uses.insert(id, span.start());
+                uses.insert(id, *span);
             }
         }
         Expr::Block(block) | Expr::Unsafe(block, _) => collect_block_uses(block, locals, uses),
@@ -3361,7 +3551,7 @@ fn collect_expr_uses(expr: &Expr, locals: &Locals, uses: &mut HashMap<LocalId, u
     }
 }
 
-fn collect_block_uses(block: &Block, locals: &Locals, uses: &mut HashMap<LocalId, usize>) {
+fn collect_block_uses(block: &Block, locals: &Locals, uses: &mut HashMap<LocalId, Span>) {
     for statement in &block.stmts {
         collect_statement_uses(statement, locals, uses);
     }
@@ -3374,7 +3564,7 @@ fn collect_select_uses(
     arms: &[SelectArm],
     default: Option<&Block>,
     locals: &Locals,
-    uses: &mut HashMap<LocalId, usize>,
+    uses: &mut HashMap<LocalId, Span>,
 ) {
     for arm in arms {
         collect_expr_uses(&arm.operation, locals, uses);
@@ -3591,7 +3781,7 @@ fn associated_call_ty(
 
 fn block_ty(block: &Block, program: &Program, state: &OwnershipState) -> Option<Ty> {
     let mut local_state = state.clone();
-    local_state.push_scope();
+    local_state.push_scope(block.span);
     for statement in &block.stmts {
         if let Stmt::Let(statement) = statement {
             let binding_ty = statement
@@ -3615,7 +3805,7 @@ fn match_arm_body_ty(match_expr: &Expr, arm: &MatchArm, program: &Program, state
     let (scrutinee_ty, _) = match_subject(scrutinee, program, state);
     let scrutinee_copy = scrutinee_ty.as_ref().is_some_and(|ty| ty_is_copy(ty, &state.copy_names));
     let mut arm_state = state.clone();
-    arm_state.push_scope();
+    arm_state.push_scope(expr_span(&arm.body));
     bind_pattern(&arm.pattern, scrutinee_copy, scrutinee_ty, program, &mut arm_state);
     expr_ty(&arm.body, program, &arm_state)
 }

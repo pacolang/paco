@@ -1,2 +1,6 @@
-error[borrow-conflict] input.paco:6:13: cannot borrow `a` as mutable because it is already borrowed by `h`
-error[borrow-conflict] input.paco:7:9: cannot borrow `a` as shared because it is already borrowed by `m`
+error[PACO-E0604] input.paco:6:13: cannot borrow `a` as mutable because it is already borrowed by `h`
+  note at input.paco:5:24: first borrow is here
+  note at input.paco:7:14: borrow is still used here
+error[PACO-E0604] input.paco:7:9: cannot borrow `a` as shared because it is already borrowed by `m`
+  note at input.paco:6:13: first borrow is here
+  note at input.paco:8:12: borrow is still used here

@@ -61,7 +61,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("moved value `b`"));
 }
 
@@ -81,7 +81,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("moved value `b`"));
 }
 
@@ -101,7 +101,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("moved value `b`"));
 }
 
@@ -137,7 +137,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("moved value `b`"));
 }
 
@@ -176,7 +176,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("shared-without-sync"));
+    assert!(error.contains("PACO-E0505"));
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("shared-without-sync"));
+    assert!(error.contains("PACO-E0505"));
 }
 
 #[test]
@@ -255,8 +255,8 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("shared-without-sync"), "{error}");
-    assert!(error.contains("`Some(&x)` holds a bare reference"), "{error}");
+    assert!(error.contains("PACO-E0505"), "{error}");
+    assert!(error.contains("`Some(&x)` cannot cross into another task: it holds a bare reference"), "{error}");
 }
 
 #[test]
@@ -276,7 +276,7 @@ fn main() {
     let output = run(cli).unwrap();
 
     assert_eq!(output.stdout, "");
-    assert!(output.stderr.contains("blocking-call-on-worker"));
+    assert!(output.stderr.contains("PACO-L0003"));
     assert!(output.stderr.starts_with("warning"));
 }
 

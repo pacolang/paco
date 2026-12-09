@@ -207,50 +207,51 @@ happens to be useful for one type.
 <!-- consistency-ignore: selective-import -->
 - Don't import selectively (`use stdlib::io::{Read}`) — imports bind whole
   modules and call sites stay qualified.
-## 5. Lints (compiler-enforced patterns)
- 
-`paco check` and the future LSP run these checks. Each fires a lint code that
-`#[allow("<code>")]` on the enclosing function/block silences. Don't suppress
-without a justification in a comment — the lint usually points at a real bug.
- 
-- `use-after-move` — using a value after it has been moved.
-- `unhandled-result` — calling a `Result`-returning function and silently
-  discarding the value swallows the error. Use `f(...)?`, `let _ = f(...)`, or
-  bind the result.
-- `ignored-option` — reading the contents of an `Option` without a preceding
-  `match`/`if let` reads the `None` case improperly.
-- `needless-move-self` — a `self` (move) receiver where `&self` would suffice.
-- `non-exhaustive-match` — a `match` that doesn't cover every case (a hard error
-  in practice).
-- `shared-without-sync` — a borrow, bare or held in a tuple, struct, enum or
-  generic argument, crossing into a task through `spawn`, `spawn_blocking` or
-  `Sender::send`. Share it through `Arc`.
-- `unclosed-channel` — a channel without `close()` on some path leaves receivers
-  parked forever on `recv()`.
-- `string-byte-boundary` — slicing a string at an offset that falls in the middle
-  of a character.
-- `implicit-float-cast` — an assignment or argument that would need a float
-  conversion. There is none; write the `as`.
-- `fp8-arithmetic` — an arithmetic or ordering operator applied to `f8e4m3` or
-  `f8e5m2`. Widen to `f16`/`bf16`/`f32` first.
-- `unsafe-outside-ffi` — an `unsafe` block that neither calls a foreign function
-  nor dereferences a raw pointer, i.e. one that isn't buying anything.
-- `module-name-mismatch` — the `module` declaration doesn't match the directory
-  name. `paco fmt` fixes this rather than only reporting it.
-- `unqualified-import` — a selective or wildcard import.
-- `missing-pub` — an exported type whose public method returns or accepts a
-  private type, making the method uncallable from outside the module.
-- `blocking-call-on-worker` — an `extern` function called directly from a task
-  instead of inside `spawn_blocking`. A warning, not an error: the compiler
-  cannot know which foreign functions block
+## 5. Compiler-enforced diagnostics
+
+`paco check` and the future LSP run these checks. Every diagnostic carries a
+stable `PACO-` code; the ones the compiler emits today are:
+
+Ownership and borrowing (`paco-borrow`):
+
+- `PACO-E0501` — reading a value after it has been moved.
+- `PACO-E0502` — a loop body that may move a value on more than one iteration.
+- `PACO-E0503` — moving a field out of a type that has a `drop` method.
+- `PACO-E0504` — moving out of a borrow, a collection element or a closure
+  capture; borrow it or `clone()` it.
+- `PACO-E0505` — a value that cannot cross into another task (a borrow, an
+  `Rc`/`Cell`/`RefCell`, a non-`move` closure); share it through `Arc`.
+- `PACO-E0601` — a borrow that outlives its owner.
+- `PACO-E0602` — a borrow stored in a holder that outlives its owner.
+- `PACO-E0603` — an ambiguous returned reference lifetime; name it with `'a`.
+- `PACO-E0604` — a borrow that conflicts with a live borrow of the same value.
+- `PACO-E0605` — one call passing two conflicting borrows of one value.
+- `PACO-E0606` — moving a value that is still borrowed.
+- `PACO-E0607` — assigning to a value that is still borrowed.
+
+Type, pattern and module errors:
+
+- `PACO-E0339` — arithmetic or ordering on `f8e4m3`/`f8e5m2`; widen first.
+- `PACO-E0401` — a `match` that does not cover every case.
+- `PACO-E1005` — the `module` declaration does not match the directory name;
+  `paco fmt` fixes it.
+
+Warnings:
+
+- `PACO-L0003` — an `extern` function called directly from a task instead of
+  inside `spawn_blocking`. The compiler cannot know which foreign functions
+  block, so it warns rather than rejects
   ([RFC 0018](https://github.com/pacolang/rfcs/blob/main/text/0018-blocking-foreign-calls.md)).
+
+`#[allow]` is not implemented yet (#310); these diagnostics cannot be
+suppressed.
 
 ### Diagnostic contract
 
 Every diagnostic carries a **stable code**, a plain-language explanation, the
 cause, a suggested fix, and a reference to the governing spec section or RFC.
 Codes are permanent: once issued, a code's meaning never changes, so it can be
-cited in an issue, suppressed with `#[allow]`, or matched by a tool years later.
+cited in an issue, matched by a tool years later, or named in release notes.
 
 Every command that reports diagnostics supports `--json`, because the primary
 consumer of a Paco diagnostic is expected to be the program that wrote the code.

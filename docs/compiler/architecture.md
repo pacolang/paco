@@ -477,7 +477,7 @@ source. Use-after-move is an error.
 
 Concretely, `paco-borrow` runs a definite-assignment-style dataflow over the
 HIR: each binding is *initialized*, *moved-out*, or *partially-moved*. Reading
-a moved binding is the canonical use-after-move error.
+a moved binding is the canonical `PACO-E0501` error.
 
 This sub-phase requires no lifetime reasoning and is therefore implementable
 before borrowing exists in the language at all.
@@ -491,8 +491,9 @@ before borrowing exists in the language at all.
 - A loan is invalidated when its lifetime ends.
 
 The check is implemented as a flow-sensitive analysis on the HIR's lexical
-structure. The borrow checker emits the lints listed in AGENTS.md §5:
-`use-after-move`, `needless-move-self`, `shared-without-sync`.
+structure. The borrow checker emits the numbered ownership and borrowing
+diagnostics listed in AGENTS.md §5 (`PACO-E0501`–`PACO-E0505`,
+`PACO-E0601`–`PACO-E0607`).
 
 ### 12.3 Lifetime inference
 
@@ -947,7 +948,7 @@ A diagnostic is:
 
 ```rust
 struct Diagnostic {
-    code: DiagCode,       // e.g. "PACO-E0042" or "use-after-move"
+    code: DiagCode,       // e.g. "PACO-E0042" or "PACO-E0501"
     severity: Severity,   // Error | Warning | Note | Help
     primary: Label,       // (Span, message)
     secondary: Vec<Label>, // notes with a location: where each dimension was bound
@@ -971,10 +972,10 @@ deterministic output across runs — important for golden tests (§19).
 
 ### 17.1 Codes and the lint catalogue
 
-Every diagnostic carries a stable code. Errors use `PACO-Exxxx`; warnings use
-the kebab-case lint names from AGENTS.md §5 (`use-after-move`,
-`unhandled-result`, `non-exhaustive-match`, ...). Lint codes are silenceable
-with `#[allow(...)]`; error codes are not.
+Every diagnostic carries a stable code. Errors use `PACO-Exxxx`; named warnings
+use `PACO-Lxxxx` (`PACO-L0003` for a blocking call on a worker today). Lint
+suppression with `#[allow(...)]` is specified but not implemented yet (#310);
+no emitted diagnostic can currently be silenced.
 
 ### 17.2 Suggestions
 
@@ -1150,7 +1151,7 @@ here yet:
 
 - **RFC 0018 (blocking foreign calls).** The runtime needs a second thread pool,
   distinct from the M:N worker pool, plus a `spawn_blocking` entry point in the
-  runtime ABI (§16). The `blocking-call-on-worker` lint is a `paco-types` check,
+  runtime ABI (§16). The `PACO-L0003` warning is a `paco-types` check,
   not a runtime concern.
 - **RFC 0019 (GPU strategy).** MIR must stay lowerable to a device target. It is
   already the shared input to two backends (§13); a third must remain possible.

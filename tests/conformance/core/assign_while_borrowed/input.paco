@@ -1,0 +1,6 @@
+fn main() {
+    let mut x = 1;
+    let borrowed = &x;
+    x = 2;
+    print(*borrowed);
+}

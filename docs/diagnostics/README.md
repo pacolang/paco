@@ -22,8 +22,8 @@ rearranged later.
 | `E02xx` | name resolution | `paco-resolve` | in use |
 | `E03xx` | type checking | `paco-types` | in use |
 | `E04xx` | pattern matching | `paco-match` | in use (emitted from `paco-types`) |
-| `E05xx` | ownership and moves | `paco-borrow` | **reserved, nothing emitted** |
-| `E06xx` | borrowing and lifetimes | `paco-borrow` | **reserved, nothing emitted** |
+| `E05xx` | ownership and moves | `paco-borrow` | in use |
+| `E06xx` | borrowing and lifetimes | `paco-borrow` | in use |
 | `E07xx` | comptime | `paco-comptime` | reserved |
 | `E08xx` | codegen, toolchain and autodiff | `paco-codegen-*`, `paco-link`, `paco-mir` | in use |
 | `E09xx` | FFI and unsafe | `paco-types` | reserved |
@@ -34,8 +34,8 @@ rearranged later.
 | `Lxxxx` | named lints from `AGENTS.md` §5 | — | one code per lint |
 
 > `paco-borrow` is the largest crate in the compiler and the component the risk
-> register rates highest, and it currently emits no coded diagnostic at all.
-> Closing that is the first task in this area.
+> register rates highest. Its ownership (`E05xx`) and borrowing (`E06xx`) errors
+> carry numbered codes; none is a lint.
 
 ## Required fields
 

@@ -27,5 +27,5 @@ fn use_after_move_inside_an_unsafe_block_is_still_rejected() {
     "#;
 
     let error = check_source(source).expect("expected a borrow-check error");
-    assert!(error.contains("use-after-move"), "{error}");
+    assert!(error.contains("PACO-E0501"), "{error}");
 }

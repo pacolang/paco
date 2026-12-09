@@ -21,7 +21,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -43,7 +43,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -226,7 +226,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -247,7 +247,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -267,7 +267,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -289,7 +289,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -314,7 +314,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -334,7 +334,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("text"));
 }
 
@@ -356,7 +356,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("token"));
 }
 
@@ -722,7 +722,7 @@ fn consume(value: Box) {}
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -746,7 +746,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -768,7 +768,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
     assert!(error.contains("box"));
 }
 
@@ -815,8 +815,8 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
-    assert!(error.contains("loop"));
+    assert!(error.contains("PACO-E0502"));
+    assert!(error.contains("loop body may move"));
 }
 
 #[test]
@@ -880,7 +880,7 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
+    assert!(error.contains("PACO-E0501"));
 }
 
 #[test]
@@ -905,6 +905,6 @@ fn main() {
 
     let error = run(cli).unwrap_err();
 
-    assert!(error.contains("use-after-move"));
-    assert!(error.contains("field moves"));
+    assert!(error.contains("PACO-E0504"));
+    assert!(error.contains("cannot move out of"));
 }

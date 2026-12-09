@@ -1,1 +1,1 @@
-error[shared-without-sync] input.paco:10:11: `h` is a bare reference; wrap it in `Arc` to share it with another task
+error[PACO-E0505] input.paco:10:11: `h` cannot cross into another task: it is a bare reference; share it through `Arc`

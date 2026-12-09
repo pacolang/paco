@@ -1,0 +1,10 @@
+struct Name {
+    text: string,
+}
+
+fn main() {
+    let name = Name { text: "a" + "b" };
+    let borrowed = &name;
+    let text: string = borrowed.text;
+    print(text);
+}

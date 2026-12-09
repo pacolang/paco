@@ -8,6 +8,17 @@ prints it.
 
 ## [Unreleased]
 
+### Changed
+
+- Ownership and borrow errors carry numbered codes — `PACO-E0501`–`PACO-E0505`
+  for moves and task crossings, `PACO-E0601`–`PACO-E0607` for lifetimes and
+  borrow conflicts — and point at the move, the first borrow and the last use
+  of the borrow. The retired `L0001`/`L0002` names point at their successors,
+  and the blocking-call warning is `PACO-L0003`. Moving a field out of a type
+  with a `drop` method is `PACO-E0503`; moving through a borrow or an element
+  is `PACO-E0504`
+  ([#283](https://github.com/pacolang/paco/issues/283)).
+
 ### Fixed
 
 - `Ok`, `Err`, `Some` and `None` are reserved: an enum variant, item, type

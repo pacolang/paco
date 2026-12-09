@@ -252,8 +252,7 @@ fn make_greeter(name: string) -> fn(string) -> string {
 
 A closure may run more than once, so its body cannot move a captured value
 out of it — the second run would move a value it no longer owns. That is
-`use-after-move` today (`PACO-E0504` once ownership errors get numbered codes,
-#283), with a note to `clone()` the value or to pass it as an argument.
+`PACO-E0504`, with a note to `clone()` the value or to pass it as an argument.
 Assigning to a captured variable is `PACO-E0381` for the same reason: the
 closure holds a copy, so the caller would never see the assignment. Mutate
 shared state through a `Cell` (or a `Mutex` across tasks) instead.
@@ -291,7 +290,7 @@ it borrows from:
   which always outlives the function's own locals;
 - handing it to another task — as a `spawn` argument, a local a `spawn` or
   `spawn_blocking` closure captures, or the value of `Sender::send` — since
-  the task may outlive the frame it borrows from (`shared-without-sync`;
+  the task may outlive the frame it borrows from (`PACO-E0505`;
   share through `Arc` instead).
 
 ```paco
@@ -1987,8 +1986,8 @@ let result = spawn_blocking(|| {
 ```
 
 `spawn_blocking` returns the same handle `spawn` does, with the same panic
-isolation. Calling an `extern` function directly from a task fires the
-`blocking-call-on-worker` lint — a warning, not an error, because the compiler
+isolation. Calling an `extern` function directly from a task fires
+`PACO-L0003` — a warning, not an error, because the compiler
 cannot know which foreign functions block. See RFC 0018.
 
 ---
@@ -2039,7 +2038,7 @@ See `https://github.com/pacolang/rfcs` for the full RFCs. Summary:
 - FFI: `extern "C"` blocks, `unsafe { }` expression blocks, raw pointers,
   `#[repr(C)]` (§18, RFC 0017).
 - Blocking foreign calls: a separate blocking pool, Tokio-style `spawn_blocking`;
-  `blocking-call-on-worker` is a lint, not an error (§8, RFC 0018).
+  `PACO-L0003` is a warning, not an error (§8, RFC 0018).
 - GPU: reached through the C ABI now; native PTX/SPIR-V codegen is a declared
   later direction, not a present capability (§18, RFC 0019).
 - Rust alignment: `&self`/`&mut self` receivers, `#[attr]` attributes, `@` for

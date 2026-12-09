@@ -106,7 +106,7 @@ responsibility. The order below is the order a file flows through the compiler.
 
 ### 3.6 Ownership and borrow analysis — **the critical component**
 - MUST track ownership: each value has one owner; moving invalidates the original.
-- MUST detect use-after-move at compile time.
+- MUST detect use-after-move at compile time (`PACO-E0501`).
 - MUST enforce the aliasing rule: either N shared `&` borrows, or one `&mut`.
 - MUST implement **lifetime inference** that covers the common cases without
   annotation (this is the differentiator and the biggest risk — see §5).
@@ -198,7 +198,7 @@ compiler that covers more of the language.
 - **Deliverable:** the CSV example (parsing part) runs in the interpreter.
 
 ### Phase 4 — Ownership and move
-- Owner tracking, use-after-move detection, RAII.
+- Owner tracking, use-after-move detection (`PACO-E0501`), RAII.
 - Still **no** borrowing — move semantics only.
 - **Deliverable:** move errors detected; deterministic cleanup works.
 

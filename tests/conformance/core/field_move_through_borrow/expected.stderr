@@ -1,0 +1,1 @@
+error[PACO-E0504] input.paco:8:24: cannot move out of `borrowed.text`: it is behind a borrow; borrow it or `clone()` it

@@ -287,7 +287,8 @@ fix = "Borrow instead of moving (`&` or `&mut`) if ownership does not need to tr
 spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
 adr_ref = "docs/design/decisions/0001-memory-model.md"
 introduced_in = "phase-4"
-status = "active"
+status = "retired"
+superseded_by = "E0501"
 lint = "use-after-move"
 
 [L0002]
@@ -304,7 +305,8 @@ fix = "Wrap the value in `Arc::new(...)` before capturing it in `spawn` or sendi
 spec_ref = "docs/design/spec.md#8-concurrency-tasks-generators-and-channels"
 adr_ref = "docs/design/decisions/0001-memory-model.md"
 introduced_in = "phase-8"
-status = "active"
+status = "retired"
+superseded_by = "E0505"
 lint = "shared-without-sync"
 
 [E0115]
@@ -1435,3 +1437,161 @@ spec_ref = "docs/design/spec.md#5-pattern-matching-and-strong-enums"
 introduced_in = "phase-3"
 status = "active"
 lint = false
+
+[E0501]
+message_template = "use of moved value `{name}`"
+severity = "error"
+explanation = """
+A move gives the value to a new owner. The old binding no longer holds anything, so reading it afterwards would read freed or reused storage."""
+cause = "The binding was passed by value, assigned, returned or sent over a channel, and its old name is used after that point."
+fix = "Borrow the value (`&` or `&mut`) where ownership does not need to transfer, or `clone()` it before the move."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0502]
+message_template = "loop body may move `{name}` on more than one iteration"
+severity = "error"
+explanation = """
+A loop body can run again. A value moved on the first pass is gone on the second, so the loop cannot be executed as written."""
+cause = "A binding declared outside the loop is moved inside it, on a path that can reach the next iteration."
+fix = "Move the value after the loop, borrow it inside, or clone it per iteration."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0503]
+message_template = "cannot move a field out of `{base}`: its type has a `drop` method (moving out of a borrow, an index or a capture is `PACO-E0504`)"
+severity = "error"
+explanation = """
+A type with its own `drop` method owns the cleanup of everything its fields hold. Taking one field away would leave the destructor with a partially moved value, so the type stays whole."""
+cause = "A field of a value whose type declares `fn drop(&mut self)` was moved out."
+fix = "Move the whole value, borrow the field, or `clone()` it if a copy is genuinely needed."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0504]
+message_template = "cannot move out of `{place}`: it is {reason}; borrow it or `clone()` it"
+severity = "error"
+explanation = """
+Only a local the code owns, or a field path of one, can be moved from. A place behind a borrow, inside a collection or captured by a closure belongs to someone else, so reading it as an owned value would leave the real owner's storage invalid."""
+cause = "A non-`Copy` value was read out of a borrow, a collection element or a closure capture in a position that needs an owned value."
+fix = "Borrow the value with `&`, borrow the place explicitly (`&v[i]`, `&r.field`), or call `clone()` to make an owned copy."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0505]
+message_template = "`{name}` cannot cross into another task: {reason}"
+severity = "error"
+explanation = """
+A spawned task may run on another worker thread, concurrently with the code that spawned it and after that code's stack frame is gone. Values shared across that boundary must be safe to use from two tasks at once: owned, not borrowed, and not an `Rc`, `Cell` or `RefCell`."""
+cause = "A `spawn` argument, a captured value, a channel element or a task result holds a borrow or a single-task cell."
+fix = "Use `Arc` for shared ownership, `Arc<Mutex<T>>` when both tasks write, and `move` closures that own what they capture."
+spec_ref = "docs/design/spec.md#8-concurrency-tasks-generators-and-channels"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0601]
+message_template = "borrow of local `{name}` cannot outlive its owner / borrow of temporary value cannot outlive its owner"
+severity = "error"
+explanation = """
+A borrow must end no later than the value it points at. Returning or storing a reference to a local, or to a temporary, would leave the reference dangling once that owner is dropped."""
+cause = "A reference to a local or temporary escapes the scope that owns it, for example through a return value or a stored field."
+fix = "Return an owned value, keep the owner alive in the caller, or pass the borrow in from outside so its lifetime is the caller's."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0602]
+message_template = "borrow of local `{name}` is stored in `{holder}`, which outlives it"
+severity = "error"
+explanation = """
+Storing a borrow in a value that lives longer than the borrowed owner leaves the holder pointing at dropped storage."""
+cause = "A borrow of a local is stored in a binding, field or collection that is still used after the owner's scope ends, including on a later loop iteration."
+fix = "Store an owned value, shorten the holder's lifetime, or keep the owner alive for as long as the holder is used."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0603]
+message_template = "ambiguous returned reference lifetime in `{fn}`; add an explicit `'a` lifetime annotation"
+severity = "error"
+explanation = """
+When a function returns a reference and takes more than one borrowed parameter, the compiler cannot tell which parameter the result borrows from."""
+cause = "A function returns a reference, takes two or more borrowed parameters, and names no lifetime on the return type."
+fix = "Annotate the return type and the intended parameter with the same explicit lifetime, such as `fn pick<'a>(a: &'a T, b: &T) -> &'a T`."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0604]
+message_template = "cannot borrow `{name}` as {mutable|shared} because it is already borrowed by `{holder}`"
+severity = "error"
+explanation = """
+A value may have any number of shared borrows or exactly one mutable borrow, never both and never two mutable ones. The existing borrow is still live at this point."""
+cause = "A new borrow conflicts in mutability with a borrow that is used later."
+fix = "End the existing borrow before taking the new one, or make both shared."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0605]
+message_template = "cannot borrow `{name}` because another call argument already borrows it"
+severity = "error"
+explanation = """
+The arguments of one call are evaluated together. If one takes a mutable borrow of a value, another argument cannot also borrow it: both would be live for the call."""
+cause = "Two arguments of the same call borrow one value, and at least one of them is mutable."
+fix = "Pass the borrow once and reuse it, split the call, or clone the value for the second argument."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0606]
+message_template = "cannot move `{name}` while it is borrowed"
+severity = "error"
+explanation = """
+Moving a value would leave an outstanding borrow pointing at storage the new owner controls, or at nothing at all."""
+cause = "A value is moved while a borrow of it is still used later."
+fix = "Let the borrow end before the move, or clone the value for the move."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E0607]
+message_template = "cannot assign to `{name}` while it is borrowed"
+severity = "error"
+explanation = """
+Assigning replaces the value a borrow points at, so the borrow would no longer refer to the value it was taken from."""
+cause = "A binding or place is assigned while a borrow of it is still used later."
+fix = "End the borrow before the assignment, or assign through the mutable borrow."
+spec_ref = "docs/design/spec.md#3-ownership-borrowing-and-lifetimes"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[L0003]
+message_template = "direct call to extern function `{name}` inside a spawned task may stall the worker pool; wrap it in `spawn_blocking`"
+severity = "warning"
+explanation = """
+A foreign call occupies its OS thread until it returns. A task runs on the shared worker pool, so a blocking call there can starve every other task. The compiler cannot know which foreign functions block, so this is a warning."""
+cause = "An `extern` function was called directly inside a spawned task instead of inside `spawn_blocking`."
+fix = "Move the call into `spawn_blocking(|| ...)`, or mark the foreign function `#[nonblocking]` when it never blocks."
+spec_ref = "docs/design/spec.md#8-concurrency-tasks-generators-and-channels"
+adr_ref = "docs/design/decisions/0018-blocking-foreign-calls.md"
+introduced_in = "1.0.0"
+status = "active"
+lint = "blocking-call-on-worker"
+

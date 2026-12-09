@@ -40,8 +40,8 @@ fn spawning_a_call_passing_a_local_by_value_still_moves_it() {
         print(s);
     }
     "#;
-    let error = check_source(source).expect("expected a use-after-move error");
-    assert!(error.contains("use-after-move"), "{error}");
+    let error = check_source(source).expect("expected a PACO-E0501 error");
+    assert!(error.contains("PACO-E0501"), "{error}");
     assert!(error.contains("`s`"), "{error}");
 }
 
@@ -54,8 +54,8 @@ fn spawning_a_closure_still_moves_its_owned_captures() {
         print(s);
     }
     "#;
-    let error = check_source(source).expect("expected a use-after-move error");
-    assert!(error.contains("use-after-move"), "{error}");
+    let error = check_source(source).expect("expected a PACO-E0501 error");
+    assert!(error.contains("PACO-E0501"), "{error}");
     assert!(error.contains("`s`"), "{error}");
 }
 
@@ -69,14 +69,14 @@ fn spawning_a_local_closure_by_name_still_moves_its_captures() {
         print(s);
     }
     "#;
-    let error = check_source(source).expect("expected a use-after-move error");
-    assert!(error.contains("use-after-move"), "{error}");
+    let error = check_source(source).expect("expected a PACO-E0501 error");
+    assert!(error.contains("PACO-E0501"), "{error}");
     assert!(error.contains("`s`"), "{error}");
 }
 
 fn assert_shared_without_sync(source: &str, expected: &str) {
-    let error = check_source(source).expect("expected a shared-without-sync error");
-    assert!(error.contains("shared-without-sync"), "{error}");
+    let error = check_source(source).expect("expected a PACO-E0505 error");
+    assert!(error.contains("PACO-E0505"), "{error}");
     assert!(error.contains(expected), "{error}");
 }
 
@@ -89,7 +89,7 @@ fn spawning_a_call_with_a_borrowed_argument_is_rejected() {
         let h = spawn work(&x);
     }
     "#;
-    assert_shared_without_sync(source, "`&x` is a bare reference");
+    assert_shared_without_sync(source, "`&x` cannot cross into another task: it is a bare reference");
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn spawning_a_call_with_a_borrow_inside_a_tuple_argument_is_rejected() {
         let h = spawn work((&x, 1));
     }
     "#;
-    assert_shared_without_sync(source, "`(&x, 1)` holds a bare reference");
+    assert_shared_without_sync(source, "`(&x, 1)` cannot cross into another task: it holds a bare reference");
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn spawning_a_closure_that_captures_a_borrow_is_rejected() {
         let h = spawn (|| work(r))();
     }
     "#;
-    assert_shared_without_sync(source, "`r` is a bare reference");
+    assert_shared_without_sync(source, "`r` cannot cross into another task: it is a bare reference");
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn spawn_blocking_capturing_a_tuple_that_holds_a_borrow_is_rejected() {
         let h = spawn_blocking(|| work(p));
     }
     "#;
-    assert_shared_without_sync(source, "`p` holds a bare reference");
+    assert_shared_without_sync(source, "`p` cannot cross into another task: it holds a bare reference");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn sending_a_tuple_that_holds_a_borrow_is_rejected() {
         tx.send((&x, 1));
     }
     "#;
-    assert_shared_without_sync(source, "`(&x, 1)` holds a bare reference");
+    assert_shared_without_sync(source, "`(&x, 1)` cannot cross into another task: it holds a bare reference");
 }
 
 #[test]

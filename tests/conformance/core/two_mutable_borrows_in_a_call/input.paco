@@ -1,0 +1,9 @@
+fn sum(a: &mut i64, b: &mut i64) -> i64 {
+    *a + *b
+}
+
+fn main() {
+    let mut x = 1;
+    let total = sum(&mut x, &mut x);
+    print(total);
+}

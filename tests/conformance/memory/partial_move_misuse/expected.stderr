@@ -1,3 +1,6 @@
-error[use-after-move] input.paco:13:11: use of moved value `g`
-error[use-after-move] input.paco:26:11: use of moved value `g`
-error[use-after-move] input.paco:32:5: loop body may move `g` on more than one iteration
+error[PACO-E0501] input.paco:13:11: use of moved value `g`
+  note at input.paco:11:17: value moved here
+error[PACO-E0501] input.paco:26:11: use of moved value `g`
+  note at input.paco:22:21: value moved here
+error[PACO-E0502] input.paco:32:5: loop body may move `g` on more than one iteration
+  note at input.paco:35:21: value moved here

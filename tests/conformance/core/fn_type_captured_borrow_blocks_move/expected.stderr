@@ -1,1 +1,3 @@
-error[borrow-conflict] input.paco:6:13: cannot move `t` while it is borrowed
+error[PACO-E0606] input.paco:6:13: cannot move `t` while it is borrowed
+  note at input.paco:4:13: first borrow is here
+  note at input.paco:7:11: borrow is still used here
