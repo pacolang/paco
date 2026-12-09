@@ -1,0 +1,6 @@
+fn main() {
+    let mut log: Vec<i64> = Vec::new();
+    let f = |x: i64| log.push(x);
+    f(1);
+    print(log.len());
+}

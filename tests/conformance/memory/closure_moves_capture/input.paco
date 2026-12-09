@@ -1,0 +1,8 @@
+fn main() {
+    let empty: Map<string, string> = Map::new();
+    let m = Mutex::new(empty);
+    let key = "k" + "1";
+    let value = "v" + "1";
+    m.update(|map| map.insert(key, value));
+    print("end");
+}

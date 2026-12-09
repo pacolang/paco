@@ -1,0 +1,7 @@
+fn main() {
+    let empty: Vec<string> = Vec::new();
+    let m = Mutex::new(empty);
+    let word = "w" + "1";
+    m.update(|items| items.push(word));
+    print("end");
+}

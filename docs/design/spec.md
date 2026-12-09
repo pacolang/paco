@@ -250,6 +250,15 @@ fn make_greeter(name: string) -> fn(string) -> string {
 }
 ```
 
+A closure may run more than once, so its body cannot move a captured value
+out of it — the second run would move a value it no longer owns. That is
+`use-after-move` today (`PACO-E0504` once ownership errors get numbered codes,
+#283), with a note to `clone()` the value or to pass it as an argument.
+Assigning to a captured variable is `PACO-E0381` for the same reason: the
+closure holds a copy, so the caller would never see the assignment. Mutate
+shared state through a `Cell` (or a `Mutex` across tasks) instead.
+
+
 ### Lifetime inference
 
 The compiler infers lifetimes in the common cases. An explicit lifetime is

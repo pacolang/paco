@@ -1,0 +1,2 @@
+error[PACO-E0381] input.paco:5:9: cannot assign to `seen` inside a closure: the closure holds a copy
+  note: share it through a `Cell` (or a `Mutex` across tasks)

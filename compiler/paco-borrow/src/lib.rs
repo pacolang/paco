@@ -718,6 +718,10 @@ struct OwnershipState {
     /// Type names that are `Copy` here beyond the built-in ones: derived
     /// user types and the function's `Copy`-bounded generic parameters.
     copy_names: Rc<HashSet<String>>,
+    /// Closure bodies passed directly to `spawn_blocking`, which the runtime
+    /// calls exactly once. Moving a capture out of one of these is sound, so
+    /// the rule that an ordinary closure may run again does not apply.
+    once_closures: HashSet<*const Expr>,
 }
 
 impl OwnershipState {
@@ -734,6 +738,7 @@ impl OwnershipState {
             loop_boundaries: Vec::new(),
             loop_exits: Vec::new(),
             return_body: None,
+            once_closures: HashSet::new(),
         }
     }
 }
@@ -1737,6 +1742,16 @@ fn check_call(callee: &Expr, args: &[Expr], program: &Program, state: &mut Owner
     {
         check_shared_without_sync_capture(body, *span, program, state, reporter);
     }
+    let once_closure = if state.get(callee).is_none()
+        && name == "spawn_blocking"
+        && let [Expr::Closure { body, .. }] = args
+    {
+        let body = std::ptr::from_ref(body.as_ref());
+        state.once_closures.insert(body);
+        Some(body)
+    } else {
+        None
+    };
     let temporaries = check_argument_temporary_borrow_conflicts(args, program, state, reporter);
     if name == "print" || program.test_asserts.contains(name) {
         for arg in args {
@@ -1754,6 +1769,9 @@ fn check_call(callee: &Expr, args: &[Expr], program: &Program, state: &mut Owner
         } else {
             consume_expr_with_temporary_borrows(arg, &temporaries, program, state, reporter);
         }
+    }
+    if let Some(body) = once_closure {
+        state.once_closures.remove(&body);
     }
 }
 
@@ -1790,6 +1808,7 @@ fn check_closure(
     state: &mut OwnershipState,
     reporter: &mut Reporter,
 ) {
+    let captures = closure_captures(body, state);
     let mut inner = state.clone();
     inner.push_scope();
     for param in params {
@@ -1803,9 +1822,121 @@ fn check_closure(
     }
     inner.reachable = true;
     check_expr(body, program, &mut inner, reporter);
-    for id in closure_captures(body, state) {
+    if !state.once_closures.contains(&(body as *const Expr)) {
+        report_captures_moved_by_the_closure(&captures, state, &inner, reporter);
+    }
+    check_captured_writes(body, &captures, state, &inner, program, reporter);
+    for id in captures {
         consume_local(id, span, state, reporter);
     }
+}
+
+/// A closure may run more than once, so it cannot hand a captured value away:
+/// the second run would move a value it no longer owns. Until the closure
+/// redesign (#273) the diagnostic is the existing `use-after-move`; when
+/// ownership errors get numbered codes (#283) it becomes `PACO-E0504`.
+fn report_captures_moved_by_the_closure(
+    captures: &[LocalId],
+    outer: &OwnershipState,
+    inner: &OwnershipState,
+    reporter: &mut Reporter,
+) {
+    for id in captures {
+        let before = outer.binding_by_id(Some(*id)).and_then(|binding| binding.moved_at);
+        let after = inner.binding_by_id(Some(*id)).and_then(|binding| binding.moved_at);
+        if let Some(moved_at) = after
+            && Some(moved_at) != before
+            && let Some(binding) = outer.binding_by_id(Some(*id))
+        {
+            reporter.push(
+                Diagnostic::error(
+                    "use-after-move",
+                    moved_at,
+                    format!("cannot move `{}` out of a variable captured by a closure", binding.name),
+                )
+                .with_note(format!(
+                    "a closure may run more than once; `clone()` `{}` or pass it as an argument",
+                    binding.name
+                )),
+            );
+        }
+    }
+}
+
+/// The outer bindings a closure body writes to, which would land on the
+/// closure's own copy instead of the caller's variable.
+struct CapturedWrites<'a> {
+    captures: &'a [LocalId],
+    outer: &'a OwnershipState,
+    inner: &'a OwnershipState,
+    program: &'a Program,
+    reporter: &'a mut Reporter,
+}
+
+impl CapturedWrites<'_> {
+    fn captured(&self, expr: &Expr) -> Option<LocalId> {
+        let root = place_root(expr)?;
+        let id = self.inner.id(root).or_else(|| self.outer.id(root))?;
+        self.captures.contains(&id).then_some(id)
+    }
+
+    fn report(&mut self, span: Span, id: LocalId) {
+        let Some(binding) = self.outer.binding_by_id(Some(id)) else { return };
+        self.reporter.push(
+            Diagnostic::error(
+                "PACO-E0381",
+                span,
+                format!("cannot assign to `{}` inside a closure: the closure holds a copy", binding.name),
+            )
+            .with_note("share it through a `Cell` (or a `Mutex` across tasks)"),
+        );
+    }
+
+    fn method_takes_mut(&self, receiver: &Expr, method: &str) -> bool {
+        method_signature(receiver, method, self.program, self.inner)
+            .and_then(|signature| signature.params.first())
+            .is_some_and(|ty| matches!(ty, Ty::Borrow { mutable: true, .. }))
+    }
+}
+
+impl Visit for CapturedWrites<'_> {
+    fn visit_expr(&mut self, expr: &Expr) {
+        match expr {
+            // A nested closure is checked with its own captures when its body
+            // is reached; reporting here too would duplicate the diagnostic.
+            Expr::Closure { .. } => return,
+            Expr::Assign { target, span, .. } => {
+                if let Some(id) = self.captured(target) {
+                    self.report(*span, id);
+                }
+            }
+            Expr::Borrow { mutable: true, expr: inner, span } => {
+                if let Some(id) = self.captured(inner) {
+                    self.report(*span, id);
+                }
+            }
+            Expr::MethodCall { receiver, method, span, .. } => {
+                if self.method_takes_mut(receiver, method)
+                    && let Some(id) = self.captured(receiver)
+                {
+                    self.report(*span, id);
+                }
+            }
+            _ => {}
+        }
+        walk_expr(self, expr);
+    }
+}
+
+fn check_captured_writes(
+    body: &Expr,
+    captures: &[LocalId],
+    outer: &OwnershipState,
+    inner: &OwnershipState,
+    program: &Program,
+    reporter: &mut Reporter,
+) {
+    CapturedWrites { captures, outer, inner, program, reporter }.visit_expr(body);
 }
 
 fn check_method_call(

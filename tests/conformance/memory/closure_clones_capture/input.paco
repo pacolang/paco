@@ -1,0 +1,13 @@
+fn main() {
+    let empty: Map<string, string> = Map::new();
+    let m = Mutex::new(empty);
+    let key = "k" + "1";
+    let value = "v" + "1";
+    m.update(|map| map.insert(key.clone(), value.clone()));
+    print(m.lock().len());
+    match m.lock().get(&"k1") {
+        Some(v) => print(v),
+        None => print("missing"),
+    }
+    print("end");
+}
