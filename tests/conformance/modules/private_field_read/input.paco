@@ -1,0 +1,6 @@
+use geo;
+
+fn main() {
+    let p = geo::origin();
+    print(p.x);
+}

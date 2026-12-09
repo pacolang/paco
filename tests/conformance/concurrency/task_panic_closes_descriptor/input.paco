@@ -23,6 +23,6 @@ fn main() {
     let handle = spawn hold_and_fail();
     match handle.join() {
         Ok(value) => print("ok"),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 }

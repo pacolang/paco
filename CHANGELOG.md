@@ -47,6 +47,10 @@ language and the toolchain do as a whole is in the README and
   `Set::remove(&mut self, value: &T) -> bool`, with tombstones so keys that
   collided past a removed slot stay findable
   ([#265](https://github.com/pacolang/paco/issues/265)).
+- `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
+  channel closes, and `TaskPanic::message()` is the one way to read a task's
+  panic message — both as spec §8 and `AGENTS.md` already showed
+  ([#264](https://github.com/pacolang/paco/issues/264)).
 
 ### Changed
 
@@ -76,6 +80,10 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- A private struct field can no longer be read, initialized in a struct
+  literal, or destructured in a pattern from another module; `pub` fields
+  still can
+  ([#255](https://github.com/pacolang/paco/issues/255)).
 - `()` is a pattern for the unit type, so `Ok(()) =>` and `match unit { () => }`
   compile, and a pattern that fails to type-check no longer also reports a
   missing arm

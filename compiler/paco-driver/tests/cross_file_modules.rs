@@ -42,7 +42,7 @@ fn a_qualified_function_call_matches_run_and_release_build() {
 #[test]
 fn importing_a_struct_from_another_file_type_checks() {
     let dir = scratch::dir("qualified_struct");
-    fs::write(dir.join("a.paco"), "pub struct Point { x: i64, y: i64 }\n").unwrap();
+    fs::write(dir.join("a.paco"), "pub struct Point { pub x: i64, pub y: i64 }\n").unwrap();
     let entry = dir.join("b.paco");
     fs::write(&entry, "use a;\n\nfn main() {\n    let p = a::Point { x: 1, y: 2 };\n}\n").unwrap();
 

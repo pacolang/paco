@@ -507,6 +507,36 @@ impl Program {
                 FunctionSignature { generics: Vec::new(), params: vec![self_ref.clone(), f], return_ty: None },
             );
         }
+        self.register_prelude_iteration_methods();
+    }
+
+    /// `next` and `message` read a handle or a panic through `&self`, so the
+    /// borrow checker must not treat the call as consuming it.
+    fn register_prelude_iteration_methods(&mut self) {
+        let root = Span::new_root(0, 0);
+        let self_ref = Ty::Borrow {
+            mutable: false,
+            lifetime: None,
+            ty: Box::new(Ty::Path(vec!["Self".to_string()], root)),
+            span: root,
+        };
+        let t = || Ty::Path(vec!["T".to_string()], root);
+        self.methods.insert(
+            ("Receiver".to_string(), "next".to_string()),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref.clone()],
+                return_ty: Some(Ty::Generic { path: vec!["Option".to_string()], args: vec![t()], span: root }),
+            },
+        );
+        self.methods.insert(
+            ("TaskPanic".to_string(), "message".to_string()),
+            FunctionSignature {
+                generics: Vec::new(),
+                params: vec![self_ref],
+                return_ty: Some(Ty::Path(vec!["string".to_string()], root)),
+            },
+        );
     }
 
     fn register_dims_intrinsics(&mut self, root: Span, self_ref: &Ty) {

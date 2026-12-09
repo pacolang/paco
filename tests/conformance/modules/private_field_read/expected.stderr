@@ -1,0 +1,1 @@
+error[PACO-E0333] input.paco:5:11: field `x` is private in `geo`

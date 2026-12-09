@@ -1287,6 +1287,105 @@ impl<'a> Lowerer<'a> {
         )
     }
 
+    /// Lowers `receiver.next()` to the same `paco_rt_recv` call as `recv`,
+    /// wrapping the status into `Option<T>`: `Some(value)` on success and
+    /// `None` once the channel is closed and empty.
+    fn lower_channel_next(&mut self, receiver: &Expr, call_expr: &Expr) -> Operand {
+        let receiver_operand = self.lower_operand(receiver);
+
+        let option_ty = self.type_of(call_expr);
+        let Type::Enum(_, type_args) = &option_ty else {
+            panic!("Receiver::next() should type-check to Option<T>, found {option_ty:?}");
+        };
+        let value_ty = type_args[0].clone();
+
+        let value_local = self.declare_local(None, value_ty, false);
+        let value_ptr = self.declare_local(None, Type::Int(IntWidth::I64), false);
+        self.push(Statement::Assign(
+            Place::Local(value_ptr),
+            Rvalue::Ref { mutable: true, place: Place::Local(value_local) },
+        ));
+
+        let status_local = self.declare_local(None, Type::Int(IntWidth::I32), false);
+        let resume = self.reserve_block();
+        self.finish_current(Terminator::Call {
+            target: CallTarget("paco_rt_recv".to_string()),
+            args: vec![receiver_operand, Operand::Copy(Place::Local(value_ptr))],
+            destination: Some(Place::Local(status_local)),
+            resume,
+        });
+        self.switch_to(resume);
+
+        let result_local = self.declare_local(None, option_ty.clone(), false);
+        let some_id = self.reserve_block();
+        let none_id = self.reserve_block();
+        let join_id = self.reserve_block();
+        self.finish_current(Terminator::SwitchInt {
+            discriminant: Operand::Copy(Place::Local(status_local)),
+            targets: vec![(0, some_id)],
+            otherwise: none_id,
+        });
+
+        self.switch_to(some_id);
+        self.push(Statement::Assign(
+            Place::Local(result_local),
+            Rvalue::Aggregate {
+                ty: option_ty.clone(),
+                variant: Some("Some".to_string()),
+                fields: vec![Operand::Move(Place::Local(value_local))],
+            },
+        ));
+        self.finish_current(Terminator::Goto(join_id));
+
+        self.switch_to(none_id);
+        self.push(Statement::Assign(
+            Place::Local(result_local),
+            Rvalue::Aggregate { ty: option_ty, variant: Some("None".to_string()), fields: Vec::new() },
+        ));
+        self.finish_current(Terminator::Goto(join_id));
+
+        self.switch_to(join_id);
+        Operand::Move(Place::Local(result_local))
+    }
+
+    /// Lowers `panic.message()`: the panic's own string, copied because a
+    /// `&self` method cannot move it to the caller. `string_concat` with an
+    /// empty string is the copy `string::clone` builds.
+    fn lower_task_panic_message(&mut self, receiver: &Expr) -> Operand {
+        let message_place =
+            Place::Field { base: Box::new(self.lower_place_through_borrows(receiver)), field: "message".to_string() };
+        let string_ref = Type::Borrow { mutable: false, ty: Box::new(Type::String) };
+
+        let message_ref = self.declare_local(None, string_ref.clone(), false);
+        self.push(Statement::Assign(Place::Local(message_ref), Rvalue::Ref { mutable: false, place: message_place }));
+        let empty = self.declare_local(None, Type::String, false);
+        self.push(Statement::Assign(Place::Local(empty), Rvalue::Use(Operand::Constant(Constant::Str(String::new())))));
+        let empty_ref = self.declare_local(None, string_ref, false);
+        self.push(Statement::Assign(
+            Place::Local(empty_ref),
+            Rvalue::Ref { mutable: false, place: Place::Local(empty) },
+        ));
+
+        self.emit_call(
+            CallTarget("string_concat".to_string()),
+            vec![Operand::Copy(Place::Local(message_ref)), Operand::Copy(Place::Local(empty_ref))],
+            Type::String,
+        )
+    }
+
+    /// The place a method receiver names once its borrows are removed: a
+    /// `&TaskPanic` receiver means the `TaskPanic` that borrow points at.
+    fn lower_place_through_borrows(&mut self, expr: &Expr) -> Place {
+        let mut place = self.lower_place(expr);
+        let mut ty = self.type_of(expr);
+        while let Type::Borrow { ty: referent, .. } = ty {
+            let referent = (*referent).clone();
+            place = Place::Deref { address: Box::new(Operand::Copy(place)), ty: referent.clone() };
+            ty = referent;
+        }
+        place
+    }
+
     /// Lowers `generator.next()` to a `paco_rt_generator_next` call,
     /// wrapping its status into `Option<T>` — `Some(value)` when a value
     /// was yielded, `None` both when the generator is exhausted *and*
@@ -3909,8 +4008,10 @@ impl<'a> Lowerer<'a> {
             ("Sender", "close") => return self.lower_channel_close(receiver, "paco_rt_sender_close"),
             ("Receiver", "close") => return self.lower_channel_close(receiver, "paco_rt_receiver_close"),
             ("Receiver", "recv") => return self.lower_channel_recv(receiver, call_expr),
+            ("Receiver", "next") => return self.lower_channel_next(receiver, call_expr),
             ("JoinHandle", "join") => return self.lower_join_handle_join(receiver, call_expr),
             ("Generator", "next") => return self.lower_generator_next(receiver, call_expr),
+            ("TaskPanic", "message") => return self.lower_task_panic_message(receiver),
             _ => {}
         }
 
