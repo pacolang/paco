@@ -1,0 +1,32 @@
+struct Key {
+    id: i64,
+
+    fn hash(&self) -> u64 {
+        7
+    }
+
+    fn eq(&self, other: Key) -> bool {
+        self.id == other.id
+    }
+}
+
+fn main() {
+    let mut m: Map<Key, i64> = Map::new();
+    for i in 0..20 {
+        m.insert(Key { id: i }, i);
+    }
+    for i in 0..20 {
+        let k = Key { id: i };
+        let _ = m.remove(&k);
+    }
+    print(m.len());
+    for i in 20..30 {
+        m.insert(Key { id: i }, i);
+    }
+    print(m.len());
+    let k = Key { id: 25 };
+    match m.get(&k) {
+        Some(v) => print(v),
+        None => print("missing"),
+    }
+}

@@ -1,0 +1,9 @@
+fn main() {
+    let mut s: Set<i64> = Set::new();
+    s.insert(1);
+    s.insert(2);
+    print(s.remove(&1));
+    print(s.remove(&1));
+    print(s.len());
+    print(s.contains(&2));
+}
