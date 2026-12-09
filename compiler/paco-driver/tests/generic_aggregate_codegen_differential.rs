@@ -76,7 +76,7 @@ fn a_generic_enum_round_trips_construct_and_match() {
     assert_run_matches_release_llvm(
         "generic_enum_construct_and_match",
         r#"
-        enum Choice<T> { Picked(T), None }
+        enum Choice<T> { Picked(T), Nothing }
 
         fn make() -> Choice<i64> {
             Choice::Picked(9)
@@ -85,7 +85,7 @@ fn a_generic_enum_round_trips_construct_and_match() {
         fn main() {
             match make() {
                 Choice::Picked(value) => print(value),
-                Choice::None => print(-1),
+                Choice::Nothing => print(-1),
             }
         }
         "#,
