@@ -82,3 +82,14 @@ pub enum Option<T> {
         }
     }
 }
+
+pub methods<T: Clone> Option<T> {
+    /// A copy of the option and of its value, if it has one.
+    pub fn clone(&self) -> Option<T> {
+        match self {
+            Option::Some(value) => Option::Some(value.clone()),
+            Option::None => Option::None,
+        }
+    }
+}
+

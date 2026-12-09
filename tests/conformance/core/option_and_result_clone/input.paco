@@ -1,0 +1,18 @@
+fn main() {
+    let a: Option<string> = Some("x");
+    let b = a.clone();
+    print(a.unwrap_or("none"));
+    print(b.unwrap_or("none"));
+
+    let c: Result<string, string> = Ok("good");
+    let d = c.clone();
+    print(c.unwrap_or("none"));
+    print(d.unwrap_or("none"));
+
+    let e: Result<string, string> = Err("bad");
+    let f = e.clone();
+    match f {
+        Result::Ok(value) => print(value),
+        Result::Err(error) => print(error),
+    }
+}

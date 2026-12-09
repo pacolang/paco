@@ -505,11 +505,13 @@ fn first_admin(us: &[]User) -> Option<&User> {
 ### Combinators
 
 Both types carry their combinators in the prelude, written in Paco
-(`stdlib/core/option.paco`, `stdlib/core/result.paco`). Each takes `self`, and
-the closures are plain `fn(..) -> ..` parameters:
+(`stdlib/core/option.paco`, `stdlib/core/result.paco`). Each takes `self`
+except `clone`, which takes `&self` and needs the contents to be `Clone`; the
+closures are plain `fn(..) -> ..` parameters:
 
 | `Option<T>` | `Result<T, E>` |
 |---|---|
+| `clone(&self) -> Option<T>` (`T: Clone`) | `clone(&self) -> Result<T, E>` (`T: Clone`, `E: Clone`) |
 | `unwrap_or(default: T) -> T` | `unwrap_or(default: T) -> T` |
 | `unwrap_or_else(f: fn() -> T) -> T` | `unwrap_or_else(f: fn(E) -> T) -> T` |
 | `map(f: fn(T) -> U) -> Option<U>` | `map(f: fn(T) -> U) -> Result<U, E>` |

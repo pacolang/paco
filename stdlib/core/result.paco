@@ -81,3 +81,14 @@ pub enum Result<T, E> {
         }
     }
 }
+
+pub methods<T: Clone, E: Clone> Result<T, E> {
+    /// A copy of the result and of its value or error.
+    pub fn clone(&self) -> Result<T, E> {
+        match self {
+            Result::Ok(value) => Result::Ok(value.clone()),
+            Result::Err(error) => Result::Err(error.clone()),
+        }
+    }
+}
+
