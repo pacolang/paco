@@ -59,7 +59,11 @@ pub fn user_drop_fns(bodies: &[(String, Body)]) -> HashMap<Type, String> {
                 return None;
             };
             let (Type::Struct(owner, args) | Type::Enum(owner, args)) = ty.as_ref() else { return None };
-            (*name == mangled_name(&format!("{owner}::drop"), args) && body.return_ty == Type::Unit)
+            let expected = mangled_name(&format!("{owner}::drop"), args);
+            // A body name carries its module prefix (`root::Msg::drop`); the
+            // type's own name in this body may be bare, so accept the
+            // qualified form as the same method.
+            ((name == &expected || name.ends_with(&format!("::{expected}"))) && body.return_ty == Type::Unit)
                 .then(|| (ty.as_ref().clone(), name.clone()))
         })
         .collect()

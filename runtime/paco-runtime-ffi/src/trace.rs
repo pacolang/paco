@@ -75,7 +75,7 @@ impl Symbols {
         (address < row.end).then_some(row)
     }
 
-    fn function(&self, address: u64) -> &str {
+    fn function(&self, address: u64) -> String {
         let index = self.functions.partition_point(|(start, ..)| *start <= address);
         let name = index
             .checked_sub(1)
@@ -83,11 +83,25 @@ impl Symbols {
             .filter(|(_, end, _)| address < *end)
             .map_or("?", |(_, _, name)| name.as_str());
         match name {
-            "__paco_entry" => "main",
-            thunk if thunk.starts_with("__paco_spawn_thunk_") => "<spawned task>",
-            thunk if thunk.starts_with("__paco_closure_thunk_") => "<closure>",
-            name => name,
+            "__paco_entry" => "main".to_string(),
+            thunk if thunk.starts_with("__paco_spawn_thunk_") => "<spawned task>".to_string(),
+            thunk if thunk.starts_with("__paco_closure_thunk_") => "<closure>".to_string(),
+            name => display_name(name),
         }
+    }
+}
+
+/// A symbol without its module prefix: `root::checked` reads as `checked`,
+/// the way the source spells it. A module name is lowercase; a type name is
+/// not, so `root::Vec2::norm` becomes `Vec2::norm`.
+fn display_name(symbol: &str) -> String {
+    let mut parts = symbol.split("::");
+    let Some(first) = parts.next() else { return symbol.to_string() };
+    let rest: Vec<&str> = parts.collect();
+    if !rest.is_empty() && first.chars().next().is_some_and(|c| c.is_ascii_lowercase()) {
+        rest.join("::")
+    } else {
+        symbol.to_string()
     }
 }
 

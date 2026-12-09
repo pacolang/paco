@@ -72,6 +72,10 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- Every Paco function gets a module-qualified linker symbol, so a function
+  named `read`, `write` or `close` no longer replaces the libc function the
+  runtime calls; only a `pub extern "C" fn` exports its bare name for C
+  ([#251](https://github.com/pacolang/paco/issues/251)).
 - A `string`, `Vec`, struct, tuple or enum sent over a channel is moved into
   the channel, arrives intact and is dropped exactly once; a value still
   queued when the receiver is dropped is dropped by the channel, and a send

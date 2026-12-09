@@ -19,7 +19,7 @@ use super::activity::{
 };
 use super::builder::{Builder, copy, float, int};
 use super::types::{Leaf, LeafKind, Path, Proj, Types, project, strip_borrow};
-use super::{AdError, Externs, Host, map_operand, map_place, param_types};
+use super::{AdError, Externs, Host, display_function, map_operand, map_place, param_types};
 use crate::TypeLayouts;
 use crate::body::{
     BasicBlockId, BinOp, Body, Constant, Local, LocalDecl, MathOp, Operand, Place, Rvalue, Statement, Terminator, UnOp,
@@ -165,7 +165,10 @@ impl<'l, 'a, 'h> Program<'l, 'a, 'h> {
             self.errors.push(AdError {
                 code: "PACO-E0812",
                 span: body.span,
-                message: format!("`{name}` takes the gradient of a function that calls `{name}` itself; a gradient cannot contain itself"),
+                message: format!(
+                    "`{}` takes the gradient of a function that calls itself; a gradient cannot contain itself",
+                    display_function(name)
+                ),
                 chain: chain.clone(),
             });
             return;
@@ -804,10 +807,10 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                     span,
                     format!(
                         "`{}` reads a field of a `{}` that carries a derivative, but its `Tangent` is `{}`, not itself, so the compiler cannot route the field's gradient; give `{}` a `#[derivative]`",
-                        self.name,
+                        display_function(self.name),
                         strip_borrow(&ty).name(),
                         tangent.name(),
-                        self.name
+                        display_function(self.name)
                     ),
                 );
                 return;
@@ -876,8 +879,10 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                     "PACO-E0815",
                     span,
                     format!(
-                        "`{target}` returns a `{}` that carries a derivative and whose `Tangent` is not itself; give `{target}` a `#[derivative]`",
-                        callee.return_ty.name()
+                        "`{}` returns a `{}` that carries a derivative and whose `Tangent` is not itself; give `{}` a `#[derivative]`",
+                        display_function(target),
+                        callee.return_ty.name(),
+                        display_function(target)
                     ),
                 );
                 return CallKind::Plain;
@@ -887,7 +892,8 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
                     "PACO-E0811",
                     span,
                     format!(
-                        "`{target}` returns a borrow of a value that carries a derivative; return the value instead"
+                        "`{}` returns a borrow of a value that carries a derivative; return the value instead",
+                        display_function(target)
                     ),
                 );
                 return CallKind::Plain;
@@ -906,7 +912,7 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
     /// differentiate and no `#[derivative]`.
     fn report_undifferentiable(&mut self, target: &str, span: Span) {
         let what = if self.user_externs.contains(target) {
-            format!("the `extern` function `{target}`")
+            format!("the `extern` function `{}`", display_function(target))
         } else {
             format!("`{}`, which the compiler cannot differentiate", target.trim_start_matches('$'))
         };
@@ -921,7 +927,7 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
             "PACO-E0810"
         };
         let hint = if code == "PACO-E0810" {
-            format!("; give it a derivative with `#[derivative(of = {target})]`")
+            format!("; give it a derivative with `#[derivative(of = {})]`", display_function(target))
         } else {
             String::new()
         };
@@ -930,7 +936,11 @@ impl<'j, 'l, 'a> Job<'j, 'l, 'a> {
 
     fn custom(&mut self, target: &str, derivative: String, span: Span) -> CallKind {
         let Some(body) = self.callees.index.get(&derivative).map(|&index| &self.callees.bodies[index].1) else {
-            self.error("PACO-E0814", span, format!("the `#[derivative]` of `{target}` has no body"));
+            self.error(
+                "PACO-E0814",
+                span,
+                format!("the `#[derivative]` of `{}` has no body", display_function(target)),
+            );
             return CallKind::Plain;
         };
         let Type::Tuple(items) = &body.return_ty else { return CallKind::Plain };
