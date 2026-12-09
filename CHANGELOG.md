@@ -8,6 +8,13 @@ prints it.
 
 ## [Unreleased]
 
+### Added
+
+- `Option<T>` and `Result<T, E>` have `clone`, available when their contents
+  are `Clone`, so a borrowed config field or a value used twice can be copied
+  without a sentinel
+  ([#257](https://github.com/pacolang/paco/issues/257)).
+
 ### Changed
 
 - Ownership and borrow errors carry numbered codes — `PACO-E0501`–`PACO-E0505`
