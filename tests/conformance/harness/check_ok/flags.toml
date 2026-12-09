@@ -1,0 +1,2 @@
+kind = "check"
+timeout_s = 60

@@ -1066,6 +1066,32 @@ The compiler ships four test bucket kinds, all run by `cargo test`:
    other runs, with the case's `input.stdin`, if any, piped to it; the
    output must match. They are meant to grow into a canonical, realistic
    corpus over time.
+
+   `flags.toml` accepts these keys; every one is optional except `kind`, and
+   an unknown key fails the case:
+
+   | Key | Meaning | Default |
+   |-----|---------|---------|
+   | `kind` | `run`, `fail` (the compiler must reject the input) or `check` (`paco check` must accept it and exit 0) | required |
+   | `feature_min` | skip below this feature level | `0` |
+   | `build` | also build every leg | `false` |
+   | `exit`, `release_exit` | the compiled program's exit status, per profile | `0` |
+   | `comptime_differential` | also run every `print` in `main` through `comptime` | `false` |
+   | `timeout_s` | kill the compiler or the program after this many seconds | `60` |
+   | `stderr` | `exact`, or `contains`: every expected line appears in order, other lines between | `"exact"` |
+   | `platforms` | `linux`, `macos`, `windows`; elsewhere the case is skipped | all |
+   | `env` | environment variables for the compiled program | none |
+   | `signal` | the signal that must end the program, instead of an exit status (Unix only) | none |
+   | `c_sources` | C files compiled with the host compiler and linked into the program | none |
+
+   A skipped case is counted and printed (`skipped: <case>: <reason>`); a run
+   in which every selected case is skipped fails. `c_sources` needs a C
+   compiler (`Toolchain::c_compiler`: `CC`, then `cc`, `clang`, `gcc`, `cl` on
+   `PATH`); without one the case is skipped on a developer's machine and fails
+   when `CI` is set. The time limit covers everything the case started: the
+   child runs in its own process group (Unix) or is killed as a tree
+   (Windows), and its output is drained by two threads while the harness
+   waits.
 4. **Differential tests.** Every conformance program runs through Cranelift
    and LLVM, debug and release, statically and dynamically linked, and every
    output must equal the others and the case's hand-reviewed expected output

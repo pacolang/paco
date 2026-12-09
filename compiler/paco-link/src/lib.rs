@@ -34,6 +34,9 @@ pub struct LinkLibrary {
 
 pub struct LinkRequest<'a> {
     pub objects: &'a [PathBuf],
+    /// Objects supplied by the caller, such as a conformance case's compiled
+    /// C files; they follow the program's own objects.
+    pub extra_objects: &'a [PathBuf],
     pub output: &'a Path,
     pub mode: LinkMode,
     /// Libraries named by the program's `extern` blocks' `#[link]` attributes.
@@ -90,6 +93,7 @@ pub fn static_arguments(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Res
     arguments.extend(["--defsym=main=paco_rt_main".to_string(), "--undefined=paco_rt_main".to_string()]);
     arguments.extend([component("crt1.o")?, component("crti.o")?, component("crtbegin.o")?]);
     arguments.extend(request.objects.iter().map(|path| path.display().to_string()));
+    arguments.extend(request.extra_objects.iter().map(|path| path.display().to_string()));
     arguments.extend([
         component(RUNTIME_ARCHIVE)?,
         component("libunwind.a")?,
@@ -133,6 +137,7 @@ pub fn dynamic_arguments(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Re
         arguments.push(format!("--sysroot={}", root.display()));
     }
     arguments.extend(request.objects.iter().map(|path| path.display().to_string()));
+    arguments.extend(request.extra_objects.iter().map(|path| path.display().to_string()));
     let runtime = if std::env::var_os("PACO_SYSTEM_ALLOC").is_some() && request.target == host_triple() {
         toolchain.system_alloc_runtime()?
     } else {
@@ -286,6 +291,9 @@ fn link_macho(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<(), St
         .args([MACOS_DEPLOYMENT_TARGET, MACOS_DEPLOYMENT_TARGET, "-syslibroot"])
         .arg(&sdk)
         .args(request.objects);
+    for object in request.extra_objects {
+        command.arg(object);
+    }
     let runtime = if std::env::var_os("PACO_SYSTEM_ALLOC").is_some() {
         toolchain.system_alloc_runtime()?
     } else {
@@ -337,6 +345,9 @@ fn sanitizer() -> Option<String> {
 fn link_with_system_driver(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<(), String> {
     let mut command = Command::new("cc");
     command.args(request.objects);
+    for object in request.extra_objects {
+        command.arg(object);
+    }
     if let Some(name) = sanitizer() {
         command.arg(format!("-fsanitize={name}"));
     }
@@ -410,6 +421,9 @@ fn link_coff(toolchain: &Toolchain, request: &LinkRequest<'_>) -> Result<(), Str
         command.arg("/debug:dwarf");
     }
     command.args(request.objects);
+    for object in request.extra_objects {
+        command.arg(object);
+    }
     let runtime = if std::env::var_os("PACO_SYSTEM_ALLOC").is_some() {
         toolchain.system_alloc_runtime()?
     } else {
@@ -485,8 +499,10 @@ mod tests {
             runtime_dir: root.path().into(),
         };
         let objects = [PathBuf::from("/p/main.o")];
+        let extra_objects = [PathBuf::from("/p/helper.o")];
         let request = LinkRequest {
             objects: &objects,
+            extra_objects: &extra_objects,
             output: Path::new("/p/main"),
             mode: LinkMode::Static,
             extra_libs: &[],
@@ -508,6 +524,7 @@ mod tests {
                 "crti.o",
                 "crtbegin.o",
                 "main.o",
+                "helper.o",
                 RUNTIME_ARCHIVE,
                 "libunwind.a",
                 "libc.a",
@@ -528,6 +545,7 @@ mod tests {
         let libs = [LinkLibrary { name: "mylib".to_string(), kind: None }];
         let mut request = LinkRequest {
             objects: &objects,
+            extra_objects: &[],
             output: Path::new("/p/main"),
             mode: LinkMode::Dynamic,
             extra_libs: &[],
@@ -569,6 +587,7 @@ mod tests {
         let search_dirs = [native.path().to_path_buf()];
         let request = LinkRequest {
             objects: &objects,
+            extra_objects: &[],
             output: Path::new("/p/main"),
             mode: LinkMode::Dynamic,
             extra_libs: &libs,
@@ -596,6 +615,7 @@ mod tests {
         let search_dirs = [native.path().to_path_buf()];
         let request = LinkRequest {
             objects: &objects,
+            extra_objects: &[],
             output: Path::new("/p/main"),
             mode: LinkMode::Dynamic,
             extra_libs: &libs,

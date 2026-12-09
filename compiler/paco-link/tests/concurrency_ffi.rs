@@ -98,6 +98,7 @@ fn links_a_hand_built_object_calling_paco_rt_spawn_and_join() {
     let exe_path = dir.path().join("spawn_ffi.exe");
     paco_link::link_program(&paco_link::LinkRequest {
         objects: &[object_path],
+        extra_objects: &[],
         output: &exe_path,
         mode: paco_link::LinkMode::Static,
         extra_libs: &[],

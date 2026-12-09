@@ -1,6 +1,52 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 pub const RUNTIME_ARCHIVE: &str = "libpaco_runtime.a";
+
+/// Which command line a C compiler takes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CCompilerFamily {
+    Gnu,
+    Msvc,
+}
+
+/// A C compiler found on the host, for conformance cases that link a C file.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CCompiler {
+    pub path: PathBuf,
+    pub family: CCompilerFamily,
+}
+
+impl CCompiler {
+    /// Compiles `source` into `object`, with the warnings the conformance
+    /// harness treats as errors.
+    pub fn compile(&self, source: &Path, object: &Path) -> Result<(), String> {
+        let mut command = Command::new(&self.path);
+        match self.family {
+            CCompilerFamily::Gnu => {
+                command.args(["-O1", "-Wall", "-Werror", "-c"]).arg(source).arg("-o").arg(object);
+            }
+            CCompilerFamily::Msvc => {
+                command.args(["/nologo", "/O1", "/W3", "/WX", "/c"]).arg(source);
+                command.arg(format!("/Fo{}", object.display()));
+            }
+        }
+        let output = command
+            .output()
+            .map_err(|error| format!("failed to invoke the C compiler `{}`: {error}", self.path.display()))?;
+        if !output.status.success() {
+            let mut details = String::from_utf8_lossy(&output.stdout).into_owned();
+            details.push_str(&String::from_utf8_lossy(&output.stderr));
+            return Err(format!(
+                "`{}` failed to compile `{}`: {}",
+                self.path.display(),
+                source.display(),
+                details.trim()
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Where the linker and each target's link inputs come from: a
 /// distribution's `lib/paco`, or in a development checkout the rustup
@@ -52,6 +98,12 @@ impl Toolchain {
         if path.is_file() { Ok(path) } else { Err(missing_component(file, target, &path)) }
     }
 
+    /// The host C compiler, if one is installed: `CC` when set, otherwise the
+    /// first of `cc`, `clang`, `gcc` and `cl` on `PATH`.
+    pub fn c_compiler(&self) -> Option<CCompiler> {
+        c_compiler_from(std::env::var_os("CC").as_deref(), &std::env::var_os("PATH").unwrap_or_default())
+    }
+
     /// The host runtime built with libc `malloc`, for sanitizer builds and
     /// allocator benchmarks (`PACO_SYSTEM_ALLOC`).
     pub fn system_alloc_runtime(&self) -> Result<PathBuf, String> {
@@ -59,6 +111,37 @@ impl Toolchain {
         let path = self.runtime_dir.join("target/system-alloc").join(host).join("release").join(built_archive(host));
         if path.is_file() { Ok(path) } else { Err(missing_component(RUNTIME_ARCHIVE, host, &path)) }
     }
+}
+
+fn c_compiler_from(cc: Option<&std::ffi::OsStr>, path: &std::ffi::OsStr) -> Option<CCompiler> {
+    if let Some(cc) = cc.filter(|cc| !cc.is_empty()) {
+        let cc = Path::new(cc);
+        let found = if cc.components().count() > 1 || cc.is_absolute() {
+            cc.is_file().then(|| cc.to_path_buf())
+        } else {
+            find_on_path(cc.as_os_str(), path)
+        };
+        return found.map(|path| CCompiler { family: family_of(&path), path });
+    }
+    ["cc", "clang", "gcc", "cl"]
+        .iter()
+        .find_map(|name| find_on_path(std::ffi::OsStr::new(name), path))
+        .map(|path| CCompiler { family: family_of(&path), path })
+}
+
+/// `name`, with the platform's executable suffix when it has none, in the
+/// first `path` directory that holds it.
+fn find_on_path(name: &std::ffi::OsStr, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    let mut file = PathBuf::from(name);
+    if file.extension().is_none() {
+        file.set_extension(std::env::consts::EXE_EXTENSION);
+    }
+    std::env::split_paths(path).map(|dir| dir.join(&file)).find(|candidate| candidate.is_file())
+}
+
+fn family_of(path: &Path) -> CCompilerFamily {
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    if stem.eq_ignore_ascii_case("cl") { CCompilerFamily::Msvc } else { CCompilerFamily::Gnu }
 }
 
 /// The file name Cargo gives the `paco-runtime-ffi` static library for
@@ -135,5 +218,48 @@ mod tests {
             assert!(toolchain.component(&host_arch_musl, file).unwrap().is_file(), "{file}");
         }
         assert!(toolchain.component(env!("PACO_HOST_TRIPLE"), RUNTIME_ARCHIVE).unwrap().is_file());
+    }
+
+    #[test]
+    fn cc_wins_over_path_and_a_missing_cc_is_not_found() {
+        let root = tempfile::tempdir().unwrap();
+        let cc = root.path().join(if cfg!(windows) { "mycc.exe" } else { "mycc" });
+        std::fs::write(&cc, "").unwrap();
+        let found = c_compiler_from(Some(cc.as_os_str()), root.path().as_os_str()).unwrap();
+        assert_eq!(found.path, cc);
+        assert_eq!(found.family, CCompilerFamily::Gnu);
+        assert!(c_compiler_from(Some(root.path().join("missing").as_os_str()), root.path().as_os_str()).is_none());
+    }
+
+    #[test]
+    fn the_family_follows_the_executable_name() {
+        assert_eq!(family_of(Path::new("cl.exe")), CCompilerFamily::Msvc);
+        assert_eq!(family_of(Path::new("C:/tools/cl")), CCompilerFamily::Msvc);
+        assert_eq!(family_of(Path::new("clang")), CCompilerFamily::Gnu);
+        assert_eq!(family_of(Path::new("gcc")), CCompilerFamily::Gnu);
+    }
+
+    #[test]
+    fn finds_a_compiler_on_path_in_the_documented_order() {
+        let root = tempfile::tempdir().unwrap();
+        let gcc = root.path().join(if cfg!(windows) { "gcc.exe" } else { "gcc" });
+        let clang = root.path().join(if cfg!(windows) { "clang.exe" } else { "clang" });
+        std::fs::write(&gcc, "").unwrap();
+        std::fs::write(&clang, "").unwrap();
+        assert_eq!(c_compiler_from(None, root.path().as_os_str()).unwrap().path, clang);
+    }
+
+    #[test]
+    fn compiles_a_c_file_when_the_host_has_a_compiler() {
+        let Some(compiler) = Toolchain::locate().c_compiler() else {
+            eprintln!("skipped: no host C compiler");
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("helper.c");
+        let object = dir.path().join(if compiler.family == CCompilerFamily::Msvc { "helper.obj" } else { "helper.o" });
+        std::fs::write(&source, "int answer(void) { return 42; }\n").unwrap();
+        compiler.compile(&source, &object).unwrap();
+        assert!(object.is_file());
     }
 }

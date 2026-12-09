@@ -1,0 +1,5 @@
+kind = "run"
+timeout_s = 60
+stderr = "contains"
+exit = 101
+build = true

@@ -44,7 +44,11 @@ fn compiled_conformance_programs_free_everything_exactly_once() {
         if only.as_deref().is_some_and(|only| !test.path.display().to_string().contains(only)) {
             continue;
         }
-        if !test.build || test.kind != TestKind::Run || matches!(test.status, GoldenStatus::Skipped { .. }) {
+        if !test.build
+            || test.kind != TestKind::Run
+            || test.signal.is_some()
+            || matches!(test.status, GoldenStatus::Skipped { .. })
+        {
             continue;
         }
         let legs: &[(&str, &[&str])] =

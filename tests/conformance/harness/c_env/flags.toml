@@ -1,0 +1,4 @@
+kind = "run"
+timeout_s = 60
+env = { PACO_HARNESS = "42" }
+c_sources = ["helper.c"]
