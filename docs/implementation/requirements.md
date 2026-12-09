@@ -10,9 +10,8 @@
 
 - **§1–§2** define scope and the implementation language of the compiler itself.
 - **§3** lists the functional requirements per compiler component.
-- **§4** is the most important part: the **phased roadmap**, which turns a
-  seemingly impossible project into a sequence of milestones that ship working software.
-- **§5** is the risk register — where the genuinely hard parts are.
+- **§4** is the phased roadmap.
+- **§5** is the risk register.
 - **§6–§7** cover testing and dependencies.
 
 Requirements use **MUST** (mandatory for the milestone), **SHOULD** (desirable),
@@ -30,28 +29,21 @@ and **MAY** (optional/future), RFC-style.
 - Tools: `fmt`, `test`, `build`, `doc`.
 - Dependency fetching: resolve `paco.mod` dependencies from their git URLs
   pinned to tags, with a lock file (§3.11).
+- FFI through the C ABI: `extern`, `unsafe` and raw pointers (RFC 0013,
+  RFC 0017), which is what makes BLAS, CUDA and NCCL reachable.
 
-### Out of scope (for now — do not build yet)
-- IDE / language server (LSP) — desirable later, not in the core.
+### Out of scope (for now)
+- IDE / language server (LSP).
 - Hot-reload, interactive REPL — they don't fit the compiled model.
-- ~~C interop / FFI~~ — **no longer out of scope.** RFC 0013 makes the C ABI
-  Paco's only interop boundary, and RFC 0017 specifies `extern`, `unsafe` and raw
-  pointers. FFI is what makes BLAS, CUDA and NCCL reachable, so the language is
-  useful before its library ecosystem exists. It needs a phase; it does not yet
-  have one; see the roadmap (Phase 2b for declarations, Phase 7 for codegen).
-
-> Keeping scope tight in the first milestones is what separates language projects
-> that reach "it runs" from those that die of ambition.
 
 ---
 
 ## 2. Implementation language of the compiler
 
-Reasons: Paco shares Rust's model (enums, pattern matching, ownership), so
-compiler concepts map directly; the Rust ecosystem has the two key pieces ready —
-the dev codegen backend (`cranelift-codegen`) and bindings for the optimizing
-backend (`inkwell` for LLVM); and parsing tools (`logos` for the lexer,
-`chumsky`/`lalrpop` for the parser) are mature.
+The compiler is written in Rust. Paco shares Rust's model (enums, pattern
+matching, ownership), so compiler concepts map directly, and the Rust ecosystem
+has both codegen pieces: the dev backend (`cranelift-codegen`) and bindings for
+the optimizing one (`inkwell` for LLVM).
 
 Alternatives considered: OCaml (classic for compilers, great type system, but a
 weaker codegen ecosystem) and Zig (interesting, but too young to bet the
@@ -95,7 +87,7 @@ responsibility. The order below is the order a file flows through the compiler.
 - MUST build a per-scope symbol table.
 
 ### 3.4 Type checking and inference
-- MUST infer types where not annotated (`let x = 10` -> `int`).
+- MUST infer types where not annotated (`let x = 10` -> `i64`).
 - MUST check types where annotated, reporting mismatches.
 - MUST support generics with monomorphization (resolve `Vec<T>` for each `T` used).
 - MUST check **implicit** trait satisfaction: a type satisfies `Trait` if it has
@@ -155,15 +147,10 @@ responsibility. The order below is the order a file flows through the compiler.
   backends and both profiles, and their outputs are compared with each other
   and with its reviewed expected output.
 
-### 3.10 Note on the formal grammar
-- **Superseded.** This clause deferred the EBNF until the open syntax frictions
-  (the position of `&` in borrows, collection syntax, error conversion) were
-  resolved. ADRs 0006–0011 resolved them, and `docs/grammar/grammar.ebnf` now
-  exists as the normative syntactic reference, alongside `docs/grammar/tokens.md`
-  for the lexical one.
-- The grammar is a **living** reference, not a frozen one: ADRs 0013–0017 
-  extended it, and the open questions in spec §20 will extend it again. A change
-  to it MUST be preceded by an ADR.
+### 3.10 Formal grammar
+- `docs/grammar/grammar.ebnf` is the normative syntactic reference and
+  `docs/grammar/tokens.md` the lexical one.
+- A change to either MUST be preceded by an RFC.
 
 ### 3.11 Modules and dependencies (decentralized)
 - MUST resolve a dependency from the URL of its source repository pinned to a
@@ -171,29 +158,27 @@ responsibility. The order below is the order a file flows through the compiler.
 - MUST read a manifest `paco.mod` and write a lock file pinning exact versions.
 - MUST resolve in-code imports by their URL-like module path
   (`use example.com/team/json`), with `stdlib::` reserved for the standard library.
-- Implemented for v0.1 by the `git-module-fetch` change.
+- Implemented.
 
 ---
 
 ## 4. Phased implementation roadmap
 
 Principle: **always have something that runs.** Each phase ends with a working
-compiler that simply covers more of the language. Never go months without running
-anything.
+compiler that covers more of the language.
 
-### Phase 0 — Foundation (weeks)
+### Phase 0 — Foundation
 - Set up the Rust project, CI, folder structure, test framework.
 - Define the AST structure for a minimal subset.
 - **Deliverable:** a skeleton that builds and runs empty tests.
 
-### Phase 1 — Minimal executable core (weeks)
+### Phase 1 — Minimal executable core
 - Lexer + parser + name resolution for: `let`, `fn`, `int`/`float`/`bool`/`string`,
   arithmetic, `if`, function calls, `print`.
 - **Tree-walking interpreter** (NOT codegen yet) to validate semantics quickly.
-- **Deliverable:** run "hello world" and factorial. A huge psychological milestone
-  — the language "exists".
+- **Deliverable:** run "hello world" and factorial.
 
-### Phase 2 — Type system and data (months)
+### Phase 2 — Type system and data
 - Type checking and inference.
 - `struct` with methods (confirmed syntax: methods inside the struct), `enum` with data.
 - **Deliverable:** programs with custom, statically-checked types.
@@ -207,46 +192,46 @@ anything.
 - **Deliverable:** the language surface the later phases build on. All of it is
   frontend work that is unblocked today and needs no codegen to be exercised.
 
-### Phase 3 — Pattern matching (weeks–months)
+### Phase 3 — Pattern matching
 - `match` with exhaustiveness, guards, bindings, ranges.
 - `if let` / `while let`.
 - **Deliverable:** the CSV example (parsing part) runs in the interpreter.
 
-### Phase 4 — Ownership and move (months)
+### Phase 4 — Ownership and move
 - Owner tracking, use-after-move detection, RAII.
 - Still **no** borrowing — move semantics only.
 - **Deliverable:** move errors detected; deterministic cleanup works.
 
-### Phase 5 — Borrowing and lifetime inference (several months) [HIGHEST-RISK PHASE]
+### Phase 5 — Borrowing and lifetime inference [HIGHEST-RISK PHASE]
 - `&`/`&mut` borrows, aliasing rule.
 - Lifetime inference for the common cases.
 - Explicit `'a` annotation for the ambiguous cases.
 - **Deliverable:** the examples compile with guaranteed memory safety.
-- **Risk:** see §5. This is where the schedule can blow up.
+- **Risk:** see §5.
 
-### Phase 6 — Traits and dispatch (months)
+### Phase 6 — Traits and dispatch
 - Trait definition, implicit satisfaction, static checking.
 - Static dispatch (monomorphization) and dynamic (`dyn`, vtable).
 - Operators via traits (`Add`, `Index`...).
 - **Deliverable:** implicit interfaces and operator overloading work.
 
-### Phase 7 — Dev codegen (months)
+### Phase 7 — Dev codegen
 - Lowering typed AST -> IR -> dev backend -> native binary.
 - Drop the interpreter as the main path. (Later, RFC 0027: `paco run` itself
   compiles and executes, and `comptime` runs on its own MIR interpreter.)
-- **Deliverable:** `paco build` produces a real native binary. Second huge milestone.
+- **Deliverable:** `paco build` produces a native binary.
 
-### Phase 8 — Concurrency (months)
+### Phase 8 — Concurrency
 - Runtime: M:N scheduler, growable stacks, automatic suspension on I/O.
 - `spawn`, channels, `select`, per-task panic isolation (`handle.join()`).
 - `iter` (synchronous generators).
 - **Deliverable:** the HTTP server example runs concurrently.
 
-### Phase 9 — comptime (months)
+### Phase 9 — comptime
 - comptime interpreter over MIR, type introspection, `#[derive]`.
 - **Deliverable:** `#[derive(Display, Serialize)]` generates code automatically.
 
-### Phase 10 — Optimizing backend and release (months)
+### Phase 10 — Optimizing backend and release
 - LLVM backend for `--release`, optimizations.
 - Cross-compilation.
 - **Deliverable:** optimized production binaries.
@@ -266,13 +251,12 @@ anything.
 ### Phase 13 — Numerics
 - `Tensor<T, const D...>` with **compile-time shape checking**, built on the
   const generics from Phase 6. A shape mismatch is a type error at the call
-  site, not a runtime failure forty minutes into a training run.
+  site.
 - A defined story for genuinely dynamic dimensions (batch size, sequence length).
 - Reverse-mode autodiff as a compiler transformation over MIR (RFC 0026),
   available in both backends and therefore in `paco run`.
 - **Deliverable:** numeric and ML code is writable without reimplementing the
-  foundation. This is where RFC 0013's central bet — compile-time shapes — gets
-  paid.
+  foundation.
 
 ### Phase 14 — GPU: native kernel codegen
 - A third backend emitting PTX and SPIR-V from MIR.
@@ -285,11 +269,6 @@ anything.
 > about *replacing* them, and it should not start until there is evidence that
 > the FFI path is a real constraint rather than a theoretical one.
 
-> Honest note on timeline: reaching Phase 7 (native binary) is already a
-> many-month effort for one dedicated person. The complete Paco is years of work
-> and/or a team. The roadmap guarantees you always have something demonstrable and
-> growing, instead of a long gap with no return.
-
 ---
 
 ## 5. Risk register (where the hard parts are)
@@ -301,7 +280,7 @@ anything.
 | M:N runtime with automatic suspension (Phase 8) | Medium-high | Suspending a task on I/O with no visible `async` requires deep integration with the runtime and OS I/O. | Model it on a mature lightweight-thread runtime (netpoller). A large body of work by itself. |
 | Two backends (dev + optimizing) | Medium | Keeping semantic parity across two generators doubles the bug surface. | A well-designed common IR (§3.8) consumed by both. |
 | comptime (Phase 9) | Medium | Executing the language at compile time needs a correct, safe interpreter. | Reuse the IR; limit what comptime can do at first. |
-| Total scope | **High** | The sum of everything is enormous; risk of burnout/abandonment. | The phased roadmap is the mitigation. Celebrate every milestone that "runs". |
+| Total scope | **High** | The sum of everything is enormous; risk of burnout/abandonment. | The phased roadmap is the mitigation. |
 
 ---
 
@@ -321,23 +300,10 @@ anything.
 
 ---
 
-## 7. Dependencies and suggested stack (if in Rust)
-- **Lexer:** `logos` (fast, derive-based).
-- **Parser:** `chumsky` (good error recovery) or hand-written (more control).
-- **Diagnostics:** `ariadne` or `codespan-reporting` (pretty error messages with
-  carets in the code — important for Paco's "ergonomics").
-- **Dev codegen:** `cranelift-codegen`, `cranelift-module`.
-- **Optimizing codegen:** `inkwell` (safe LLVM bindings).
-- **Concurrency runtime:** hand-built, modeled on a mature lightweight-thread
-  scheduler (no off-the-shelf shortcut fits Paco's model).
-
----
-
-## 8. Further materials I can produce (on request)
-1. **Formal lexical grammar** (tokens) — stable, can be done now.
-2. **AST definition in Rust** — the structs/enums representing the tree, a great
-   concrete starting point for Phase 0–1.
-3. **Error-message specification** — what diagnostics should look like (part of
-   the ergonomics).
-4. **Formal syntactic grammar (EBNF)** — after the open syntax frictions are resolved.
-5. **Canonical test-case document** — the programs that validate each phase.
+## 7. Dependencies
+- **Lexer and parser:** hand-written.
+- **Diagnostics:** `ariadne`.
+- **Dev codegen:** `cranelift-codegen`, `cranelift-object`.
+- **Optimizing codegen:** `inkwell` (LLVM 18 bindings).
+- **Concurrency runtime:** hand-built on `corosensei` (task stacks),
+  `crossbeam-deque` (work-stealing queues) and `polling` (I/O readiness).

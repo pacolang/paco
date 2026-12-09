@@ -1,7 +1,5 @@
 <p align="center">
   <a href="https://github.com/pacolang/paco"><img alt="License" src="https://img.shields.io/github/license/pacolang/paco"></a>
-  <a href="https://github.com/pacolang/paco/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/pacolang/paco"></a>
-  <a href="https://github.com/pacolang/paco/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/pacolang/paco"></a>
   <a href="https://github.com/pacolang/paco/issues"><img alt="Issues" src="https://img.shields.io/github/issues/pacolang/paco"></a>
 </p>
 
@@ -35,13 +33,12 @@
 - [Hoja de ruta](#hoja-de-ruta)
 - [Contribuir](#contribuir)
 - [Licencia](#licencia)
-- [Contacto](#contacto)
 
 ## Acerca de
 
 Servicios, CLIs, juegos, flujos críticos, compiladores y sistemas de IA comparten una misma base; construir sistemas de IA de extremo a extremo es el criterio de desempate cuando dos diseños entran en conflicto ([RFC 0013](https://github.com/pacolang/rfcs/blob/main/text/0013-ai-systems-north-star.md), [RFC 0028](https://github.com/pacolang/rfcs/blob/main/text/0028-general-purpose-ai-tie-breaker.md)).
 
-Paco está en la etapa de diseño/bootstrap. `AGENTS.md` es la referencia rápida del lenguaje; `docs/design/spec.md` es la especificación completa (el "qué"); `docs/implementation/requirements.md` es la hoja de ruta (el "cómo construirlo").
+`AGENTS.md` es la referencia rápida del lenguaje; `docs/design/spec.md` es la especificación completa (el "qué"); `docs/implementation/requirements.md` es la hoja de ruta (el "cómo construirlo").
 
 ## Principios
 
@@ -140,19 +137,13 @@ Consulta `docs/implementation/requirements.md` para el plan de construcción, y 
 
 ## Contribuir
 
-Las contribuciones son lo que hace que la comunidad de código abierto sea un lugar increíble para aprender y crear. Cualquier contribución tuya es **muy bienvenida**.
-
-1. Haz un fork del repositorio.
-2. Crea tu rama de feature (`git checkout -b feat/mi-feature`).
+1. Abre una issue para el cambio, o elige una abierta.
+2. Crea la rama desde `main` como `<tipo>/<issue>`: `feature/128`, `bugfix/115`.
 3. Lee `AGENTS.md` antes de tocar cualquier archivo `.paco` o el código del compilador.
-4. Haz commit de tus cambios y abre un pull request.
+4. Haz commits con [Conventional Commits](https://www.conventionalcommits.org/) y abre un pull request que cierre la issue.
 
 Para un cambio de diseño de lenguaje o de ecosistema, abre primero una RFC en [`pacolang/rfcs`](https://github.com/pacolang/rfcs).
 
 ## Licencia
 
 Distribuido bajo la Apache License, Version 2.0. Consulta [`LICENSE`](LICENSE) para más información. Los programas construidos con Paco pueden publicarse bajo cualquier licencia.
-
-## Contacto
-
-Enlace del proyecto: [https://github.com/pacolang/paco](https://github.com/pacolang/paco)

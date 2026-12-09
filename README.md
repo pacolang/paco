@@ -1,7 +1,5 @@
 <p align="center">
   <a href="https://github.com/pacolang/paco"><img alt="License" src="https://img.shields.io/github/license/pacolang/paco"></a>
-  <a href="https://github.com/pacolang/paco/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/pacolang/paco"></a>
-  <a href="https://github.com/pacolang/paco/network/members"><img alt="Forks" src="https://img.shields.io/github/forks/pacolang/paco"></a>
   <a href="https://github.com/pacolang/paco/issues"><img alt="Issues" src="https://img.shields.io/github/issues/pacolang/paco"></a>
 </p>
 
@@ -35,13 +33,12 @@
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [License](#license)
-- [Contact](#contact)
 
 ## About
 
 Services, CLIs, games, critical flows, compilers and AI systems share one foundation; building AI systems end to end is the tie-breaker when two designs conflict ([RFC 0013](https://github.com/pacolang/rfcs/blob/main/text/0013-ai-systems-north-star.md), [RFC 0028](https://github.com/pacolang/rfcs/blob/main/text/0028-general-purpose-ai-tie-breaker.md)).
 
-Paco is at the design/bootstrap stage. `AGENTS.md` is the language quick-reference; `docs/design/spec.md` is the full specification (the "what"); `docs/implementation/requirements.md` is the roadmap (the "how to build").
+`AGENTS.md` is the language quick-reference; `docs/design/spec.md` is the full specification (the "what"); `docs/implementation/requirements.md` is the roadmap (the "how to build").
 
 ## Principles
 
@@ -141,19 +138,13 @@ See `docs/implementation/requirements.md` for the build plan, and this repositor
 
 ## Contributing
 
-Contributions are what make the open-source community such an amazing place to learn and create. Any contribution you make is **greatly appreciated**.
-
-1. Fork the repository.
-2. Create your feature branch (`git checkout -b feat/my-feature`).
+1. Open an issue for the change, or pick an open one.
+2. Branch from `main` as `<type>/<issue>`: `feature/128`, `bugfix/115`.
 3. Read `AGENTS.md` before touching any `.paco` file or compiler code.
-4. Commit your changes and open a pull request.
+4. Commit with [Conventional Commits](https://www.conventionalcommits.org/) and open a pull request that closes the issue.
 
 For a language or ecosystem design change, open an RFC in [`pacolang/rfcs`](https://github.com/pacolang/rfcs) first.
 
 ## License
 
 Distributed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE) for more information. Programs built with Paco may be released under any license.
-
-## Contact
-
-Project Link: [https://github.com/pacolang/paco](https://github.com/pacolang/paco)
