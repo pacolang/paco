@@ -336,7 +336,7 @@ trait obligation table.
 ### 10.1 Type representation
 
 A `Ty` is a small enum: primitive (`i32`, `f64`, `bool`, `char`, `string`,
-`byte`), tuple, slice (`[]T`), borrow (`&T`, `&mut T`, with an inferred
+`u8`), tuple, slice (`[]T`), borrow (`&T`, `&mut T`, with an inferred
 lifetime variable), reference-counted (`Rc<T>`, `Arc<T>`), function, dyn-trait,
 or a generic application (`Vec<T>`, `Result<T, E>`). Type variables are
 represented by interned `TyVid`s.
@@ -353,8 +353,8 @@ The algorithm is **bidirectional Hindley–Milner with constraints**
 - **Synthesis.** Given an expression, walk down and bubble its type up.
 - **Checking.** Given an expression and an expected type, propagate the
   expectation down. This is what makes enum constructors and closures infer
-  cleanly: the expected `Result<int, Error>` flows into `Ok(...)` and tells the
-  inner expression what `int` it must produce.
+  cleanly: the expected `Result<i64, Error>` flows into `Ok(...)` and tells the
+  inner expression what `i64` it must produce.
 
 The two modes meet at function-call boundaries and at `match` arms. Unresolved
 type variables at the end of a function body are an error.

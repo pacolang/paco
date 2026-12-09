@@ -827,7 +827,7 @@ fn extern_scalar_type(ty: &Ty) -> paco_types::Type {
         "i16" => paco_types::Type::Int(paco_types::IntWidth::I16),
         "i32" => paco_types::Type::Int(paco_types::IntWidth::I32),
         "i64" => paco_types::Type::Int(paco_types::IntWidth::I64),
-        "u8" | "byte" => paco_types::Type::Int(paco_types::IntWidth::U8),
+        "u8" => paco_types::Type::Int(paco_types::IntWidth::U8),
         "u16" => paco_types::Type::Int(paco_types::IntWidth::U16),
         "u32" => paco_types::Type::Int(paco_types::IntWidth::U32),
         "u64" => paco_types::Type::Int(paco_types::IntWidth::U64),

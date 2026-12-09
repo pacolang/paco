@@ -192,7 +192,7 @@ TraitDecl = "trait" Identifier [ GenericParams ] [ WhereClause ]
 TraitMember = { OuterAttribute } ( TraitFunctionDecl | ConstDecl | AssocTypeDecl ) ;
 
 (* type Output;            — declared in the trait, supplied by the implementor
-   type Output = int;      — with a default
+   type Output = i64;      — with a default
    A type that satisfies the trait declares a matching `type` alias in its own
    block. Referred to as Self::Output inside the trait. *)
 AssocTypeDecl = "type" Identifier [ ":" TraitBoundList ] [ "=" Type ] ";" ;
@@ -213,11 +213,11 @@ MethodsBlock = "methods" [ GenericParams ] Type [ WhereClause ]
 GenericParams = "<" GenericParam { "," GenericParam } [ "," ] ">" ;
 
 (* Type parameter with optional trait bound:  T  |  T: Display + Clone
-   Const parameter (ADR 0023):                const N: int
-   Trailing const parameter pack:             const D: int...
+   Const parameter (ADR 0023):                const N: i64
+   Trailing const parameter pack:             const D: i64...
    Symbolic dimension parameter (ADR 0029):   dim B
    A pack is homogeneous, at most one per list, and must be the last
-   parameter: struct Tensor<T, const D: int...>. `dim` is contextual: it
+   parameter: struct Tensor<T, const D: i64...>. `dim` is contextual: it
    starts a dimension parameter only when an identifier follows it. *)
 GenericParam = Lifetime
              | Identifier [ ":" TraitBoundList ]
@@ -252,10 +252,10 @@ Type = PrimitiveType
 
 PrimitiveType = "i8"  | "i16" | "i32" | "i64"
               | "u8"  | "u16" | "u32" | "u64"
-              | "int" | "uint"
+              | "i64" | "u64"
               | "f16" | "f32" | "f64" | "bf16"
               | "f8e4m3" | "f8e5m2"
-              | "bool" | "char" | "string" | "byte" | "type" ;
+              | "bool" | "char" | "string" | "type" ;
 
 (* &T   &mut T   &'a T   &'a mut T *)
 BorrowType = "&" [ Lifetime [ "mut" ] ] Type | "&mut" Type ;
@@ -264,10 +264,10 @@ BorrowType = "&" [ Lifetime [ "mut" ] ] Type | "&mut" Type ;
    aliasing guarantee, so dereferencing one requires an `unsafe` block. *)
 RawPointerType = ( "*const" | "*mut" ) Type ;
 
-(* [Type; Size] — e.g. [int; 64] *)
+(* [Type; Size] — e.g. [i64; 64] *)
 ArrayType = "[" Type ";" IntegerLiteral "]" ;
 
-(* []byte   []int   []f32 — an OWNED, fixed-length heap buffer.
+(* []u8   []i64   []f32 — an OWNED, fixed-length heap buffer.
    `[]T` owns its elements and frees them when it drops. It is a shrink-wrapped
    `Vec<T>`: no spare capacity, no growth.
 
@@ -288,20 +288,20 @@ SliceType = "[" "]" Type ;
    `fn log(m: string) -> ()` are the same function. *)
 UnitType = "(" ")" ;
 
-(* (int, string)   (f64, f64, f64)
+(* (i64, string)   (f64, f64, f64)
    A tuple has two or more elements. There is no one-element tuple. *)
 TupleType = "(" Type "," Type { "," Type } [ "," ] ")" ;
 
-(* dyn Sink   dyn Iterator<Item = int> — dynamic dispatch, visible vtable cost *)
+(* dyn Sink   dyn Iterator<Item = i64> — dynamic dispatch, visible vtable cost *)
 DynType = "dyn" ( Path | GenericType ) ;
 
-(* fn(int, string) -> bool — function type for higher-order parameters.
+(* fn(i64, string) -> bool — function type for higher-order parameters.
    extern "C" fn(*const u8) -> i32 — a thin, non-capturing C function
    pointer; unsafe extern "C" fn(..) is what a foreign function coerces to. *)
 FnType = [ "unsafe" ] "extern" StringLiteral "fn" "(" [ TypeList ] ")" [ "->" Type ]
        | "fn" "(" [ TypeList ] ")" [ "->" Type ] ;
 
-(* Vec<T>   Result<T, E>   Map<string, int> *)
+(* Vec<T>   Result<T, E>   Map<string, i64> *)
 GenericType = Path "<" TypeList ">" ;
 
 TypeList = TypeOrBinding { "," TypeOrBinding } [ "," ] ;
@@ -349,7 +349,7 @@ Statement = LetStmt
 BlockLikeExpr = BlockExpr | IfExpr | MatchExpr | WhileExpr | ForExpr
               | LoopExpr | SelectExpr | UnsafeExpr | ComptimeExpr ;
 
-(* let x = 10;      let mut y: int = 20;
+(* let x = 10;      let mut y: i64 = 20;
    let (a, b) = pair;   let Some(v) = opt; *)
 LetStmt = "let" [ "mut" ] Pattern [ ":" Type ] [ "=" Expr ] ";" ;
 
@@ -414,7 +414,7 @@ SpawnExpr = "spawn" ( BlockExpr | UnaryExpr ) ;
 PostfixExpr = AtomExpr { PostfixOp } ;
 
 PostfixOp =
-    (* Generic method call: expr.collect<Vec<int>>()
+    (* Generic method call: expr.collect<Vec<i64>>()
        Note: parser disambiguates "<" from less-than by lookahead. *)
     "." Name "<" TypeList ">" "(" [ ArgList ] ")"
     (* Plain method call: expr.push(x) *)
@@ -422,8 +422,8 @@ PostfixOp =
     (* Field access: point.x *)
   | "." Name
     (* Index. One expression or several: a[i], a[i, j], a[i, j, k].
-       Desugars to the Index trait: a[i] is Index<int>, a[i, j] is
-       Index<(int, int)>. NOT valid on strings (ADR 0010). *)
+       Desugars to the Index trait: a[i] is Index<i64>, a[i, j] is
+       Index<(i64, i64)>. NOT valid on strings (ADR 0010). *)
   | "[" Expr { "," Expr } "]"
     (* Free call: f(x, y) *)
   | "(" [ ArgList ] ")"
@@ -442,10 +442,10 @@ AtomExpr = Literal
          | SpliceExpr ;
 
 (* Path with optional explicit generic arguments:
-   Vec::new()    Option::Some(1)    channel<int>(capacity: 8)
+   Vec::new()    Option::Some(1)    channel<i64>(capacity: 8)
 
    There is no turbofish. Generic arguments are written the same way at a free
-   call, a method call and a type: `channel<int>(...)`, `.collect<Vec<int>>()`,
+   call, a method call and a type: `channel<i64>(...)`, `.collect<Vec<i64>>()`,
    `Vec<T>`. One spelling everywhere.
 
    The cost is that `f < g > h` needs lookahead to disambiguate — see §8. That
@@ -486,7 +486,7 @@ ArgList = Arg { "," Arg } [ "," ] ;
 (* Named argument:  capacity: 8    — or positional *)
 Arg = [ Identifier ":" ] Expr ;
 
-(* Closures: |x| x + 1   |x: int, y: int| { x + y }   || { ... } *)
+(* Closures: |x| x + 1   |x: i64, y: i64| { x + y }   || { ... } *)
 ClosureExpr = "|" [ ClosureParamList ] "|" ( BlockExpr | Expr ) ;
 
 ClosureParamList = ClosureParam { "," ClosureParam } [ "," ] ;

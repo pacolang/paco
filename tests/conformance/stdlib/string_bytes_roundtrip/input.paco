@@ -18,7 +18,7 @@ fn split_is_rejected() -> bool {
 }
 
 fn write_into(at: i64) -> string {
-    let mut buf: []byte = slice_of_zeros<byte>(6);
+    let mut buf: []u8 = slice_of_zeros<u8>(6);
     let text = "abcdef";
     let copied = bytes_write_string(&mut buf, 0, &text);
     let written = bytes_write_string(&mut buf, at, &"XY");

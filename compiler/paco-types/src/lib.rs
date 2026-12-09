@@ -2756,11 +2756,15 @@ impl Program {
                 reporter.push(Diagnostic::error("PACO-E0328", *span, "`uint` is not a Paco type; use `u64`"));
                 Type::Error
             }
+            Ty::Path(path, span) if path.as_slice() == ["byte"] => {
+                reporter.push(Diagnostic::error("PACO-E0328", *span, "`byte` is not a Paco type; use `u8`"));
+                Type::Error
+            }
             Ty::Path(path, _) if path.as_slice() == ["i8"] => Type::Int(IntWidth::I8),
             Ty::Path(path, _) if path.as_slice() == ["i16"] => Type::Int(IntWidth::I16),
             Ty::Path(path, _) if path.as_slice() == ["i32"] => Type::Int(IntWidth::I32),
             Ty::Path(path, _) if path.as_slice() == ["i64"] => Type::Int(IntWidth::I64),
-            Ty::Path(path, _) if path.as_slice() == ["u8"] || path.as_slice() == ["byte"] => Type::Int(IntWidth::U8),
+            Ty::Path(path, _) if path.as_slice() == ["u8"] => Type::Int(IntWidth::U8),
             Ty::Path(path, _) if path.as_slice() == ["u16"] => Type::Int(IntWidth::U16),
             Ty::Path(path, _) if path.as_slice() == ["u32"] => Type::Int(IntWidth::U32),
             Ty::Path(path, _) if path.as_slice() == ["u64"] => Type::Int(IntWidth::U64),

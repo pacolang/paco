@@ -35,7 +35,7 @@ pub methods string {
         string_slice_utf8(self, start, end)
     }
 
-    pub fn as_bytes(&self) -> []byte {
+    pub fn as_bytes(&self) -> []u8 {
         string_to_bytes(&self)
     }
 
@@ -56,8 +56,8 @@ pub methods string {
     /// `"a,,b".split(&",")` is `["a", "", "b"]`. An empty `sep` gives one
     /// piece, the whole string.
     pub fn split(&self, sep: &string) -> Vec<string> {
-        let text: []byte = string_to_bytes(&self);
-        let pattern: []byte = string_to_bytes(sep);
+        let text: []u8 = string_to_bytes(&self);
+        let pattern: []u8 = string_to_bytes(sep);
         let mut pieces: Vec<string> = Vec::new();
         let mut start: i64 = 0;
         if pattern.len() > 0 {
@@ -79,7 +79,7 @@ pub methods string {
     /// ending does not start another line, so `"a\nb\n"` has two lines and
     /// `""` has none.
     pub fn lines(&self) -> Vec<string> {
-        let text: []byte = string_to_bytes(&self);
+        let text: []u8 = string_to_bytes(&self);
         let mut lines: Vec<string> = Vec::new();
         let mut start: i64 = 0;
         for i in 0..text.len() {
@@ -98,7 +98,7 @@ pub methods string {
     /// Without leading and trailing ASCII whitespace (space, `\t`, `\n`,
     /// `\v`, `\f`, `\r`). Other Unicode spaces, such as U+00A0, are kept.
     pub fn trim(&self) -> string {
-        let text: []byte = string_to_bytes(&self);
+        let text: []u8 = string_to_bytes(&self);
         let end = text_end(&text);
         if end == 0 {
             return "";
@@ -108,13 +108,13 @@ pub methods string {
 
     /// Without leading ASCII whitespace; see `trim`.
     pub fn trim_start(&self) -> string {
-        let text: []byte = string_to_bytes(&self);
+        let text: []u8 = string_to_bytes(&self);
         piece(&text, text_start(&text), text.len())
     }
 
     /// Without trailing ASCII whitespace; see `trim`.
     pub fn trim_end(&self) -> string {
-        let text: []byte = string_to_bytes(&self);
+        let text: []u8 = string_to_bytes(&self);
         piece(&text, 0, text_end(&text))
     }
 
@@ -126,29 +126,29 @@ pub methods string {
     }
 
     pub fn starts_with(&self, prefix: &string) -> bool {
-        let text: []byte = string_to_bytes(&self);
-        let pattern: []byte = string_to_bytes(prefix);
+        let text: []u8 = string_to_bytes(&self);
+        let pattern: []u8 = string_to_bytes(prefix);
         matches_at(&text, &pattern, 0)
     }
 
     pub fn ends_with(&self, suffix: &string) -> bool {
-        let text: []byte = string_to_bytes(&self);
-        let pattern: []byte = string_to_bytes(suffix);
+        let text: []u8 = string_to_bytes(&self);
+        let pattern: []u8 = string_to_bytes(suffix);
         matches_at(&text, &pattern, text.len() - pattern.len())
     }
 
     /// The byte offset of the first occurrence of `needle`, which is always
     /// a character boundary; an empty `needle` is found at 0.
     pub fn find(&self, needle: &string) -> Option<i64> {
-        let text: []byte = string_to_bytes(&self);
-        let pattern: []byte = string_to_bytes(needle);
+        let text: []u8 = string_to_bytes(&self);
+        let pattern: []u8 = string_to_bytes(needle);
         find_bytes(&text, &pattern, 0)
     }
 
     /// With `A`-`Z` turned into `a`-`z`. ASCII only: every other character,
     /// `É` included, is kept as it is.
     pub fn to_lower(&self) -> string {
-        let mut text: []byte = string_to_bytes(&self);
+        let mut text: []u8 = string_to_bytes(&self);
         for i in 0..text.len() {
             if text[i] >= 65 && text[i] <= 90 {
                 text[i] = text[i] + 32;
@@ -160,7 +160,7 @@ pub methods string {
     /// With `a`-`z` turned into `A`-`Z`. ASCII only: every other character,
     /// `é` included, is kept as it is.
     pub fn to_upper(&self) -> string {
-        let mut text: []byte = string_to_bytes(&self);
+        let mut text: []u8 = string_to_bytes(&self);
         for i in 0..text.len() {
             if text[i] >= 97 && text[i] <= 122 {
                 text[i] = text[i] - 32;
@@ -173,7 +173,7 @@ pub methods string {
     /// `-` sign: `"-42"` is `Some(-42)`. `None` for anything else, including
     /// surrounding whitespace (trim first) and a value outside `i64`.
     pub fn parse_int(&self) -> Option<i64> {
-        let text: []byte = string_to_bytes(&self);
+        let text: []u8 = string_to_bytes(&self);
         let signed = text.len() > 0 && (text[0] == 43 || text[0] == 45);
         let negative = signed && text[0] == 45;
         let mut i: i64 = if signed { 1 } else { 0 };
@@ -209,7 +209,7 @@ pub methods string {
 }
 
 /// `bytes[start..end]` as a string; both ends must be character boundaries.
-fn piece(bytes: &[]byte, start: i64, end: i64) -> string {
+fn piece(bytes: &[]u8, start: i64, end: i64) -> string {
     match string_from_bytes(bytes, start, end) {
         Some(text) => text,
         None => panic("a string piece does not start and end on character boundaries"),
@@ -217,7 +217,7 @@ fn piece(bytes: &[]byte, start: i64, end: i64) -> string {
 }
 
 /// Whether `pattern` occurs in `text` at byte offset `at`.
-fn matches_at(text: &[]byte, pattern: &[]byte, at: i64) -> bool {
+fn matches_at(text: &[]u8, pattern: &[]u8, at: i64) -> bool {
     if at < 0 || at + pattern.len() > text.len() {
         return false;
     }
@@ -232,7 +232,7 @@ fn matches_at(text: &[]byte, pattern: &[]byte, at: i64) -> bool {
 /// The first offset at or after `from` where `pattern` occurs in `text`.
 /// UTF-8 never matches a character's lead byte against a continuation
 /// byte, so a match of valid UTF-8 always starts on a character boundary.
-fn find_bytes(text: &[]byte, pattern: &[]byte, from: i64) -> Option<i64> {
+fn find_bytes(text: &[]u8, pattern: &[]u8, from: i64) -> Option<i64> {
     let mut at = from;
     while at + pattern.len() <= text.len() {
         if matches_at(text, pattern, at) {
@@ -243,11 +243,11 @@ fn find_bytes(text: &[]byte, pattern: &[]byte, from: i64) -> Option<i64> {
     Option::None
 }
 
-fn is_space(b: byte) -> bool {
+fn is_space(b: u8) -> bool {
     b == 32 || (b >= 9 && b <= 13)
 }
 
-fn text_start(text: &[]byte) -> i64 {
+fn text_start(text: &[]u8) -> i64 {
     let mut i: i64 = 0;
     while i < text.len() && is_space(text[i]) {
         i = i + 1;
@@ -255,7 +255,7 @@ fn text_start(text: &[]byte) -> i64 {
     i
 }
 
-fn text_end(text: &[]byte) -> i64 {
+fn text_end(text: &[]u8) -> i64 {
     let mut i = text.len();
     while i > 0 && is_space(text[i - 1]) {
         i = i - 1;

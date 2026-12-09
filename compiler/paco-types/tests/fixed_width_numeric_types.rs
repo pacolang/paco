@@ -1,8 +1,7 @@
 use paco_diag::Reporter;
 use paco_span::SourceMap;
-use paco_syntax::ast::Item;
 use paco_syntax::{lex::lex, parse::parse_module};
-use paco_types::{IntWidth, Type, check_module, infer_module};
+use paco_types::check_module;
 
 fn check_source(source: &str) -> Option<String> {
     let mut sources = SourceMap::new();
@@ -14,29 +13,11 @@ fn check_source(source: &str) -> Option<String> {
     if check_module(&module, &mut reporter).is_err() { Some(reporter.emit_to_string(&sources)) } else { None }
 }
 
-fn parse_source(source: &str) -> paco_syntax::ast::Module {
-    let mut sources = SourceMap::new();
-    let file = sources.add_file("main.paco", source);
-    let mut reporter = Reporter::new();
-    let tokens = lex(sources.source(file).expect("source map should hold the file just added"), file, &mut reporter);
-    let module = parse_module(&tokens, &mut reporter).expect("source should parse");
-    assert!(!reporter.has_errors());
-    module
-}
-
 #[test]
-fn u8_and_byte_resolve_to_the_same_type() {
-    let module = parse_source("fn f(a: u8, b: byte) -> bool { a == b }");
-    let mut reporter = Reporter::new();
-    let typed = infer_module(&module, &mut reporter).expect("module should type-check");
-
-    let Item::Fn(function) = &module.items[0] else {
-        panic!("expected fn item");
-    };
-    let a_ty = typed.type_of_param(&function.params[0]);
-    let b_ty = typed.type_of_param(&function.params[1]);
-    assert_eq!(a_ty, Some(&Type::Int(IntWidth::U8)));
-    assert_eq!(b_ty, Some(&Type::Int(IntWidth::U8)));
+fn byte_is_rejected_with_u8_as_the_replacement() {
+    let error = check_source("fn main() { let b: byte = 1; }").expect("expected an error");
+    assert!(error.contains("PACO-E0328"));
+    assert!(error.contains("`byte` is not a Paco type; use `u8`"));
 }
 
 #[test]
