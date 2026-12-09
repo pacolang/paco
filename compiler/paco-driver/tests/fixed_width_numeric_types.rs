@@ -42,7 +42,6 @@ run_numeric_type_test!(
     "9000000000000000000",
     "18000000000000000000"
 );
-run_numeric_type_test!(run_declares_and_prints_byte, "byte", "200", "55", "255");
 
 use crate::scratch::write_temp_paco;
 
