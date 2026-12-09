@@ -11,6 +11,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 corosensei = "0.3.4"
 libm = "0.2.16"
+socket2 = "0.6.5"
 
 # Warnings fail CI (`-D warnings`). No baseline: existing violations are debt to fix.
 [workspace.lints.clippy]

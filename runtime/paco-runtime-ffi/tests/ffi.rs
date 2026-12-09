@@ -7,7 +7,8 @@ use paco_runtime_ffi::{
     PacoStr, paco_print_int, paco_rt_channel, paco_rt_generator_new, paco_rt_generator_next, paco_rt_generator_release,
     paco_rt_generator_yield, paco_rt_init, paco_rt_join, paco_rt_join_handle_release, paco_rt_panic,
     paco_rt_panic_bounds, paco_rt_receiver_release, paco_rt_recv, paco_rt_send, paco_rt_sender_release,
-    paco_rt_sender_retain, paco_rt_spawn, paco_rt_spawn_blocking,
+    paco_rt_sender_retain, paco_rt_spawn, paco_rt_spawn_blocking, paco_rt_tcp_connect, paco_rt_tcp_read,
+    paco_rt_tcp_stream_release, paco_rt_tcp_write,
 };
 
 fn make_channel(capacity: usize) -> (*mut paco_runtime_ffi::SenderOpaque, *mut paco_runtime_ffi::ReceiverOpaque) {
@@ -340,4 +341,58 @@ fn a_paco_panic_in_a_task_is_joined_as_an_error_with_its_message() {
         let handle = paco_rt_spawn_blocking(paco_panics, std::ptr::null(), 0, 0);
         assert_eq!(join_message(handle), (1, "task failed".to_string()));
     }
+}
+
+#[test]
+fn tcp_connect_round_trips_ipv6_loopback() {
+    ensure_init();
+    let Ok(listener) = std::net::TcpListener::bind("[::1]:0") else {
+        eprintln!("skipped: no IPv6 loopback on this host");
+        return;
+    };
+    let port = listener.local_addr().expect("a bound listener has an address").port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("the Paco side should connect");
+        let mut request = [0u8; 4];
+        std::io::Read::read_exact(&mut stream, &mut request).expect("read the request");
+        assert_eq!(&request, b"ping");
+        std::io::Write::write_all(&mut stream, b"pong").expect("write the reply");
+    });
+
+    let host_text = b"::1";
+    let host = PacoStr { ptr: host_text.as_ptr(), len: host_text.len() as i64 };
+    let mut connected = [0u64; 2];
+    // SAFETY: `host` points to live bytes, and `connected` is the 16-byte
+    // payload slot of a `Result<TcpStream, i64>`.
+    let status = unsafe { paco_rt_tcp_connect(&host, i64::from(port), connected.as_mut_ptr().cast()) };
+    assert_eq!(status, 1, "connect should succeed");
+    // SAFETY: a success payload holds the `Arc` pointer `connect` wrote.
+    let handle = unsafe { *connected.as_ptr().cast::<*const paco_runtime_ffi::StreamOpaque>() };
+
+    let request = PacoStr { ptr: b"ping".as_ptr(), len: 4 };
+    let mut written = [0u64; 2];
+    // SAFETY: `handle` is live, `request` is valid, and `written` is a
+    // writable `Result<(), i64>` payload.
+    let status = unsafe { paco_rt_tcp_write(&handle, &request, written.as_mut_ptr().cast()) };
+    assert_eq!(status, 1, "write should succeed");
+
+    let mut reply = Vec::new();
+    while reply.len() < 4 {
+        let mut read = [0u64; 2];
+        // SAFETY: `handle` is live, and `read` is a writable
+        // `Result<[]byte, i64>` payload.
+        let status = unsafe { paco_rt_tcp_read(&handle, 4, read.as_mut_ptr().cast()) };
+        assert_eq!(status, 1, "read should succeed");
+        // SAFETY: a success payload holds the `PacoStr` `read` wrote.
+        let bytes = unsafe { *read.as_ptr().cast::<PacoStr>() };
+        assert!(bytes.len > 0, "the peer should not close before replying");
+        // SAFETY: `len` readable bytes at `ptr` belong to the `[]byte` the
+        // runtime just returned.
+        reply.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes.ptr, bytes.len as usize) });
+    }
+    assert_eq!(&reply, b"pong");
+
+    // SAFETY: the handle came from `connect` and is released exactly once.
+    unsafe { paco_rt_tcp_stream_release(handle.cast_mut()) };
+    server.join().expect("the server thread should finish");
 }

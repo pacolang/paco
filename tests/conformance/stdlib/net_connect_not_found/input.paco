@@ -1,0 +1,12 @@
+use stdlib::io;
+use stdlib::net;
+
+fn main() {
+    match net::connect(&"no-such-host.invalid", 80) {
+        Ok(_) => print("connected"),
+        Err(error) => match error.kind {
+            io::ErrorKind::NotFound => print("not found"),
+            _ => print("wrong kind"),
+        },
+    }
+}

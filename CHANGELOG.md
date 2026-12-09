@@ -8,6 +8,15 @@ prints it.
 
 ## [Unreleased]
 
+### Added
+
+- `stdlib::net::connect` opens a TCP connection to an IPv4 or IPv6 literal or
+  a DNS name and returns the same `Stream` `Listener::accept` does. Names are
+  resolved on the blocking pool, addresses are tried in order, and a closed
+  port, an unresolvable name and a bad port or host produce
+  `ConnectionRefused`, `NotFound` and `InvalidInput` respectively
+  ([#267](https://github.com/pacolang/paco/issues/267)).
+
 ### Changed
 
 - Ownership and borrow errors carry numbered codes — `PACO-E0501`–`PACO-E0505`

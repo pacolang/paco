@@ -558,7 +558,7 @@ const PANIC_MESSAGES: [&str; 10] = [
 ];
 
 /// The builtins a call to which becomes a call to the runtime's `paco_<name>`.
-const RUNTIME_INTRINSICS: [&str; 37] = [
+const RUNTIME_INTRINSICS: [&str; 38] = [
     "string_len_bytes",
     "string_next_char_boundary",
     "string_char_at",
@@ -590,6 +590,7 @@ const RUNTIME_INTRINSICS: [&str; 37] = [
     "rt_exit",
     "rt_tcp_listen",
     "rt_tcp_port",
+    "rt_tcp_connect",
     "rt_tcp_accept",
     "rt_tcp_read",
     "rt_tcp_read_string",
@@ -2327,7 +2328,8 @@ fn compile_builtin_call<M: Module>(
             write_place(builder, destination.expect("returns a value"), status, cx);
         }
         "string_char_at" | "string_byte_at" | "string_slice_utf8" | "string_from_bytes" | "string_parse_float"
-        | "rt_tcp_listen" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string" | "rt_tcp_write" => {
+        | "rt_tcp_listen" | "rt_tcp_connect" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string"
+        | "rt_tcp_write" => {
             compile_enum_builtin(module, builder, &runtime_name, values, destination.expect("returns a value"), cx);
         }
         "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => call_void(module, builder, &runtime_name, &values),
