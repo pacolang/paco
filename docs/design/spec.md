@@ -1635,7 +1635,14 @@ prelude trait rather than to whatever `Add` currently names. See RFC 0022.
 
 ### Tooling
 
-- `paco fmt` — canonical formatter (non-negotiable).
+- `paco fmt` — canonical formatter (non-negotiable). It keeps every comment,
+  with its text and its position relative to the node it precedes or trails;
+  a comment inside an expression forces that expression to break rather than
+  move. `///` is a doc comment and must stand directly above an item, field,
+  enum variant, method or trait method (attributes may sit between), or the
+  compiler reports `PACO-E0116`. Formatting is idempotent, a file the parser
+  rejects is left byte for byte unchanged by `--write`, and the formatter
+  refuses to write output whose re-lexed comments differ from the input's.
 - `paco test` — built-in test runner; `paco test --bench` runs the benchmarks.
 - `paco build` — single binary.
 - `paco run [file] [-- args]` — build (cached) and run; same binary as

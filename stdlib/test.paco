@@ -1,19 +1,19 @@
 module test;
 
-/// Assertion functions for `#[test]`-marked functions. Each is tagged
-/// `#[builtin(name)]`, the same mechanism `stdlib::autodiff::grad` uses: the
-/// compiler checks this signature and replaces every call, not the body
-/// written here (see `grad`'s own doc comment for the precedent).
-///
-/// Every function below declares its trailing `message` parameter as an
-/// ordinary, required `string` — the only form ordinary signature checking
-/// can validate today. At a real call site, once `#[builtin]` call-site
-/// handling reads the call's raw argument list from the AST (compiler
-/// work, not yet landed), `message` is OPTIONAL there: both `assert_eq(a,
-/// b)` and `assert_eq(a, b, "amounts must match")` are valid calls that
-/// bypass this written signature entirely, exactly as `grad`'s call sites
-/// already bypass its written signature. Only the 2-argument form
-/// type-checks under today's ordinary call-site checking.
+// Assertion functions for `#[test]`-marked functions. Each is tagged
+// `#[builtin(name)]`, the same mechanism `stdlib::autodiff::grad` uses: the
+// compiler checks this signature and replaces every call, not the body
+// written here (see `grad`'s own doc comment for the precedent).
+//
+// Every function below declares its trailing `message` parameter as an
+// ordinary, required `string` — the only form ordinary signature checking
+// can validate today. At a real call site, once `#[builtin]` call-site
+// handling reads the call's raw argument list from the AST (compiler
+// work, not yet landed), `message` is OPTIONAL there: both `assert_eq(a,
+// b)` and `assert_eq(a, b, "amounts must match")` are valid calls that
+// bypass this written signature entirely, exactly as `grad`'s call sites
+// already bypass its written signature. Only the 2-argument form
+// type-checks under today's ordinary call-site checking.
 
 /// Panics naming `cond`'s source expression when it evaluates to `false`.
 #[builtin(assert)]
