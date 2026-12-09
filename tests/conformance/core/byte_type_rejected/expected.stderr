@@ -1,0 +1,1 @@
+error[PACO-E0328] input.paco:2:12: `byte` is not a Paco type; use `u8`

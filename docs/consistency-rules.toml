@@ -67,3 +67,10 @@ except_in = [
   "context.md",
   "AGENTS.md",
 ]
+
+[[rule]]
+id = "numeric-type-name"
+forbidden = '(:\s*|<\s*|\[\]\s*)(int|uint|byte)\b'
+canonical = "i8..i64, u8..u64"
+message = "There is no `int`, `uint` or `byte` type. The integer types are `i8`..`i64` and `u8`..`u64`; lengths, indices and counts are `i64`."
+except_in = []

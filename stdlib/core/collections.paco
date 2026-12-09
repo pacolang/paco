@@ -369,11 +369,11 @@ pub methods<T: Hash + Eq> Set<T> {
 }
 
 pub struct StringBuf {
-    bytes: []byte,
+    bytes: []u8,
     len: i64,
 
     pub fn new() -> Self {
-        StringBuf { bytes: slice_of_zeros<byte>(0), len: 0 }
+        StringBuf { bytes: slice_of_zeros<u8>(0), len: 0 }
     }
 
     pub fn push_str(&mut self, s: string) {
@@ -416,7 +416,7 @@ pub struct StringBuf {
 
     fn push_byte(&mut self, b: i64) {
         self.reserve(1);
-        self.bytes[self.len] = b as byte;
+        self.bytes[self.len] = b as u8;
         self.len = self.len + 1;
     }
 
@@ -428,7 +428,7 @@ pub struct StringBuf {
             while new_cap < needed {
                 new_cap = new_cap * 2;
             }
-            let mut grown: []byte = slice_of_zeros<byte>(new_cap);
+            let mut grown: []u8 = slice_of_zeros<u8>(new_cap);
             for i in 0..self.len {
                 grown[i] = self.bytes[i];
             }

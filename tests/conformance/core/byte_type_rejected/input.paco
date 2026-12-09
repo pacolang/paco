@@ -1,0 +1,4 @@
+fn main() {
+    let b: byte = 1;
+    print(b);
+}

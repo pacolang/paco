@@ -583,7 +583,7 @@ fn builtin_ty(name: &str) -> Option<Type> {
         "i16" => Type::Int(IntWidth::I16),
         "i32" => Type::Int(IntWidth::I32),
         "i64" => Type::Int(IntWidth::I64),
-        "u8" | "byte" => Type::Int(IntWidth::U8),
+        "u8" => Type::Int(IntWidth::U8),
         "u16" => Type::Int(IntWidth::U16),
         "u32" => Type::Int(IntWidth::U32),
         "u64" => Type::Int(IntWidth::U64),

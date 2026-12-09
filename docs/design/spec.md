@@ -198,7 +198,7 @@ free. The following are `Copy`:
 
 - every numeric primitive — `i8`–`i64`, `u8`–`u64`, `f16`,
   `bf16`, `f32`, `f64`, `f8e4m3`, `f8e5m2`
-- `bool`, `char`, `byte`
+- `bool`, `char`
 - shared borrows `&T` — a view is just an address
 - raw pointers `*const T`, `*mut T`
 - tuples and arrays whose elements are all `Copy`
@@ -677,14 +677,14 @@ separate `methods T { ... }` block extends a type defined elsewhere.
 
 ```paco
 trait Sink {
-    fn write(&mut self, data: &[]byte) -> Result<i64, Error>;
+    fn write(&mut self, data: &[]u8) -> Result<i64, Error>;
 }
 
 // No "implements Sink" clause. If File has the method, it satisfies Sink.
 pub struct File {
     path: string,
 
-    pub fn write(&mut self, data: &[]byte) -> Result<i64, Error> {
+    pub fn write(&mut self, data: &[]u8) -> Result<i64, Error> {
         // ...
         Ok(data.len())
     }
@@ -693,7 +693,7 @@ pub struct File {
 // Accepts anything that knows how to write. The receiver is `&mut self`, so the
 // parameter must be `&mut dyn` — and the error is propagated, so the function
 // returns a Result.
-pub fn save(w: &mut dyn Sink, data: &[]byte) -> Result<i64, Error> {
+pub fn save(w: &mut dyn Sink, data: &[]u8) -> Result<i64, Error> {
     w.write(data)
 }
 ```
@@ -709,7 +709,7 @@ Syntax notes:
 - **No hidden default.** `self` alone always means move, never a silent borrow —
   consistent with "visible cost" and "explicit ownership". The compiler warns if
   you write `self` (move) on a method that clearly only reads, suggesting `&self`.
-- Slices are `[]byte`, `[]i64`.
+- Slices are `[]u8`, `[]i64`.
 - Defining methods **inside** the struct is the canonical form; a separate
   `methods T { ... }` block is **only** for extending a type from another module.
   If extending a generic type, generic parameters must be explicitly declared:
@@ -1100,7 +1100,7 @@ dimension is one of three kinds:
 
 | Kind | Written | Known | Checked |
 |------|---------|-------|---------|
-| Static | `const N: int`, a literal | at compile time | by the type checker; one instantiation per value |
+| Static | `const N: i64`, a literal | at compile time | by the type checker; one instantiation per value |
 | Symbolic | `dim B`, a local witness, `?B` | at run time; its identity is in the type | by the type checker, on names; erased afterwards |
 | Anonymous | `Dyn` | at run time only | only by explicit code |
 
@@ -1109,7 +1109,7 @@ parameters is shape-checked the same way — a buffer, an image, an audio frame,
 a grid or a library's tensor:
 
 ```paco
-struct Grid<T: Numeric, const D: int...> { .. }   // a program's own type
+struct Grid<T: Numeric, const D: i64...> { .. }   // a program's own type
 
 fn matmul<dim M, dim K, dim N>(a: &Grid<f32, M, K>, b: &Grid<f32, K, N>) -> Grid<f32, M, N>;
 
@@ -1117,9 +1117,9 @@ fn matmul<dim M, dim K, dim N>(a: &Grid<f32, M, K>, b: &Grid<f32, K, N>) -> Grid
 fn forward<dim B>(x: &Grid<f32, B, 768>, w: &Grid<f32, 768, 3072>) -> Grid<f32, B, 3072>;
 ```
 
-- `const N: int` is one static dimension; `const D: int...` is a pack — at most
+- `const N: i64` is one static dimension; `const D: i64...` is a pack — at most
   one, always last. `D...` passes a whole pack on, and may follow fixed
-  dimensions: `methods<T, const R: int...> Grid<T, Dyn, R...>`. Each distinct
+  dimensions: `methods<T, const R: i64...> Grid<T, Dyn, R...>`. Each distinct
   set of const arguments is a separate instantiation; an item instantiated with
   more than its limit (256, or `#[instantiation_limit(N)]`) is rejected with the
   offending constants listed (`PACO-E0337`).
@@ -1198,7 +1198,7 @@ fn step(x: Grid<f32, Dyn, 784>, y: Grid<i64, Dyn>) -> Result<f32, dims::DimError
   that change extents consume the value and return an existential, and a
   borrowed view prevents the change while it lives.
 - Broadcasting is explicit. A library marks its method
-  `#[broadcasts(D, T)] fn broadcast_to<const T: int...>(&self) -> Grid<E, T...>`,
+  `#[broadcasts(D, T)] fn broadcast_to<const T: i64...>(&self) -> Grid<E, T...>`,
   and the checker requires each source axis, aligned from the right, to equal
   its target or to be the literal `1`; a dynamic extent never becomes `1`
   implicitly (`PACO-E0346`). `v.checked_broadcast_to()` returns `Result` when it
@@ -1421,7 +1421,7 @@ for b in s.bytes() { ... }       // iterate by byte
 
 Decisions:
 
-- `string` is immutable and UTF-8; `StringBuf` (or `[]byte`) for mutable building.
+- `string` is immutable and UTF-8; `StringBuf` (or `[]u8`) for mutable building.
 - **No direct range indexing on strings.** Use `s.get(0..n) -> Option<&string>`
   for UTF-8-safe slicing (returns `None` if the range cuts mid-codepoint), and
   `s.as_bytes()[0..n]` for raw byte access. No implicit panic — boundary failures
@@ -1435,14 +1435,14 @@ match s.get(0..3) {
 }
 
 // Raw byte access — no UTF-8 concern, explicit intent
-let raw: []byte = s.as_bytes();
-let slice = raw[0..3];   // []byte, always valid
+let raw: []u8 = s.as_bytes();
+let slice = raw[0..3];   // []u8, always valid
 ```
 
 - `==` on strings compares by **value** (contents), not by pointer.
 - `<`, `<=`, `>`, `>=` order strings byte by byte: `"Z" < "a"`, and a prefix
   orders before the longer string.
-- `s.as_bytes()` copies the bytes into a new `[]byte` in one operation, and
+- `s.as_bytes()` copies the bytes into a new `[]u8` in one operation, and
   `string_from_bytes(&bytes, start, end)` turns a byte range back into
   `Some(string)` only when it is valid UTF-8. `StringBuf` appends in amortized
   constant time (`push_str`, `push(c)`), and `to_string()` copies the result out.
@@ -1916,6 +1916,20 @@ extern "C" {
 
 Every function in an `extern` block is implicitly `unsafe fn`: the compiler
 cannot verify a foreign signature, so calling one requires an `unsafe` block.
+
+Every supported target is 64-bit, so there is no pointer-sized Paco integer
+type. Bind C types by their width:
+
+| C type | Paco type |
+|---|---|
+| `int`, `int32_t` | `i32` |
+| `unsigned int`, `uint32_t` | `u32` |
+| `size_t` | `u64` |
+| `ssize_t`, `ptrdiff_t` | `i64` |
+| `float` | `f32` |
+| `double` | `f64` |
+| `char *` | `*const u8` |
+| `void *` | `*mut u8` |
 
 ### `unsafe` is an expression block
 

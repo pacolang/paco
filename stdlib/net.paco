@@ -60,7 +60,7 @@ pub struct Stream {
 
     /// Reads at most `max` bytes, suspending only the calling task until
     /// some arrive. An empty result means the peer closed its end.
-    pub fn read(&self, max: i64) -> Result<[]byte, NetError> {
+    pub fn read(&self, max: i64) -> Result<[]u8, NetError> {
         match rt_tcp_read(&self.handle, max) {
             Ok(bytes) => Result::Ok(bytes),
             Err(code) => Result::Err(error(code)),
@@ -81,7 +81,7 @@ pub struct Stream {
 
     /// Writes all of `data`, suspending only the calling task while the
     /// connection can't take more.
-    pub fn write(&self, data: &[]byte) -> Result<(), NetError> {
+    pub fn write(&self, data: &[]u8) -> Result<(), NetError> {
         match rt_tcp_write(&self.handle, data) {
             Ok(_) => Result::Ok(()),
             Err(code) => Result::Err(error(code)),

@@ -47,8 +47,9 @@ doesn't compile or that contradicts the design.
   initialiser must be compile-time evaluable. There is **no mutable global
   state**: no `static`, no `static mut`, no module-level `var`. Shared mutable
   state is `Arc<Mutex<T>>`.
-- **Numeric types**: `i8..i64`, `u8..u64`, `int`/`uint`, `f16`, `bf16`, `f32`,
-  `f64`, `f8e4m3`, `f8e5m2`. `f16`/`bf16` do arithmetic; **FP8 does not** — it is
+- **Numeric types**: `i8..i64`, `u8..u64`, `f16`, `bf16`, `f32`,
+  `f64`, `f8e4m3`, `f8e5m2`. There is no `int`, `uint` or `byte`; an
+  unsuffixed integer literal with no expected type is `i64`. `f16`/`bf16` do arithmetic; **FP8 does not** — it is
   storage only, so widen with `as` to compute. **No implicit conversion between
   float types in either direction** — even widening needs an explicit `as`.
   A numeric *literal* is not a typed value: it takes the type its context
@@ -205,6 +206,8 @@ happens to be useful for one type.
 - Don't add a global to hold state; there are none. Pass it or share it via `Arc`.
 - Don't assume a name is in the prelude. If it isn't in the spec §13 table,
   import its module and qualify the call.
+- Don't write `int`, `uint` or `byte`: the integer types are `i8..i64` and
+  `u8..u64` only. Lengths, indices and counts are `i64`.
 - Don't rely on release overflow behaviour without writing which one you mean.
 <!-- consistency-ignore: selective-import -->
 - Don't import selectively (`use stdlib::io::{Read}`) — imports bind whole
@@ -297,7 +300,7 @@ match h.join() {
 rather than a bare `spawn { ... }` block:
 
 ```paco
-fn produce(tx: Sender<int>) -> Result<(), Error> {
+fn produce(tx: Sender<i64>) -> Result<(), Error> {
     for i in 0..10 { tx.send(i)? }
     tx.close();
     Ok(())
@@ -305,7 +308,7 @@ fn produce(tx: Sender<int>) -> Result<(), Error> {
 ```
 
 ```paco
-let (tx, rx) = channel<int>(capacity: 8);
+let (tx, rx) = channel<i64>(capacity: 8);
 let producer = spawn produce(tx);
 for v in rx { print(v) }
 ```
