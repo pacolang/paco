@@ -4638,7 +4638,6 @@ fn infer_match(
 ) -> Type {
     let scrutinee_ty = infer_expr(scrutinee, program, context, reporter);
     let scrutinee_ty = match_subject(scrutinee, scrutinee_ty, arms, program);
-    check_match_coverage(&scrutinee_ty, arms, span, program, reporter);
 
     let mut result_ty = None;
     for arm in arms {
@@ -4669,6 +4668,12 @@ fn infer_match(
         });
     }
 
+    if !reporter.has_errors() {
+        // A pattern that failed to type-check is covered by its own error; a
+        // second "missing arm" diagnostic would point at a case the source
+        // already wrote.
+        check_match_coverage(&scrutinee_ty, arms, span, program, reporter);
+    }
     if let Some(joined) = &result_ty {
         for arm in arms {
             refine_branch(program, &arm.body, joined);
@@ -4909,6 +4914,9 @@ fn bind_tuple_pattern(
     reporter: &mut Reporter,
 ) {
     let Type::Tuple(expected_items) = expected else {
+        if elements.is_empty() && *expected == Type::Unit {
+            return;
+        }
         if *expected == Type::Error {
             // The value's own error is reported; bind the elements so their uses add none.
             for element in elements {
@@ -5069,6 +5077,7 @@ impl Signature for TypeShapes<'_> {
                 )
             }),
             Type::Tuple(items) => Shape::Closed(vec![Constructor { name: String::new(), fields: items.clone() }]),
+            Type::Unit => Shape::Closed(vec![Constructor { name: String::new(), fields: Vec::new() }]),
             // `&pat` matches what the borrow points to, so a borrow has its referent's constructors.
             Type::Borrow { ty, .. } => self.shape(ty),
             Type::Int(_) | Type::Float(_) | Type::String | Type::Char => Shape::Open,

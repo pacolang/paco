@@ -2963,6 +2963,9 @@ impl<'a> Lowerer<'a> {
                 }
             }
             Pat::Tuple(patterns, _) => {
+                if patterns.is_empty() && matches!(strip_borrow(ty), Type::Unit) {
+                    return;
+                }
                 let Type::Tuple(items) = strip_borrow(ty) else {
                     panic!("tuple pattern against a non-tuple scrutinee")
                 };
@@ -3084,6 +3087,9 @@ impl<'a> Lowerer<'a> {
                 self.bind_pattern_at(inner, place, ty, mutable);
             }
             Pat::Tuple(patterns, _) => {
+                if patterns.is_empty() && matches!(strip_borrow(&ty), Type::Unit) {
+                    return;
+                }
                 let Type::Tuple(items) = strip_borrow(&ty).clone() else {
                     panic!("tuple pattern against a non-tuple value")
                 };
