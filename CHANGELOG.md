@@ -72,6 +72,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- A nested constructor whose type arguments come only from the expected type
+  — `Mutex::new(Map::new())`, `Some(Map::new())`, `Rc::new(Vec::new())` — is
+  lowered with the concrete type instead of reaching MIR with an unresolved
+  type parameter
+  ([#259](https://github.com/pacolang/paco/issues/259)).
 - Binding a value whose type comes from another module — `io::IoError`,
   `time::Duration` — in a pattern keeps its concrete type instead of reaching
   code generation as `Unknown`

@@ -1,0 +1,5 @@
+fn main() {
+    let m: Arc<Mutex<Vec<i64>>> = Arc::new(Mutex::new(Vec::new()));
+    m.get().update(|values| values.push(1));
+    print(m.get().lock().len());
+}
