@@ -77,6 +77,10 @@ language and the toolchain do as a whole is in the README and
   `rx: &Receiver<T>`, `&JoinHandle<T>`, `&Mutex<T>`) passes the handle itself,
   not the address of the borrow's slot
   ([#262](https://github.com/pacolang/paco/issues/262)).
+- `()` is a pattern for the unit type, so `Ok(()) =>` and `match unit { () => }`
+  compile, and a pattern that fails to type-check no longer also reports a
+  missing arm
+  ([#254](https://github.com/pacolang/paco/issues/254)).
 - A nested constructor whose type arguments come only from the expected type
   — `Mutex::new(Map::new())`, `Some(Map::new())`, `Rc::new(Vec::new())` — is
   lowered with the concrete type instead of reaching MIR with an unresolved
