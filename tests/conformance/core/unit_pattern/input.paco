@@ -1,0 +1,14 @@
+fn step() -> Result<(), string> {
+    Ok(())
+}
+
+fn main() {
+    let unit = ();
+    match unit {
+        () => print("unit"),
+    }
+    match step() {
+        Ok(()) => print("ok"),
+        Err(e) => print(e),
+    }
+}
