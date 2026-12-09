@@ -1,10 +1,9 @@
 # The Paco ecosystem
 
 What may live in `stdlib`, what an official library is, and the rules that keep
-the compiler from depending on either. The decision and its rationale are RFC
-0030; this page is the checklist contributors and CI actually use. See
-`https://github.com/pacolang/rfcs/blob/main/text/0030-repository-organization-and-stdlib-scope.md` for
-why.
+the compiler from depending on either. The decision and its rationale are
+[RFC 0030](https://github.com/pacolang/rfcs/blob/main/text/0030-repository-organization-and-stdlib-scope.md);
+this page is the checklist contributors and CI use.
 
 ## Repositories
 
@@ -39,7 +38,7 @@ Reasons 1–3 are structural and mechanically checked (`scripts/check_std_scope.
 the static-link CI job). Reason 4 is a documented judgment, not re-litigated per
 pull request. **No type is admitted because a compiler feature is merely useful
 with it** — const-generic shape checking, `Differentiable`, `#[derivative]`,
-SIMD, the float types and the numeric traits all work on any type, and none of
+the float types and the numeric traits all work on any type, and none of
 them is a reason to keep a specific type in `stdlib`.
 
 ## Every `stdlib` module today
@@ -50,14 +49,14 @@ them is a reason to keep a specific type in `stdlib`.
 | `string` | `stdlib/string.paco` | 3 | `methods string { ... }` wraps the runtime-intrinsic string functions (`string_char_at`, `string_slice_utf8`, `string_to_bytes`, `string_from_bytes`, `string_len_bytes`, `string_byte_at`, `string_next_char_boundary`, `string_parse_float`) that `paco-resolve` resolves by name. Not in the prelude — `use stdlib::string;` is required (spec §13). |
 | `io` | `stdlib/io.paco` | 3 | `read_file`/`write_file`/`read_stdin`/`read_line`/`print_err` wrap the runtime intrinsics `fs_read_to_string`/`fs_write_string`/`stdin_read_to_string`/`stdin_read_line`/`stderr_write`. On Unix, reading stdin from a pipe, socket or terminal suspends the task, not its worker. |
 | `time` | `stdlib/time.paco` | 3 | `Duration`/`Instant`/`SystemTime`/`sleep` wrap the runtime intrinsics `rt_sleep_ns`/`rt_monotonic_ns`/`rt_wall_ns`. |
-| `env` | `stdlib/env.paco` | 3 | `args()` wraps the runtime intrinsics `arg_count`/`arg_at`; `exit(code)` wraps `rt_exit`, which flushes buffered stdout and ends the process with `code`. Has no `module env;` declaration — legal (the declaration is optional in the grammar, `paco-syntax`'s `module_decl` returns `Option`; a file is a module by its path, not by a declared name) but inconsistent with every other `stdlib` file and with spec §13's "every file opens with its module declaration" — a pre-existing spec/implementation mismatch outside this change's scope, flagged here rather than silently worked around. |
+| `env` | `stdlib/env.paco` | 3 | `args()` wraps the runtime intrinsics `arg_count`/`arg_at`; `exit(code)` wraps `rt_exit`, which flushes buffered stdout and ends the process with `code`. Has no `module env;` declaration, unlike every other `stdlib` file and spec §13's "every file opens with its module declaration"; the parser accepts it because the declaration is optional in the grammar. |
 | `net` | `stdlib/net.paco` | 3 | `listen`/`Listener`/`Stream` wrap the runtime intrinsics `rt_tcp_listen`, `rt_tcp_port`, `rt_tcp_accept`, `rt_tcp_read`, `rt_tcp_read_string`, `rt_tcp_write`, `rt_net_error_kind` and `rt_net_error_message`. Every operation returns a `Result` whose `NetError` carries the OS error's kind and message; none prints anything. |
 | `sync` | `stdlib/sync.paco` | 2 | No content of its own: every type it would hold (`Rc`/`Arc`/`Cell`/`RefCell`/`Mutex`/`RwLock`, `channel`/`Sender`/`Receiver`/`spawn_blocking`/`TaskPanic`) is already a compiler-registered prelude type (`paco-types`), not `.paco` source. The module exists so `use stdlib::sync;` resolves for code that wants an explicit, qualified import of prelude-level synchronization primitives. |
 | `collections` | `stdlib/collections.paco` | 2 | Same shape as `sync`: `Vec`/`Map`/`Set`/`StringBuf` are prelude entries (defined in `stdlib/core/collections.paco`); this module reserves `stdlib::collections` as their explicit-import path. |
 | `dims` | `stdlib/dims.paco` | 1 | `Shaped` and `DimError` are hardcoded by name in `paco-types` (the named-dimension diagnostics, e.g. `PACO-E0345`, name `Shaped` directly); `dim`/`with_dims`/`as_dims`/`assume_dims`/`erase_dims` are the fixed intrinsic set `paco-mir`'s lowering recognizes (RFC 0029). Only `witness`'s implementation is ordinary Paco code — the trait and intrinsics it supports are not. |
 | `autodiff` | `stdlib/autodiff.paco` | 1 | `grad` carries the literal `#[builtin(grad)]` attribute (RFC 0026). |
 | `test` | `stdlib/test.paco` | 1 | Every assertion (`assert`, `assert_eq`, `assert_ne`, `assert_true`, `assert_false`, `assert_some`, `assert_none`, `assert_ok`, `assert_err`) carries its own `#[builtin(name)]` attribute; the compiler replaces the call, not the written body. |
-| `numerics` | `stdlib/numerics.paco` | — | **Marked for extraction.** `Tensor` and `ShapeError` satisfy none of reasons 1–4; the compiler's const-generic shape checking works on any type. Moves to `pacolang/tensor` in `extract-domain-libraries`. |
+| `numerics` | `stdlib/numerics.paco` | — | **Marked for extraction.** `Tensor` and `ShapeError` satisfy none of reasons 1–4; the compiler's const-generic shape checking works on any type. Moves to `pacolang/tensor`. |
 | `math` | `stdlib/math.paco` | — | **Marked for extraction.** `Matrix`, `DataFrame` and `Schema` satisfy none of reasons 1–4 (amends RFC 0011). Moves to `pacolang/math`. |
 | `blas` | `stdlib/blas.paco` | — | **Marked for extraction.** An `extern "C"` binding to the system `libblas` — reason 3's structural form is present, but the binding exists only to serve `Matrix`, which is itself leaving; forcing dynamic linking on every program that merely imports `stdlib::math` is exactly what RFC 0030 stops. Moves to `pacolang/blas`. |
 
@@ -70,9 +69,8 @@ The static-link CI job builds a program importing every module in this table
 **except** the ones marked "marked for extraction" above, with `--link static`,
 proving none of the modules that are staying introduces a dynamic-linking
 requirement (`extern` blocks make `--link static` a compile error, PACO-E0804).
-When `extract-domain-libraries` removes `numerics`, `math` and `blas` from
-`stdlib/`, drop their rows from this table and the job's exclusion list shrinks to
-nothing on its own.
+When `numerics`, `math` and `blas` leave `stdlib/`, drop their rows from this
+table; the job's exclusion list then shrinks to nothing.
 
 ## Official library admission
 
@@ -110,7 +108,7 @@ decentralized, no registry to remove an entry from).
   core's.
 - Each official library's `paco.mod` states the range of core versions it
   supports; `paco` checks a dependency's declared range against the core's own
-  version before compiling (already implemented, `git-module-fetch` task 6b.2).
+  version before compiling.
 
 ## Distribution
 

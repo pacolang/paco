@@ -6,9 +6,8 @@
 > intermediate representations, the crate layout, the shared infrastructure, and
 > the rules that keep two backends honest about the same semantics.
 >
-> Status: living draft. Decisions recorded in ADRs `0001`–`0005` are the source
-> of truth; this document only refines *how* those decisions are realized inside
-> the compiler. Do not reopen an ADR here.
+> Status: living draft. The RFCs are the source of truth; this document only
+> refines *how* their decisions are realized inside the compiler.
 
 ---
 
@@ -24,10 +23,8 @@
 - **§17–§19** cover the cross-cutting infrastructure: diagnostics, the query
   model, and the test harness.
 - **§20** maps each architectural piece to the phases of the roadmap.
-- **§21** offers architectural recommendations on the open design frictions
-  (spec §18). These are recommendations, not decisions — the human signs off.
+- **§21** notes the architectural consequences of two later decisions.
 - **§22** lists the architectural questions still open.
-- **§23** is a one-paragraph summary.
 
 Conventions: **MUST**, **SHOULD**, **MAY** follow RFC 2119, matching
 `requirements.md`. The text uses *HIR* and *MIR* as short names for the two
@@ -37,7 +34,7 @@ typed intermediate representations introduced in §10.
 
 ## 1. Goals of the architecture
 
-The compiler is shaped by three load-bearing constraints:
+The compiler is shaped by three constraints:
 
 1. **Two backends, one frontend.** Cranelift drives `paco build`, LLVM drives
    `paco build --release` (RFC 0003). Frontend work cannot be duplicated. A
@@ -72,7 +69,7 @@ The codebase has three layers; the architecture only governs the first two.
 |----------|-----------|-----------------|---------------------------------------------|
 | Compiler | Rust      | `compiler/`     | Translate `.paco` to a native binary.       |
 | Runtime  | Rust + asm| `runtime/`      | M:N scheduler, channels, growable stacks.   |
-| Stdlib   | Paco      | `src/`          | `core`, `collections`, `io`, `math`.        |
+| Stdlib   | Paco      | `stdlib/`       | `core`, `collections`, `io`, `math`.        |
 
 The compiler links the runtime into every emitted binary (§17). The stdlib is
 compiled by the compiler like any other Paco package; it has no privileged path
@@ -164,7 +161,7 @@ compiler/
 ├── paco-diag/                 # Diagnostic, Severity, Reporter; ariadne adapter
 ├── paco-syntax/               # tokens + AST + parser (kept together; §5–§7)
 │   └── src/
-│       ├── lex.rs             # logos-driven lexer
+│       ├── lex.rs             # lexer
 │       ├── ast.rs             # AST node types + visitors
 │       └── parse.rs           # parser with error recovery
 ├── paco-hir/                  # HIR types + AST→HIR lowering + name resolution
@@ -202,8 +199,8 @@ Three rules govern this layout:
 **Input:** UTF-8 source text (a `&str` plus a `FileId`).
 **Output:** a flat `Vec<Token>` carrying spans.
 
-Implementation: `logos`-derived enum. The lexer is decoupled from the parser so
-that tooling (formatter, future LSP) can tokenize without parsing.
+The lexer is hand-written and decoupled from the parser, so that tooling
+(formatter, future LSP) can tokenize without parsing.
 
 Tokens cover the categories listed in `docs/grammar/tokens.md`. Two lexical
 subtleties matter to the architecture:
@@ -211,10 +208,9 @@ subtleties matter to the architecture:
 - **Lifetimes vs char literals.** `'a` is a lifetime; `'a'` is a char. The lexer
   resolves this by peeking past the apostrophe: a single character followed by
   `'` is a char literal, otherwise it is a lifetime token.
-- **Significant newlines? No.** Paco has no statement terminators (spec §2). The
-  parser uses precedence and grammar shape, not newline tokens, to disambiguate.
-  Newlines are skipped trivia; comments are skipped trivia attached to the
-  following token (for `paco doc` and `paco fmt`).
+- **Newlines are not significant.** Statements end in `;` (spec §2). Newlines
+  are skipped trivia; comments are skipped trivia attached to the following
+  token (for `paco doc` and `paco fmt`).
 
 **Error policy.** Lexical errors (invalid character, unterminated string) emit a
 diagnostic and produce an `Error` token. Lexing never aborts. This is what
@@ -237,15 +233,9 @@ The parser implements the grammar in `docs/grammar/grammar.ebnf`. It is
 - Paco's error messages are part of the user-facing product. A hand-written
   recursive-descent parser with `chumsky`-style recovery primitives gives the
   finest control over the wording and the recovery points.
-- The surface syntax is still moving. `docs/grammar/grammar.ebnf` is the
-  normative reference and is no longer marked "complete" — ADRs 0013–0017 added
-  modules, visibility, constants, type aliases and FFI to it, and the open
-  questions in spec §20 (const generics above all) will change it again. A
-  generator that requires a frozen grammar file as input is an obstacle to that.
-
-`chumsky` is a permitted alternative for early phases (requirements §7); if
-chosen, the migration to a hand-written parser SHOULD happen before Phase 6,
-where the demands on error wording rise.
+- The surface syntax is still moving, and `docs/grammar/grammar.ebnf` is the
+  normative reference. A generator that requires a frozen grammar file as input
+  is an obstacle to that.
 
 **Error recovery.** Standard recursive-descent recovery: at each item boundary
 (`fn`, `struct`, `enum`, `trait`, `methods`, `use`) the parser resyncs by
@@ -436,7 +426,7 @@ return type).
 ### 10.5 Static vs dynamic dispatch
 
 A call where the receiver's type is statically known compiles to a direct call
-(zero cost). A call through `&dyn Trait` or `Box<dyn Trait>` compiles to a
+(zero cost). A call through `&dyn Trait` or `&mut dyn Trait` compiles to a
 vtable lookup (visible cost). The type checker produces both call shapes; the
 MIR carries the distinction (§12.3).
 
@@ -623,7 +613,7 @@ in debug builds.
 The MIR encodes Paco's semantics, not any backend's quirks. Lowering MIR to
 Cranelift IR is a near-1:1 translation; lowering MIR to LLVM IR involves more
 type wrangling (LLVM's struct layout, pointer/integer distinction) but no
-semantic decisions. Crucially, the MIR is the **last point** where the two
+semantic decisions. The MIR is the **last point** where the two
 backends share a representation, which is exactly where the differential test
 suite (§19) anchors.
 
@@ -974,7 +964,7 @@ yields the repaired program. `paco explain <code>` prints a code's registry
 entry (embedded at build time), and `paco shapes <file>` prints the type of
 every `let` with dimensions and where each name in it was bound.
 
-Rendering is delegated to `ariadne` or `codespan-reporting` (requirements §7).
+Rendering is delegated to `ariadne`.
 The compiler never prints diagnostics from inside a phase; it collects them in
 a `Reporter` and emits them in source order at the end. This guarantees
 deterministic output across runs — important for golden tests (§19).
@@ -1085,11 +1075,10 @@ The compiler ships four test bucket kinds, all run by `cargo test`:
    compares the `comptime` evaluator (§14) with compiled code over the
    comptime subset (`tests/conformance/comptime/`).
 
-Property and fuzz testing (`proptest`, `cargo-fuzz`) target the parser and the
-borrow checker. The parser invariant is "no input crashes the compiler"; the
-borrow checker invariant is "if the program compiles, it is memory-safe under
-the formal model" — checked against a hand-written reference checker on small
-programs.
+Property and fuzz testing are not set up yet. The intended parser invariant is
+"no input crashes the compiler"; the intended borrow checker invariant is "if
+the program compiles, it is memory-safe", checked against a reference checker
+on small programs.
 
 ---
 
@@ -1112,7 +1101,7 @@ The phases of `requirements.md` §4 map onto the crates above as follows.
 | 9     | `comptime` (full), `#[derive]`.                             | `paco-comptime` (MIR interpreter, RFC 0027), `paco-hir` (attribute expansion). |
 | 10    | LLVM backend for `--release`, cross-compilation.          | `paco-codegen-llvm`, `paco-link` (target selection).       |
 | 11    | `paco fmt`, `paco test`, `paco doc`, LSP, query system.   | `paco-driver` (subcommands), `paco-syntax` (trivia).       |
-| 12    | Standard library (`src/`), including `stdlib::blas`.         | (in Paco, not Rust.)                                       |
+| 12    | Standard library (`stdlib/`), including `stdlib::blas`.         | (in Paco, not Rust.)                                       |
 | 13    | Shapes; native reverse-mode autodiff in every build mode (tensors live in `github.com/pacolang/tensor`). | `paco-types` (const generic unification, `Differentiable`, `#[derivative]`), `paco-mir` (autodiff transform, RFC 0026), `runtime/` (tape). |
 | 14    | GPU: PTX/SPIR-V codegen. **Largest and riskiest.**        | a third `paco-codegen-*` crate; `paco-mir` (address spaces). |
 
@@ -1126,7 +1115,7 @@ The phases of `requirements.md` §4 map onto the crates above as follows.
 
 The frictions this section once tracked as open — automatic error conversion,
 collection construction, `comptime` scope, struct mutability, string slicing and
-data-analysis depth — are all decided. They are recorded in ADRs 0006–0011, and
+data-analysis depth — are all decided. They are recorded in RFCs 0006–0011, and
 their architectural consequences are folded into the relevant sections above
 (§10 for the trait solver, §14 for `comptime`).
 
@@ -1168,26 +1157,3 @@ is built. They should be settled before the corresponding phase begins.
    before Phase 2 — `paco fmt` is the earliest tool to ship per requirements
    §4.*
 
----
-
-## 23. Summary
-
-The Paco compiler is a nine-stage pipeline (§3) implemented as a Rust workspace
-of single-responsibility crates (§4). Two intermediate representations carry
-typed information across the pipeline: an **HIR** that preserves source
-structure and hosts the borrow checker (§8, §12), and an **MIR** that linearizes
-control flow and serves as the contract between the frontend, the `comptime`
-evaluator, and both codegen backends (§13). Diagnostics, span tracking, and
-testing are first-class infrastructure rather than afterthoughts (§17, §19).
-
-The hardest single component is the borrow checker with aggressive lifetime
-inference (§12); the architecture's job there is to isolate it so that the rest
-of the compiler can progress around it. The second hardest is the dual-backend
-parity (§15); the architecture's job there is to keep the MIR thin and to test
-behavioural equivalence ruthlessly.
-
-Everything else — the lexer, the parser, the type checker, the IRs, the
-codegen lowerings — is well-trodden ground. Following the phased plan in §20,
-each piece can ship as a working, demonstrable milestone. That is the whole
-point: the architecture serves the roadmap, and the roadmap guarantees that
-something always runs.

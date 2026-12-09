@@ -2,7 +2,7 @@
 
 > This file tracks the current design state: settled decisions and open questions.
 > Update it whenever a decision moves from open to settled, and keep it in sync
-> with `docs/design/spec.md` (§17 and §18) and the RFCs at
+> with `docs/design/spec.md` (§19 and §20) and the RFCs at
 > `https://github.com/pacolang/rfcs`.
 
 ## Settled Decisions
@@ -40,6 +40,5 @@
 | # | Question | Blocking | Status |
 |---|----------|----------|--------|
 | 1 | **Immutable `static`** for large tables needing a stable address. | — | Deferred until the first real table that needs it exists |
-| 2 | **Backend parity testing** — the conformance suite must run under both backends *and* both overflow modes. | The optimizing backend work | Open — uncontentious, just unwritten |
-| 3 | **Is Paco actually easy for a model to write?** No measurement exists. | Every ergonomic claim | A benchmark for this is planned tooling work |
-| 4 | **`paco doc`** — what it generates from `///` comments, and in what format. | — | Planned, not in the first beta; the subcommand reports that it is not implemented |
+| 2 | **Is Paco actually easy for a model to write?** No measurement exists. | Every ergonomic claim | A benchmark for this is planned tooling work |
+| 3 | **`paco doc`** — what it generates from `///` comments, and in what format. | — | Planned, not in the first beta; the subcommand reports that it is not implemented |

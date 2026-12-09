@@ -2,9 +2,8 @@
  
 **Read this file every time you touch Paco code in this repo.**
  
-Paco is at the design/bootstrap stage. The commands and tools described here are
-the target behavior; not everything exists yet. When the real code diverges from
-this file, the code wins — and this file should be updated.
+When the real code diverges from this file, the code wins, and this file
+should be updated.
  
 ## 1. Required reading
  
@@ -89,7 +88,7 @@ doesn't compile or that contradicts the design.
   the runtime suspends on I/O automatically. `spawn` returns a handle;
   `h.join() -> Result` recovers the value or the task's isolated panic (a panic
   in a task does NOT bring down the process). Channels: `channel<T>(capacity: n)`,
-  `tx.send(x)?, rx.recv(), tx.close(), and `select { ... }` (with optional `default =>`).
+  `tx.send(x)?`, `rx.recv()`, `tx.close()`, and `select { ... }` (with optional `default =>`).
   A read-modify-write on shared state is `m.get().update(|v| *v += 1)`, which
   holds the lock across the closure; `lock()` then `set()` is two critical
   sections and loses updates. Don't panic or block inside `update`: the lock
@@ -255,7 +254,8 @@ cited in an issue, suppressed with `#[allow]`, or matched by a tool years later.
 
 Every command that reports diagnostics supports `--json`, because the primary
 consumer of a Paco diagnostic is expected to be the program that wrote the code.
-Default forms to follow.
+
+## 6. Default forms
 
 **Every file** — module, then imports, then items, in that order:
 

@@ -21,7 +21,7 @@ loading, preprocessing, kernel authoring, training, inference and serving) in
 one language, in one binary, with no Python in the loop and without dropping to
 C++ or CUDA C for performance.
 
-It draws from three places:
+It combines:
 
 - Simplicity and low mental cost: a light, readable syntax.
 - Concurrency by messaging, single binary, implicit interfaces, integrated tooling.
@@ -35,18 +35,15 @@ a missing foundation feature is a gap to close whatever domain exposes it.
 Concurrency is a first-class strength, but it is not the tie-breaker. See
 RFC 0013 and RFC 0028.
 
-Two consequences of that rule are worth stating up front, because they shape
-everything else:
+Two consequences of that rule:
 
 - **Paco does not interoperate with Python.** The interop boundary is the C ABI
   (§18), not CPython. Everything above it — autograd, layers, optimisers, data
   loading — is written in Paco. The cost is a library ecosystem that must be
   built; the benefit is that no Python semantics leak into the language.
-- **Speed is not the differentiator.** "Faster than Python" is a claim every
-  contender makes. The wedge Paco is aiming at is **compile-time shape
-  checking** — rejecting a tensor shape mismatch before the program runs, rather
-  than forty minutes into a training job. That is const generics with a `Dyn`
-  marker for the dimensions nobody knows ahead of time (RFC 0023).
+- **Speed is not the differentiator; compile-time shape checking is.** A tensor
+  shape mismatch is rejected before the program runs: const generics with a
+  `Dyn` marker for the dimensions known only at run time (RFC 0023).
 
 Three principles guide the design:
 
@@ -73,7 +70,7 @@ Three principles guide the design:
 | FFI | `extern "C"` blocks, `unsafe { }` expression blocks, raw pointers `*const T`/`*mut T`, `#[repr(C)]` layout. |
 | Metaprogramming | **Traits + comptime** (no dynamic runtime metatables). |
 | Syntax | Clean and light, Rust-style `;` statement terminators, error handling via `Result`/`?`. |
-| Explicit lifetimes | `'a`, only when inference fails — no verbosity. |
+| Explicit lifetimes | `'a`, only when inference fails. |
 | Concurrency | Unified lightweight tasks: `spawn` + channels, automatic suspension (no `async`/`await`). A synchronous `iter` generator as a secondary tool. |
 | Backend | Cranelift (dev, fast) + LLVM (release, optimized binary). |
 | Strings | UTF-8 guaranteed. |
@@ -84,16 +81,15 @@ Three principles guide the design:
 | Struct mutability | Controlled by the binding (`let mut`); the whole struct is mutable or immutable — no per-field modifiers. |
 | Syntax macros | `comptime` is the sole metaprogramming mechanism; no syntax macros (deferred post-Phase 6). |
 | String slicing | No `s[n..m]` on strings. Use `s.get(0..n) -> Option<&string>` for safe slicing; `s.as_bytes()[0..n]` for raw bytes. |
-| Data analysis | Standard library (`src/math/`) built on `comptime` + traits. No language-core types. `DataFrame<Schema>`, `Matrix<T>` are library types. |
+| Data analysis | Libraries built on `comptime` + traits, outside `stdlib` once extracted (RFC 0030). No language-core types. `DataFrame<Schema>`, `Matrix<T>` are library types. |
 | Slices | `[]T` is an **owned**, fixed-length buffer; `&[]T` / `&mut []T` is the view. `Vec<T>` is the growable one. |
 | Indexing | `a[i]`, `a[i, j]`, `a[i, j, k]` — desugars to the `Index` trait. Not valid on strings. |
 | Receivers | `&self`, `&mut self`, `self` — the borrow sigil goes before `self`, as in Rust. |
 | Attributes | `#[test]`, `#[derive(...)]`, `#[repr(C)]`. `@` means pattern binding only. |
-| Name | Paco. |
 
 ---
 
-## 2. Basic syntax and mental model (features 1 and 4)
+## 2. Basic syntax and mental model
 
 ```paco
 // Line comment
@@ -120,7 +116,7 @@ fn log(msg: string) {
 let (tx, rx) = channel<i64>(capacity: 8);
 ```
 
-Low-mental-cost decisions:
+Decisions:
 
 - **Immutable by default**, explicit `mut`.
 - **Statements end in `;`, exactly as in Rust.** Newlines are whitespace. The
@@ -132,11 +128,11 @@ Low-mental-cost decisions:
   `f(8)` are both valid; a named argument must match the parameter's declared
   name. Naming is a readability choice, not part of the signature — there are no
   keyword-only parameters and no defaults.
-- **One canonical formatter** (`paco fmt`) — zero arguing about style.
+- **One canonical formatter** (`paco fmt`).
 
 ---
 
-## 3. Ownership, borrowing, and lifetimes (features 5 and 6)
+## 3. Ownership, borrowing, and lifetimes
 
 ```paco
 fn main() {
@@ -254,11 +250,11 @@ fn make_greeter(name: string) -> fn(string) -> string {
 }
 ```
 
-### The key difference: lifetime inference
+### Lifetime inference
 
-The compiler infers lifetimes in **all common cases**. You only write an explicit
-lifetime when there is genuine ambiguity between multiple input references — and
-the compiler tells you exactly when that happens, with a suggested fix.
+The compiler infers lifetimes in the common cases. An explicit lifetime is
+needed only when several input references make the result ambiguous; the
+diagnostic says so and suggests the annotation.
 
 ```paco
 // No annotation — the compiler infers the return lives as long as `s`.
@@ -459,7 +455,7 @@ closure should not block on a channel, a timer or I/O.
 
 ---
 
-## 4. Explicit errors and absence (feature 7)
+## 4. Explicit errors and absence
 
 No exceptions, no `null`. Two core types:
 
@@ -477,7 +473,7 @@ enum Result<T, E> {
 }
 ```
 
-### Ergonomic propagation
+### Propagation
 
 The `?` operator propagates an error/absence:
 
@@ -558,7 +554,7 @@ conversion, the compiler reports a type error at the `?` site.
 
 ---
 
-## 5. Pattern matching and strong enums (features 8 and 9)
+## 5. Pattern matching and strong enums
 
 Enums carry data (sum types), and `match` is exhaustive.
 
@@ -595,7 +591,7 @@ if let Some(u) = first_admin(&users) {
 ```
 
 When matching on something borrowed, the `&` goes **before** the expression
-(`match &value { ... }`, `for x in &list`), reading more naturally than a suffix.
+(`match &value { ... }`, `for x in &list`).
 
 A **reference pattern** matches through a borrow: `&pat` matches a `&T` and
 `&mut pat` a `&mut T`, and `pat` is then matched against the borrowed value.
@@ -620,7 +616,7 @@ names, `_` and reference patterns matches the borrow itself.
 
 ---
 
-## 6. Traits and implicit interfaces (features 3 and part of 2)
+## 6. Traits and implicit interfaces
 
 **A type satisfies an interface without declaring that it implements it** — it
 just needs the methods. Methods are defined **inside** the type's block; a
@@ -689,20 +685,17 @@ as `dyn` when a vtable can hold each of its methods: a `&self` or `&mut self`
 receiver, no type parameters, and no `Self` outside the receiver. A trait that
 has type parameters of its own cannot (`PACO-E0362`).
 
-Important decision: interfaces are **implicitly satisfied** but **statically
-checked**. You get decoupling without runtime duck-typing cost. For dynamic
+Interfaces are **implicitly satisfied** but **statically checked**. For dynamic
 polymorphism use `dyn Trait` (visible cost: vtable); for static use generics
-(zero cost, monomorphization).
+(monomorphized).
 
-> This is NOT classic OOP: there is no inheritance, mutability is governed by
-> ownership, and dispatch is static by default. Behavior is a *capability* a type
-> satisfies (via traits), not something inherited from a hierarchy. See RFC 0002.
+> There is no inheritance, and dispatch is static by default. See RFC 0002.
 
 ---
 
-## 7. Metaprogramming: special traits + comptime (feature 2)
+## 7. Metaprogramming: special traits + comptime
 
-Instead of metatables, two mechanisms:
+Two mechanisms:
 
 ### Operator overloading via traits
 
@@ -719,10 +712,10 @@ struct Vec2 {
 let v = v1 + v2;   // statically resolved to the call above
 ```
 
-"Magic" traits covering what metatables did: `Add`, `Index`, `Call`, `Display`,
-`Iter`, etc.
+The operator traits are `Add`, `Index`, `Call`, `Display`, `Iter` and the others
+in the prelude (§13).
 
-**Primitive types satisfy the relevant magic traits natively**, built into the
+**Primitive types satisfy these traits natively**, built into the
 compiler rather than through a `methods` block in the standard library. `1 + 2`,
 `a == b` and `n.to_string()` work on primitives because the compiler knows they
 do, not because someone wrote `methods i64 { ... }`. A user-defined type
@@ -772,8 +765,8 @@ struct User {
 }
 ```
 
-`comptime` is what gives "data-analysis" power: code generation for parsing, ORM,
-serialization — all resolved at compile time. No runtime cost, no unpredictability.
+Typical uses are generated parsers and serializers: the generation runs at
+compile time, so it costs nothing at run time.
 
 `comptime` code runs in a sandbox — no I/O, no FFI, no tasks, no clock, and a
 bounded number of steps — and computes exactly what the same code computes at
@@ -841,16 +834,11 @@ cover in Paco's target use cases.
 
 ---
 
-## 8. Concurrency: tasks, generators, and channels (features 3, 11, 12)
+## 8. Concurrency: tasks, generators, and channels
 
-> Note: "feature 3" appears twice in the original list (implicit interfaces and a
-> goroutine equivalent). Interfaces are covered in §6 and concurrency here.
-
-**Model decision: unified lightweight-task concurrency.** There is no
-`async`/`await` and no visible `yield` for concurrency. You write normal
-sequential code; the runtime suspends a task **automatically and invisibly** when
-it blocks (I/O, channel) and runs another. This is what delivers "low mental
-cost" (feature 4) — no "function color" problem.
+There is no `async`/`await` and no visible `yield` for concurrency. Code is
+written sequentially; the runtime suspends a task when it blocks (I/O, channel)
+and runs another, so a function has no "color".
 
 `print` writes into a buffer, and the runtime writes that buffer out whenever it
 is about to wait: before a task or `main` blocks on I/O, a timer, a channel or a
@@ -859,7 +847,7 @@ when `main` returns, on `exit` and on a panic. A program that keeps the CPU busy
 prints in batches; a program that waits never leaves output in the buffer, so a
 service's log reaches a file or a pipe as it runs.
 
-### Lightweight tasks (the goroutine equivalent)
+### Lightweight tasks
 
 ```paco
 spawn compute(data)        // fires a lightweight task, scheduled M:N
@@ -905,8 +893,6 @@ Notes:
   index, division by zero, overflow in a debug build or an `unwrap` of
   `None`/`Err`. Debug builds (including `paco run`) follow it with the chain of
   Paco function calls that led there.
-- Because the result comes back typed in a `Result`, you are *encouraged* to handle
-  it — it isn't a loose, easy-to-forget recover.
 - A panic unwinds its task: each frame it leaves drops what it still owns, in
   the order a normal exit would, so the task's heap memory, sockets, files and
   channel ends are released. Nothing inside the task can stop it; it ends at the
@@ -922,8 +908,6 @@ Notes:
   Paco frames above that C caller unwind once it returns to them.
 
 ### Channels (communication between tasks)
-
-CSP: "don't communicate by sharing memory; share memory by communicating."
 
 ```paco
 let (tx, rx) = channel<i64>(capacity: 8);
@@ -966,10 +950,9 @@ Types shared across threads must be `Arc` + explicit synchronization.
 
 ### Lightweight synchronous generators (`iter`) — secondary tool
 
-For the hot paths in **games and data analysis** where you want to produce a
-sequence on demand *without* the weight of a task + channel, there is `iter`: a
-purely synchronous generator, "pulled" by the consumer. No allocation, no
-scheduler, zero cost. It's the only place `yield` appears.
+`iter` produces a sequence on demand without a task and a channel: a
+synchronous generator, pulled by the consumer. It is the only place `yield`
+appears.
 
 ```paco
 iter fn fibonacci() -> i64 {
@@ -989,21 +972,17 @@ for n in fibonacci().take(10) {
 }
 ```
 
-The mental distinction is clear: **`iter` = a synchronous sequence you pull**
-(fast, local, no concurrency). **`spawn` + channel = concurrent work** the runtime
-schedules. Both use the same suspension mechanism underneath, but you never have
-to think about that — you choose by intent.
+`iter` is a synchronous sequence the consumer pulls; `spawn` plus a channel is
+concurrent work the runtime schedules.
 
 ---
 
-## 9. Ergonomics + performance (feature 10)
-
-How we deliver ergonomics without losing performance:
+## 9. Ergonomics + performance
 
 - **Monomorphized generics** (zero cost).
 - **No GC** on the default path — RAII/ownership frees memory deterministically.
 - **Inlining and optimizations** via a dual backend: **Cranelift** for dev builds
-  (fast compilation, agile cycle — important for games and data) and **LLVM** for
+  (fast compilation) and **LLVM** for
   release builds (heavily optimized binary). `paco build` uses Cranelift;
   `paco build --release` uses LLVM. `paco run` is `paco build` followed by
   running the binary, so it behaves exactly like the program you ship; an
@@ -1014,14 +993,10 @@ How we deliver ergonomics without losing performance:
   when possible.
 - **Explicit data layout** when needed (`#[repr]`), important for games and data.
 
-### Good for computation (data-analysis support)
+### Numerics
 
-Specific decisions to make the language strong with numbers:
-
-- **Explicit numeric types with no surprises**: `i8..i64`, `u8..u64`, `f16`,
-  `bf16`, `f32`, `f64`, `f8e4m3`, `f8e5m2` — every width spelled out, no
-  generic `int`/`uint` default to reach for without thinking. No silent
-  implicit coercion (visible cost).
+- **Explicit numeric types**: `i8..i64`, `u8..u64`, `f16`, `bf16`, `f32`,
+  `f64`, `f8e4m3`, `f8e5m2`, every width spelled out. No implicit coercion.
 - **Float math is built in**: every float type with arithmetic has `sqrt`,
   `exp`, `ln`, `sin`, `cos`, `tanh`, `abs`, `powf(y)`, `min(y)` and `max(y)`
   (`x.sqrt()`), with bit-identical results in every build mode and at compile
@@ -1314,9 +1289,9 @@ do run on primitive types (RFC 0014):
 | `f8e5m2` | OCP FP8 (1-5-2) | **No** |
 
 `f8e4m3` and `f8e5m2` carry **no arithmetic operators at all**. They are storage
-and interchange formats: convert with `as` to compute. This is not a restriction
-we are working around — it reflects the hardware, where FP8 is consumed by
-matrix-multiply units as an input format and accumulated in something wider.
+and interchange formats: convert with `as` to compute. This reflects the
+hardware, where FP8 is consumed by matrix-multiply units as an input format and
+accumulated in something wider.
 Exposing scalar FP8 arithmetic would promise something no target delivers.
 
 **There is no implicit conversion between any two float types, in either
@@ -1360,7 +1335,7 @@ at compile time (`comptime`) and at run time, on every backend:
 
 ---
 
-## 10. Strings — UTF-8 guaranteed (supports features 4 and 10)
+## 10. Strings — UTF-8 guaranteed
 
 Strings are **always valid UTF-8**, not raw bytes. This eliminates a whole class
 of encoding bugs, at the cost of slicing needing to be char/byte aware.
@@ -1415,7 +1390,7 @@ let slice = raw[0..3];   // []byte, always valid
 
 ---
 
-## 11. Single binary (feature 14)
+## 11. Single binary
 
 `paco build` produces **one static executable**, with no external runtime
 dependencies, easy to distribute. The concurrency runtime (M:N scheduler) is
@@ -1443,7 +1418,7 @@ target system's libraries, given as a directory with `--sysroot <dir>` (or
 
 ---
 
-## 12. Tests with decorators (feature 15)
+## 12. Tests with decorators
 
 Tests live alongside the code, marked by an attribute.
 
@@ -1566,7 +1541,7 @@ ambiguity when reading a fragment of code out of context.
 
 The prelude is the only exception to qualified imports. It holds what the
 language's own rules force you to use — what the compiler desugars to, what the
-operators resolve against, and what the ADRs name as the only correct answer to a
+operators resolve against, and what the RFCs name as the only correct answer to a
 problem the language creates.
 
 | Group | Names |
@@ -1631,41 +1606,29 @@ prelude trait rather than to whatever `Add` currently names. See RFC 0022.
   pinned to a version-control tag (semantic versioning). There is no central
   registry. The manifest is `paco.mod` with a lock file; external modules are
   imported by their URL-like module path (`use example.com/team/json`). See
-  RFC 0005. Implementation is deferred to a later milestone.
+  RFC 0005.
 
 ---
 
-## 14. Coverage of the original 15-feature brief
+## 14. Feature index
 
-> **Historical note.** Paco began as a list of fifteen desired features, and the
-> section headings above still carry references to their numbers. That list was
-> a wish list, not a thesis — it is what produced a golden rule ("concurrent
-> services wins") that did not match what the project set out to build. RFC 0013
-> replaced it. The table is kept because the features are still covered and the
-> cross-references are still useful, not because it still organises the design.
-
-| # | Requested feature | Where | How |
-|---|-------------------|-------|-----|
-| 1 | Opinionated but with freedom | §2, §13 | Single formatter + explicit escape hatches |
-| 2 | Metatables | §7 | Special traits + comptime (not runtime) |
-| 3 | Coroutines | §8 | `iter fn ... yield` (lightweight synchronous generator) |
-| 4 | Low mental cost | §2, §8 | Immutable by default, light syntax, no async/await |
-| 5 | Explicit ownership | §3 | Ownership + move semantics |
-| 6 | Easier borrowing | §3 | Aggressive lifetime inference + `Rc`/`Arc` |
-| 7 | Explicit errors and absence | §4 | `Result`, `Option`, `?`, no `null`/exceptions |
-| 8 | Pattern matching | §5 | Exhaustive `match`, guards, bindings |
-| 9 | Strong enums | §5 | Enums with data (sum types) |
-| 10 | Ergonomics + performance | §9 | Monomorphization, no GC, dual backend, zero cost |
-| 11 | Goroutine equivalent | §8 | `spawn` + M:N scheduler, automatic suspension |
-| 12 | Channels | §8 | `channel`, `select`, ownership prevents races |
-| 13 | Implicit interfaces | §6 | Implicitly satisfied traits, statically checked |
-| 14 | Single binary | §11 | Static `paco build` |
-| 15 | Test decorators | §12 | `#[test]`, `#[bench]`, `#[should_panic]` |
-
-Added since, under the current golden rule (RFC 0013, RFC 0028):
-
-| Capability | Where | How |
-|------------|-------|-----|
+| Feature | Where | How |
+|---------|-------|-----|
+| Opinionated but with freedom | §2, §13 | Single formatter + explicit escape hatches |
+| Metaprogramming | §7 | Special traits + comptime (not runtime) |
+| Generators | §8 | `iter fn ... yield` (lightweight synchronous generator) |
+| Low mental cost | §2, §8 | Immutable by default, light syntax, no async/await |
+| Explicit ownership | §3 | Ownership + move semantics |
+| Easier borrowing | §3 | Aggressive lifetime inference + `Rc`/`Arc` |
+| Explicit errors and absence | §4 | `Result`, `Option`, `?`, no `null`/exceptions |
+| Pattern matching | §5 | Exhaustive `match`, guards, bindings |
+| Strong enums | §5 | Enums with data (sum types) |
+| Ergonomics + performance | §9 | Monomorphization, no GC, dual backend, zero cost |
+| Lightweight tasks | §8 | `spawn` + M:N scheduler, automatic suspension |
+| Channels | §8 | `channel`, `select`, ownership prevents races |
+| Implicit interfaces | §6 | Implicitly satisfied traits, statically checked |
+| Single binary | §11 | Static `paco build` |
+| Test decorators | §12 | `#[test]`, `#[bench]`, `#[should_panic]` |
 | Reduced-precision floats | §9 | `f16`, `bf16` arithmetic; `f8e4m3`, `f8e5m2` storage |
 | Shape-checked dimensions | §9 | `const N`, `dim B`, `Dyn`; run-time extents checked once, at the boundary |
 | Modules and visibility | §13 | Directory modules, `module` declaration, `pub` |
@@ -1674,7 +1637,7 @@ Added since, under the current golden rule (RFC 0013, RFC 0028):
 
 ---
 
-## 15. "Everything together" example
+## 15. Complete example
 
 A minimal inference server: a producer task feeds requests over a channel, the
 main task runs them through a model and reports. It exercises modules, `pub`,
@@ -1776,12 +1739,11 @@ fn main() {
 
 ## 16. Explicit lifetimes (when inference fails)
 
-The rule: you almost never write a lifetime. But when there is genuine ambiguity
-between multiple input references, the compiler stops and asks — with a clear
-message. The syntax, only in those rare cases:
+A lifetime is written only when several input references make the result
+ambiguous; the compiler reports it and suggests the annotation:
 
 ```paco
-// Inference covers 99% — no annotation:
+// No annotation:
 fn first(s: &string) -> &string { ... }
 
 // Ambiguous: which input does the return follow? Then you annotate.
@@ -1790,12 +1752,9 @@ fn longest<'a>(x: &'a string, y: &'a string) -> &'a string {
 }
 ```
 
-Deliberate differences to reduce verbosity:
-
-- Lifetimes in structs are rarely needed (stronger inference heuristics).
-- No `'static` scattered through common code — the compiler deduces it.
-- Error messages **suggest the exact annotation** to paste, so you don't reason
-  about lifetimes from scratch — just confirm.
+- A struct that holds a borrow rarely needs a lifetime parameter (§3).
+- `'static` is deduced, not written.
+- The diagnostic contains the exact annotation to paste.
 
 ---
 
@@ -1958,8 +1917,8 @@ library's function (`free`, `cudaFree`, …), never by dropping a Paco value
 that points at it, and a pointer to Paco-owned memory handed to C must not
 be freed by C.
 
-> **Honest caveat.** With FFI, Paco can segfault. The safety claim becomes "safe
-> outside `unsafe`" — weaker than "safe", and worth saying plainly. See RFC 0017.
+> With FFI, Paco can segfault: the safety claim is "safe outside `unsafe`".
+> See RFC 0017.
 
 A foreign call blocks its OS thread, and the M:N scheduler (§8) cannot suspend
 opaque native code. Run it on the blocking pool:
@@ -2006,9 +1965,9 @@ See `https://github.com/pacolang/rfcs` for the full RFCs. Summary:
   macros at this stage (§7, RFC 0009).
 - String slicing: `s.get(0..n) -> Option<&string>` for safe slicing;
   `s.as_bytes()[0..n]` for raw bytes; no `s[n..m]` on strings (§10, RFC 0010).
-- Data analysis: standard library (`src/math/`) built on `comptime` + traits;
-  no language-core types; `DataFrame<Schema>` and `Matrix<T>` are library types
-  (§9, RFC 0011).
+- Data analysis: libraries built on `comptime` + traits, outside `stdlib` once
+  extracted; no language-core types; `DataFrame<Schema>` and `Matrix<T>` are
+  library types (§9, RFC 0011, RFC 0030).
 - Positioning and golden rule: general purpose; building AI systems end to end
   breaks ties between conflicting designs; no Python interoperation; the
   interop boundary is the C ABI (§0, RFC 0013, RFC 0028).
@@ -2052,11 +2011,8 @@ See `https://github.com/pacolang/rfcs` for the full RFCs. Summary:
 
 ## 20. Open questions
 
-This section is never empty. A language at v0.1 with open questions is honest;
-one without them has stopped looking.
-
-Settled decisions live in §19 and in `https://github.com/pacolang/rfcs`. What follows is
-only what is genuinely undecided.
+This section is never empty. Settled decisions live in §19 and in
+`https://github.com/pacolang/rfcs`; what follows is undecided.
 
 ### 1. Immutable `static`
 
