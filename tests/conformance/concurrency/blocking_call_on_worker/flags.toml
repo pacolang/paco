@@ -1,0 +1,3 @@
+kind = "check"
+feature_min = 1
+stderr = "contains"

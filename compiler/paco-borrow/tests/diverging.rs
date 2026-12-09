@@ -38,5 +38,5 @@ fn a_value_moved_before_a_panic_is_still_moved_after_a_branch_that_does_not_pani
         consume(message);
     }
     "#;
-    assert!(check_source(source).is_some_and(|errors| errors.contains("use-after-move")));
+    assert!(check_source(source).is_some_and(|errors| errors.contains("PACO-E0501")));
 }

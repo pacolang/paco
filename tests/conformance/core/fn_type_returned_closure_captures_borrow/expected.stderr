@@ -1,1 +1,2 @@
-error[lifetime-error] input.paco:5:5: borrow of local `t` cannot outlive its owner
+error[PACO-E0601] input.paco:5:5: borrow of local `t` cannot outlive its owner
+  note at input.paco:6:1: `t` is dropped here

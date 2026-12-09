@@ -23,7 +23,10 @@ fn moving_a_captured_value_out_of_a_closure_is_rejected() {
     }
     "#;
     let message = check_source(source).expect("a closure may run more than once");
-    assert!(message.contains("cannot move `s` out of a variable captured by a closure"), "{message}");
+    assert!(
+        message.contains("cannot move out of `s`: it is captured by a closure; borrow it or `clone()` it"),
+        "{message}"
+    );
     assert!(message.contains("`clone()` `s` or pass it as an argument"), "{message}");
 }
 

@@ -1,2 +1,4 @@
-error[use-after-move] input.paco:6:31: cannot move `key` out of a variable captured by a closure
+error[PACO-E0504] input.paco:6:31: cannot move out of `key`: it is captured by a closure; borrow it or `clone()` it
   note: a closure may run more than once; `clone()` `key` or pass it as an argument
+error[PACO-E0504] input.paco:6:36: cannot move out of `value`: it is captured by a closure; borrow it or `clone()` it
+  note: a closure may run more than once; `clone()` `value` or pass it as an argument

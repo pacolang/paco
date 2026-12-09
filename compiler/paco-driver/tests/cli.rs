@@ -180,6 +180,30 @@ fn a_retired_code_without_successor_says_why() {
 }
 
 #[test]
+fn ownership_and_borrow_codes_are_explained() {
+    for code in
+        ["E0501", "E0502", "E0503", "E0504", "E0505", "E0601", "E0602", "E0603", "E0604", "E0605", "E0606", "E0607"]
+    {
+        let output = run(Cli::try_parse_from(["paco", "explain", code]).unwrap()).unwrap();
+        assert!(output.stdout.starts_with(&format!("PACO-{code}: ")), "{}", output.stdout);
+        assert!(
+            output.stdout.contains("ownership-borrowing-and-lifetimes")
+                || output.stdout.contains("concurrency-tasks-generators-and-channels"),
+            "{code}: {}",
+            output.stdout
+        );
+    }
+}
+
+#[test]
+fn retired_lint_names_point_at_their_replacement_codes() {
+    for (old, new) in [("L0001", "E0501"), ("L0002", "E0505")] {
+        let error = run(Cli::try_parse_from(["paco", "explain", old]).unwrap()).unwrap_err();
+        assert!(error.contains(&format!("PACO-{old} is retired")) && error.contains(&format!("PACO-{new}")), "{error}");
+    }
+}
+
+#[test]
 fn autodiff_codes_are_explained() {
     for code in ["E0810", "E0811", "E0812", "E0813", "E0814", "E0815"] {
         let output = run(Cli::try_parse_from(["paco", "explain", code]).unwrap()).unwrap();

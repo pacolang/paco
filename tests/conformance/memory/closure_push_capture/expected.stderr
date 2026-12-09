@@ -1,2 +1,2 @@
-error[use-after-move] input.paco:5:33: cannot move `word` out of a variable captured by a closure
+error[PACO-E0504] input.paco:5:33: cannot move out of `word`: it is captured by a closure; borrow it or `clone()` it
   note: a closure may run more than once; `clone()` `word` or pass it as an argument

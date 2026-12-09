@@ -1,0 +1,13 @@
+struct Logger {
+    name: string,
+
+    fn drop(&mut self) {
+        print(string_concat(&"drop ", &self.name));
+    }
+}
+
+fn main() {
+    let logger = Logger { name: "a" + "b" };
+    let name: string = logger.name;
+    print(name);
+}

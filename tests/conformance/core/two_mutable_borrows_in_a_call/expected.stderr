@@ -1,0 +1,2 @@
+error[PACO-E0605] input.paco:7:29: cannot borrow `x` because another call argument already borrows it
+  note at input.paco:7:21: first borrow is here

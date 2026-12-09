@@ -1,0 +1,9 @@
+fn pick(a: &string, b: &string) -> &string {
+    a
+}
+
+fn main() {
+    let a = "a";
+    let b = "b";
+    print(pick(&a, &b));
+}

@@ -54,6 +54,6 @@ fn a_mutable_method_call_on_such_a_local_is_still_a_mutable_borrow() {
     "
     );
     let error = check_source(&source).expect("expected a borrow conflict");
-    assert!(!error.contains("use-after-move"), "{error}");
+    assert!(!error.contains("PACO-E0501"), "{error}");
     assert!(error.contains("`c`"), "{error}");
 }

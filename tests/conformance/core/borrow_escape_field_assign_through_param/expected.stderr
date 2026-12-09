@@ -1,1 +1,2 @@
-error[lifetime-error] input.paco:4:5: borrow of local `t` is stored in `h`, which outlives it
+error[PACO-E0602] input.paco:4:5: borrow of local `t` is stored in `h`, which outlives it
+  note at input.paco:5:1: `t` is dropped here

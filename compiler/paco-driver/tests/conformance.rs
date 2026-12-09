@@ -278,10 +278,33 @@ fn check_fail(test: &GoldenTest) {
     }
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert_stderr(test, "paco run", &stderr, &expected, &test.path);
+    assert_registered_codes(&stderr);
     if test.build {
         let build =
             build_native(&work, false, BackendChoice::Cranelift, None, &[]).expect_err("expected `paco build` to fail");
         assert_stderr(test, "paco build", &build, &expected, &test.path);
+        assert_registered_codes(&build);
+    }
+}
+
+/// Every code a failing case emits must be a key of the diagnostics registry,
+/// so no check can ship with an unregistered code.
+fn assert_registered_codes(stderr: &str) {
+    let registry_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join("docs").join("diagnostics").join("registry.toml");
+    let registry: toml::Table = fs::read_to_string(&registry_path)
+        .unwrap_or_else(|error| panic!("failed to read {}: {error}", registry_path.display()))
+        .parse()
+        .expect("the diagnostics registry should be valid TOML");
+    for line in stderr.lines() {
+        let Some((_, rest)) =
+            ["error[", "warning["].iter().find_map(|prefix| line.strip_prefix(prefix).map(|rest| (prefix, rest)))
+        else {
+            continue;
+        };
+        let code = rest.split(']').next().unwrap_or_default();
+        let code = code.strip_prefix("PACO-").unwrap_or(code);
+        assert!(registry.contains_key(code), "diagnostic code `{code}` is not in registry.toml: {line}");
     }
 }
 

@@ -1,1 +1,2 @@
-error[lifetime-error] input.paco:4:5: borrow of local `a` is stored in `v`, which outlives it; `a` is dropped at the end of this scope
+error[PACO-E0602] input.paco:4:5: borrow of local `a` is stored in `v`, which outlives it; `a` is dropped at the end of this scope
+  note at input.paco:7:5: `a` is dropped here

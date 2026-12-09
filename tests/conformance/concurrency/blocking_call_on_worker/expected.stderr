@@ -1,0 +1,1 @@
+warning[PACO-L0003] input.paco:7:18: direct call to extern function `getpid` inside a spawned task may stall the worker pool; wrap it in `spawn_blocking`

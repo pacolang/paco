@@ -738,8 +738,8 @@ struct Program {
     functions: HashMap<String, FunctionSig>,
     extern_functions: HashSet<String>,
     /// Extern functions declared `#[nonblocking]`: the caller guarantees
-    /// they never block the calling thread, so `blocking-call-on-worker`
-    /// does not warn about calling them directly inside a spawned task.
+    /// they never block the calling thread, so `PACO-L0003` does not warn
+    /// about calling them directly inside a spawned task.
     nonblocking_extern_functions: HashSet<String>,
     iter_functions: HashSet<String>,
     methods: HashMap<(String, String), FunctionSig>,
@@ -8018,7 +8018,7 @@ fn warn_blocking_calls_on_worker(expr: &Expr, program: &Program, reporter: &mut 
     finder.visit_expr(expr);
     for (name, span) in finder.found {
         reporter.push(Diagnostic::new(
-            "blocking-call-on-worker",
+            "PACO-L0003",
             paco_diag::Severity::Warning,
             span,
             format!(

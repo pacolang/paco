@@ -1,1 +1,2 @@
-error[use-after-move] input.paco:4:11: use of moved value `s`
+error[PACO-E0501] input.paco:4:11: use of moved value `s`
+  note at input.paco:3:12: value moved here
