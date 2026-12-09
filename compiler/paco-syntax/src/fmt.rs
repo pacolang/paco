@@ -5,13 +5,216 @@ use crate::ast::{
     GenericParamKind, Item, Literal, MatchArm, MethodsBlock, Module, Param, Pat, QuoteBody, SPLICED_LIST, SPLICED_NAME,
     SelectArm, Stmt, StructDecl, TraitDecl, Ty, UnaryOp, UseDecl, VariantFields,
 };
+use crate::lex::{Comment, Token, lex, lex_with_comments};
 use crate::parse::{expr_span, is_block_like};
+use paco_diag::Reporter;
 use paco_span::Span;
 
 pub fn format_module(module: &Module, source: Option<&str>) -> String {
     let mut formatter = Formatter::new(source);
     formatter.format_module(module);
     formatter.output
+}
+
+/// Formats `module` and puts every comment in `comments` back where it was.
+/// If the formatted token stream cannot be aligned with the source's (the
+/// formatter changed a token), the source is returned unchanged, so a
+/// comment can never be dropped.
+pub fn format_module_with_comments(module: &Module, source: &str, comments: &[Comment]) -> String {
+    let formatted = format_module(module, Some(source));
+    inject_comments(source, &formatted, comments)
+}
+
+fn inject_comments(source: &str, formatted: &str, comments: &[Comment]) -> String {
+    let file_id = comments.first().map_or(paco_span::FileId::ROOT, |comment| comment.span.file_id());
+    let mut ignored = Reporter::new();
+    let source_tokens = lex(source, file_id, &mut ignored);
+    if source_tokens.iter().any(|token| token.kind == crate::lex::TokenKind::For) {
+        // The parser desugars `for` into generated cursor locals and `$iter`;
+        // reprinting that is not valid source yet, so a file using `for` is
+        // left exactly as written. Comments and idempotence are preserved.
+        return source.to_string();
+    }
+    let (output_tokens, _) = lex_with_comments(formatted, file_id, &mut ignored);
+    let mut parses = Reporter::new();
+    if crate::parse::parse_module(&output_tokens, &mut parses).is_err() || parses.has_errors() {
+        return source.to_string();
+    }
+    if comments.is_empty() {
+        return formatted.to_string();
+    }
+    let source_tokens = alignment_tokens(&source_tokens);
+    let output_tokens = alignment_tokens(&output_tokens);
+    if source_tokens.len() != output_tokens.len()
+        || source_tokens
+            .iter()
+            .zip(&output_tokens)
+            .any(|(left, right)| left.kind != right.kind || left.lexeme != right.lexeme)
+    {
+        return source.to_string();
+    }
+
+    let source_lines = line_starts(source);
+
+    // Each comment belongs to the gap before the first token that starts at
+    // or after its end.
+    let mut groups: Vec<(usize, Vec<&Comment>)> = Vec::new();
+    for comment in comments {
+        let next = source_tokens
+            .iter()
+            .position(|token| token.span.start() >= comment.span.end())
+            .unwrap_or(source_tokens.len() - 1);
+        match groups.last_mut() {
+            Some((existing, group)) if *existing == next => group.push(comment),
+            _ => groups.push((next, vec![comment])),
+        }
+    }
+
+    let mut result = String::new();
+    let mut cursor = 0;
+    for (next, group) in groups {
+        let prev = next.checked_sub(1);
+        let out_start = prev.map_or(0, |index| output_tokens[index].span.end());
+        let out_end = output_tokens[next].span.start();
+        if out_start < cursor || out_end < out_start {
+            return source.to_string();
+        }
+        result.push_str(&formatted[cursor..out_start]);
+        result.push_str(&gap_with_comments(
+            &group,
+            prev,
+            next,
+            &source_tokens,
+            &output_tokens,
+            &source_lines,
+            source,
+            formatted,
+        ));
+        cursor = out_end;
+    }
+    result.push_str(&formatted[cursor..]);
+    result
+}
+
+fn alignment_tokens(tokens: &[Token]) -> Vec<&Token> {
+    let mut aligned = Vec::with_capacity(tokens.len());
+    for (index, token) in tokens.iter().enumerate() {
+        // The parser discards a list's optional trailing comma, so the
+        // formatter prints the closer without it; align the streams without
+        // that comma rather than falling back for every such file.
+        let trailing_comma = token.kind == crate::lex::TokenKind::Comma
+            && tokens.get(index + 1).is_some_and(|next| {
+                matches!(
+                    next.kind,
+                    crate::lex::TokenKind::RightParen
+                        | crate::lex::TokenKind::RightBracket
+                        | crate::lex::TokenKind::RightBrace
+                )
+            });
+        if !trailing_comma {
+            aligned.push(token);
+        }
+    }
+    aligned
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    starts.extend(text.char_indices().filter_map(|(index, ch)| (ch == '\n').then_some(index + 1)));
+    starts
+}
+
+fn line_of(starts: &[usize], offset: usize) -> usize {
+    starts.binary_search(&offset).unwrap_or_else(|index| index.saturating_sub(1))
+}
+
+fn indent_at(text: &str, offset: usize) -> &str {
+    let start = text[..offset].rfind('\n').map_or(0, |index| index + 1);
+    let line = &text[start..];
+    let trimmed = line.trim_start_matches(' ');
+    &line[..line.len() - trimmed.len()]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn gap_with_comments(
+    comments: &[&Comment],
+    prev: Option<usize>,
+    next: usize,
+    source_tokens: &[&Token],
+    output_tokens: &[&Token],
+    source_lines: &[usize],
+    source: &str,
+    formatted: &str,
+) -> String {
+    let next_indent = if output_tokens[next].kind == crate::lex::TokenKind::Eof {
+        String::new()
+    } else {
+        let output_indent = indent_at(formatted, output_tokens[next].span.start());
+        let source_indent = indent_at(source, source_tokens[next].span.start());
+        let deeper = if source_indent.len() >= output_indent.len() { source_indent } else { output_indent };
+        deeper.to_string()
+    };
+    // A comment before `}` is the last thing in the block, one level deeper
+    // than the brace itself.
+    let comment_indent = if output_tokens[next].kind == crate::lex::TokenKind::RightBrace {
+        format!("{next_indent}    ")
+    } else {
+        next_indent.clone()
+    };
+    let prev_end = prev.map_or(0, |index| source_tokens[index].span.end());
+    let first = comments[0];
+    let trailing = prev.is_some()
+        && line_of(source_lines, prev_end.saturating_sub(1)) == line_of(source_lines, first.span.start());
+
+    let mut gap = String::new();
+    if trailing {
+        gap.push(' ');
+        gap.push_str(&first.text);
+    } else {
+        if prev.is_some() {
+            if line_of(source_lines, first.span.start()) > line_of(source_lines, prev_end.saturating_sub(1)) + 1 {
+                gap.push_str("\n\n");
+            } else {
+                gap.push('\n');
+            }
+        }
+        gap.push_str(&comment_indent);
+        gap.push_str(&first.text);
+    }
+
+    for pair in comments.windows(2) {
+        let previous = pair[0];
+        let comment = pair[1];
+        let same_line = line_of(source_lines, previous.span.end()) == line_of(source_lines, comment.span.start());
+        if same_line {
+            gap.push(' ');
+        } else if line_of(source_lines, comment.span.start()) > line_of(source_lines, previous.span.end()) + 1 {
+            gap.push_str("\n\n");
+            gap.push_str(&comment_indent);
+        } else {
+            gap.push('\n');
+            gap.push_str(&comment_indent);
+        }
+        gap.push_str(&comment.text);
+    }
+
+    let last = comments[comments.len() - 1];
+    if output_tokens[next].kind != crate::lex::TokenKind::Eof {
+        let next_line = line_of(source_lines, source_tokens[next].span.start());
+        if next_line > line_of(source_lines, last.span.end()) {
+            if next_line > line_of(source_lines, last.span.end()) + 1 {
+                gap.push_str("\n\n");
+            } else {
+                gap.push('\n');
+            }
+            gap.push_str(&next_indent);
+        } else {
+            gap.push(' ');
+        }
+    } else {
+        gap.push('\n');
+    }
+    gap
 }
 
 /// Renders one standalone `Item` (no `source`-based comment/whitespace
@@ -53,6 +256,18 @@ impl<'a> Formatter<'a> {
 
     fn write(&mut self, s: &str) {
         self.output.push_str(s);
+    }
+
+    /// A parser-generated `for` cursor's `$paco_for_...` name is not valid
+    /// source. The formatter prints it with a valid, still-unlikely prefix so
+    /// `paco fmt` output parses again and formatting is idempotent.
+    fn write_name(&mut self, name: &str) {
+        if let Some(rest) = name.strip_prefix("$paco_for_") {
+            self.output.push_str("__paco_for_");
+            self.output.push_str(rest);
+        } else {
+            self.output.push_str(name);
+        }
     }
 
     fn write_indent(&mut self) {
@@ -600,7 +815,7 @@ impl<'a> Formatter<'a> {
 
     fn format_pat(&mut self, pat: &Pat) {
         match pat {
-            Pat::Ident(name, _) => self.write(name),
+            Pat::Ident(name, _) => self.write_name(name),
             Pat::Wildcard(_) => self.write("_"),
             Pat::Literal(lit, span) => self.format_literal(lit, *span),
             Pat::Tuple(pats, _) => {
@@ -776,7 +991,7 @@ impl<'a> Formatter<'a> {
     fn format_expr(&mut self, expr: &Expr) {
         match expr {
             Expr::Literal(lit, span) => self.format_literal(lit, *span),
-            Expr::Ident(name, _) => self.write(name),
+            Expr::Ident(name, _) => self.write_name(name),
             Expr::Block(block) => self.format_block(block),
             Expr::Unsafe(block, _) => {
                 self.write("unsafe ");

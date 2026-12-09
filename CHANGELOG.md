@@ -50,6 +50,12 @@ language and the toolchain do as a whole is in the README and
 
 ### Changed
 
+- `paco fmt` keeps every comment: line, block and `///` doc comments are
+  reinserted at the node they preceded or trailed, formatting is idempotent,
+  and a `///` anywhere but directly above a declaration is `PACO-E0116`.
+  Trailing commas in call arguments are accepted so commented argument lists
+  format cleanly ([#294](https://github.com/pacolang/paco/issues/294)).
+
 - A numeric literal takes its type from its context (`x + 1` with `x: i32`),
   and is `i64`/`f64` with none; one that doesn't fit is `PACO-E0329`
   ([#182](https://github.com/pacolang/paco/issues/182)).

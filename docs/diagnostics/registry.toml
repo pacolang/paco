@@ -324,6 +324,18 @@ introduced_in = "phase-13"
 status = "active"
 lint = false
 
+[E0116]
+message_template = "a `///` comment must document an item, field, variant or method"
+severity = "error"
+explanation = """
+A `///` line is a doc comment: consecutive `///` lines directly above an item, field, enum variant, method or trait method (with only attributes between) document it. Used anywhere else, such as between two statements, it documents nothing and is rejected."""
+cause = "A `///` comment was not directly above a documentable declaration."
+fix = "Move the comment above the item, field, variant or method it documents, or use `//` for an ordinary comment."
+spec_ref = "docs/design/spec.md#13-modules-visibility-and-tooling"
+introduced_in = "phase-13"
+status = "active"
+lint = false
+
 [E0114]
 message_template = "a const parameter pack must be the last generic parameter"
 severity = "error"
