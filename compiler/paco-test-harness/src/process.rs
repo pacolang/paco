@@ -124,6 +124,8 @@ fn read_all(reader: &mut impl Read) -> Vec<u8> {
 #[cfg(unix)]
 fn kill_tree(pid: u32) {
     // A negative pid names the process group `process_group(0)` created.
+    // SAFETY: `pid` is the child this process just spawned, a negative pid
+    // addresses its process group, and SIGKILL cannot be blocked.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
     }
@@ -226,14 +228,42 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_deadline_kills_a_child_the_program_started() {
+        use std::time::Instant;
+
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("child.pid");
         let mut command = shell(&format!("sleep 30 & echo $! > '{}'; wait", pid_file.display()));
         let result = run_with_timeout(&mut command, b"", Duration::from_secs(1)).unwrap();
         assert!(result.timed_out);
         let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let alive = unsafe { libc::kill(pid, 0) == 0 };
-        assert!(!alive, "the program's child {pid} outlived the deadline");
+        // The kill is asynchronous for a grandchild: its parent (the shell)
+        // is gone, so init reaps it. A zombie is already dead, but `kill(0)`
+        // still sees it; wait for the process to leave the process table.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while process_is_running(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!process_is_running(pid), "the program's child {pid} outlived the deadline");
+    }
+
+    /// Whether `pid` is a running process rather than absent or a zombie.
+    #[cfg(unix)]
+    fn process_is_running(pid: i32) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return false };
+            // `pid (name) state ...`: the state follows the parenthesised name.
+            stat.rsplit_once(") ").and_then(|(_, rest)| rest.chars().next()).is_some_and(|state| state != 'Z')
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().ok().is_some_and(
+                |output| {
+                    let state = String::from_utf8_lossy(&output.stdout);
+                    !state.trim().is_empty() && !state.trim_start().starts_with('Z')
+                },
+            )
+        }
     }
 
     /// A `sh` command; the Windows tests above use `cmd` directly.
