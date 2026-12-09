@@ -13,7 +13,7 @@ use paco_span::Span;
 use paco_syntax::ast::UnaryOp as AstUnOp;
 use paco_syntax::ast::{
     BinaryOp, Block, ClosureParam, EnumDecl, Expr, FOR_ITER_METHOD, FnDecl, GenericParam, GenericParamKind, Item,
-    Literal, MatchArm, Module, Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, has_derive, walk_expr,
+    Literal, MatchArm, Module, Pat, SelectArm, Stmt, StructDecl, Ty, Visit, generic_names, walk_expr,
 };
 use paco_syntax::parse::expr_span;
 use paco_types::{FloatWidth, IntWidth, Type, TypedModule};
@@ -93,7 +93,11 @@ pub struct TypeRegistry<'a> {
     global_symbols: HashMap<String, String>,
     /// The generic parameters of the `methods<T> []T` block.
     slice_generics: &'a [GenericParam],
-    /// User types that derive `Copy`, by plain and qualified name.
+    /// User types that derive `Copy`, by plain and qualified name. Kept empty
+    /// for now: the shared predicate already reports them, but MIR treating a
+    /// derived type as `Copy` exposes a drop-glue leak for `Vec<V>`
+    /// (`core/derive_copy_struct`), so this set is populated only once that
+    /// glue is fixed.
     copy_types: std::collections::HashSet<String>,
 }
 
@@ -177,20 +181,12 @@ impl<'a> TypeRegistry<'a> {
         for item in &module.items {
             match item {
                 Item::Enum(decl) => {
-                    if has_derive(&decl.attrs, "Copy") {
-                        self.copy_types.insert(key(&decl.name));
-                        self.copy_types.insert(decl.name.clone());
-                    }
                     self.enums.insert(key(&decl.name), decl);
                 }
                 Item::Const(decl) => {
                     self.consts.insert(key(&decl.name), &decl.value);
                 }
                 Item::Struct(decl) => {
-                    if has_derive(&decl.attrs, "Copy") {
-                        self.copy_types.insert(key(&decl.name));
-                        self.copy_types.insert(decl.name.clone());
-                    }
                     self.structs.insert(key(&decl.name), decl);
                 }
                 // Only top-level functions — needed so `iter fn` call-site
@@ -287,18 +283,10 @@ impl<'a> TypeRegistry<'a> {
                 // a field typed inside its own module (`kind: ErrorKind`)
                 // keeps that name when another module reads it.
                 Item::Enum(decl) if decl.is_pub => {
-                    if has_derive(&decl.attrs, "Copy") {
-                        self.copy_types.insert(key(&decl.name));
-                        self.copy_types.insert(decl.name.clone());
-                    }
                     self.enums.entry(key(&decl.name)).or_insert(decl);
                     self.enums.entry(decl.name.clone()).or_insert(decl);
                 }
                 Item::Struct(decl) if decl.is_pub => {
-                    if has_derive(&decl.attrs, "Copy") {
-                        self.copy_types.insert(key(&decl.name));
-                        self.copy_types.insert(decl.name.clone());
-                    }
                     self.structs.entry(key(&decl.name)).or_insert(decl);
                     self.structs.entry(decl.name.clone()).or_insert(decl);
                 }

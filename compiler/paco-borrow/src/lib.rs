@@ -4146,7 +4146,10 @@ mod tests {
 
     #[test]
     fn primitive_copy_classification_matches_ownership_rules() {
-        for name in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "float", "bool", "char", "byte"] {
+        for name in [
+            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f16", "bf16", "f32", "f64", "f8e4m3", "f8e5m2",
+            "float", "bool", "char",
+        ] {
             assert!(ty_is_copy(&path_ty(name), &HashSet::new()), "{name} should be Copy");
         }
         assert!(!ty_is_copy(&path_ty("int"), &HashSet::new()), "int is no longer a valid type");
