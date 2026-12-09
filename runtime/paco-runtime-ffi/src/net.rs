@@ -7,11 +7,16 @@
 
 use std::ffi::c_void;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Mutex};
 
+use socket2::{Domain, Protocol, Socket, Type};
+
 use crate::helpers::{PacoStr, write_str};
-use crate::os_error::{INVALID_PORT, INVALID_UTF8, NEGATIVE_LENGTH, WRITE_ZERO, code_of};
+use crate::os_error::{
+    EMPTY_HOST, INVALID_CONNECT_PORT, INVALID_PORT, INVALID_UTF8, NAME_NOT_RESOLVED, NEGATIVE_LENGTH, WRITE_ZERO,
+    code_of,
+};
 
 pub struct ListenerOpaque {
     listener: TcpListener,
@@ -89,6 +94,84 @@ pub unsafe extern "C" fn paco_rt_tcp_listen(port: i64, out: *mut c_void) -> i32 
 pub unsafe extern "C" fn paco_rt_tcp_port(listener: *const *const ListenerOpaque) -> i64 {
     // SAFETY: the caller guarantees `listener` points to a live handle.
     i64::from(unsafe { &**listener }.port)
+}
+
+/// Resolves `host` to addresses, in the order the system returns them. A
+/// literal is parsed without touching the system resolver; a name is resolved
+/// `getaddrinfo` on the blocking pool, so a slow DNS server never holds a
+/// worker.
+fn resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, i64> {
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    let host = host.to_string();
+    let resolved = crate::runtime()
+        .spawn_blocking(move || (host.as_str(), port).to_socket_addrs().map(|addresses| addresses.collect::<Vec<_>>()))
+        .join();
+    match resolved {
+        Ok(Ok(addresses)) if !addresses.is_empty() => Ok(addresses),
+        _ => Err(NAME_NOT_RESOLVED),
+    }
+}
+
+/// Whether a non-blocking `connect` is still in progress: `EINPROGRESS` (115
+/// on Linux, 36 on macOS) or `WSAEWOULDBLOCK` (10035).
+fn connect_in_progress(error: &io::Error) -> bool {
+    error.kind() == ErrorKind::WouldBlock || matches!(error.raw_os_error(), Some(36 | 115 | 10035))
+}
+
+/// Connects one address without holding a worker: the socket is non-blocking,
+/// and the task suspends until the poller says the connect finished. The
+/// result of a failed connect is read back from `SO_ERROR`.
+fn connect_addr(addr: SocketAddr) -> Result<TcpStream, i64> {
+    let domain = if addr.is_ipv4() { Domain::IPV4 } else { Domain::IPV6 };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP)).map_err(|error| code_of(&error))?;
+    socket.set_nonblocking(true).map_err(|error| code_of(&error))?;
+    match socket.connect(&addr.into()) {
+        Ok(()) => {}
+        Err(error) if connect_in_progress(&error) => {
+            crate::runtime().wait_writable(&socket).map_err(|error| code_of(&error))?;
+        }
+        Err(error) => return Err(code_of(&error)),
+    }
+    if let Some(error) = socket.take_error().map_err(|error| code_of(&error))? {
+        return Err(code_of(&error));
+    }
+    Ok(socket.into())
+}
+
+/// Opens a TCP connection to `host`, a literal or a DNS name, trying every
+/// resolved address in order; the error is the last attempt's.
+///
+/// # Safety
+/// `host` must point to a valid `PacoStr`, and `out` to the payload of a
+/// writable `Result<TcpStream, i64>`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn paco_rt_tcp_connect(host: *const PacoStr, port: i64, out: *mut c_void) -> i32 {
+    let connect = || -> Result<*const StreamOpaque, i64> {
+        let port = u16::try_from(port).map_err(|_| INVALID_CONNECT_PORT)?;
+        if port == 0 {
+            return Err(INVALID_CONNECT_PORT);
+        }
+        // SAFETY: the caller guarantees `host` points to a valid `PacoStr`.
+        let host = unsafe { (*host).bytes() };
+        let host = std::str::from_utf8(host).map_err(|_| NAME_NOT_RESOLVED)?;
+        if host.is_empty() {
+            return Err(EMPTY_HOST);
+        }
+        let mut last = NAME_NOT_RESOLVED;
+        for addr in resolve(host, port)? {
+            match connect_addr(addr) {
+                Ok(stream) => {
+                    return Ok(Arc::into_raw(Arc::new(StreamOpaque { stream, pending: Mutex::new(Vec::new()) })));
+                }
+                Err(code) => last = code,
+            }
+        }
+        Err(last)
+    };
+    // SAFETY: the caller guarantees `out` is the payload of a writable result.
+    unsafe { finish(connect(), out) }
 }
 
 /// Waits for the next connection, suspending only the calling task.
