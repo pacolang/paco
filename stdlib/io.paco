@@ -1,7 +1,7 @@
 module io;
 
 pub struct IoError {
-    message: string,
+    pub message: string,
 }
 
 pub fn read_file(path: &string) -> Result<string, IoError> {

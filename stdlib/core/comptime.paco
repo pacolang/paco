@@ -1,8 +1,8 @@
 module core;
 
 pub struct FieldInfo {
-    name: string,
-    ty: type,
+    pub name: string,
+    pub ty: type,
 }
 
 pub struct FieldIter {
@@ -17,8 +17,8 @@ pub struct FieldIter {
 }
 
 pub struct VariantInfo {
-    name: string,
-    fields: Vec<FieldInfo>,
+    pub name: string,
+    pub fields: Vec<FieldInfo>,
 }
 
 pub struct VariantIter {

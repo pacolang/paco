@@ -30,7 +30,7 @@ fn a_qualified_function_call_type_checks() {
 
 #[test]
 fn a_qualified_struct_construction_type_checks() {
-    let a = parsed("pub struct Point { x: i64, y: i64 }");
+    let a = parsed("pub struct Point { pub x: i64, pub y: i64 }");
     let b = parsed("fn main() { let p = a::Point { x: 1, y: 2 }; }");
     let mut reporter = Reporter::new();
 
@@ -50,7 +50,7 @@ fn a_type_mismatch_against_an_imported_signature_is_still_caught() {
 
 #[test]
 fn an_unqualified_prelude_item_resolves_with_an_empty_qualifier() {
-    let core = parsed("pub struct Marker { value: i64 }");
+    let core = parsed("pub struct Marker { pub value: i64 }");
     let b = parsed("fn main() { let m = Marker { value: 1 }; }");
     let mut reporter = Reporter::new();
 

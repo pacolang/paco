@@ -76,6 +76,10 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- A private struct field can no longer be read, initialized in a struct
+  literal, or destructured in a pattern from another module; `pub` fields
+  still can
+  ([#255](https://github.com/pacolang/paco/issues/255)).
 - `()` is a pattern for the unit type, so `Ok(()) =>` and `match unit { () => }`
   compile, and a pattern that fails to type-check no longer also reports a
   missing arm
