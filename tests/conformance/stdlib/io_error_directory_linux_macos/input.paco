@@ -1,0 +1,12 @@
+use stdlib::io;
+
+fn main() {
+    match io::read_file(&".") {
+        Ok(_) => print("unexpected"),
+        Err(e) => match e.kind {
+            io::ErrorKind::IsADirectory => print("directory"),
+            io::ErrorKind::PermissionDenied => print("permission"),
+            _ => print("other"),
+        },
+    }
+}

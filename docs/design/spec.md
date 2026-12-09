@@ -559,6 +559,18 @@ fn load() -> Result<Config, AppError> {
 No `.map_err(...)` needed. If no `From` implementation covers the required
 conversion, the compiler reports a type error at the `?` site.
 
+An `io::IoError` carries `kind: io::ErrorKind`, the operating system's
+`message` and the `path` when the operation had one; `error_kind` and
+`error_message` turn the runtime's code into those. `display()` gives
+`<path>: <message>` when there is a path and `<message>` otherwise:
+
+```paco
+match io::read_file("config.toml") {
+    Ok(text) => use_config(text),
+    Err(e) => print(e.display()),   // config.toml: No such file or directory (os error 2)
+}
+```
+
 > See RFC 0007 for the full rationale.
 
 ---

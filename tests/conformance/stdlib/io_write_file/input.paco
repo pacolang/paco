@@ -14,7 +14,10 @@ fn write_and_read_back(path: &string, contents: &string) {
             Ok(read) => print(bracketed(read)),
             Err(e) => print(e.message),
         },
-        Err(e) => print(e.message),
+        Err(e) => match e.kind {
+            io::ErrorKind::NotFound => print("not found"),
+            _ => print("write failed"),
+        },
     }
 }
 

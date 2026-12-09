@@ -241,8 +241,8 @@ const RUNTIME_INTRINSICS: [&str; 37] = [
     "rt_tcp_read",
     "rt_tcp_read_string",
     "rt_tcp_write",
-    "rt_net_error_kind",
-    "rt_net_error_message",
+    "rt_os_error_kind",
+    "rt_os_error_message",
 ];
 
 struct Frame<'ctx, 'b> {
@@ -1953,32 +1953,21 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             | "rt_monotonic_ns"
             | "rt_wall_ns"
             | "rt_tcp_port"
-            | "rt_net_error_kind" => {
+            | "rt_os_error_kind" => {
                 let next = self.call_runtime(&runtime_name, &values, Some(self.i64().into())).expect("i64");
                 self.write_place(frame, destination(), next);
             }
-            "bytes_write_string" | "fs_write_string" => {
+            "bytes_write_string" => {
                 let written = self.call_runtime(&runtime_name, &values, Some(self.i8().into())).expect("i8");
                 self.write_place(frame, destination(), written);
             }
-            "rt_wait_fd" => {
+            "rt_wait_fd" | "fs_read_to_string" | "fs_write_string" | "stdin_read_to_string" | "stdin_read_line" => {
                 let status =
                     self.call_runtime(&runtime_name, &values, Some(self.context.i32_type().into())).expect("i32");
                 self.write_place(frame, destination(), status);
             }
-            "string_char_at"
-            | "string_byte_at"
-            | "string_slice_utf8"
-            | "fs_read_to_string"
-            | "stdin_read_to_string"
-            | "stdin_read_line"
-            | "string_from_bytes"
-            | "string_parse_float"
-            | "rt_tcp_listen"
-            | "rt_tcp_accept"
-            | "rt_tcp_read"
-            | "rt_tcp_read_string"
-            | "rt_tcp_write" => {
+            "string_char_at" | "string_byte_at" | "string_slice_utf8" | "string_from_bytes" | "string_parse_float"
+            | "rt_tcp_listen" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string" | "rt_tcp_write" => {
                 self.enum_builtin(frame, &runtime_name, values, destination());
             }
             "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => {

@@ -89,6 +89,7 @@ fn main() {
 #[test]
 fn run_stream_reads_text_and_bytes_and_reports_errors_as_values() {
     let source = r#"
+use stdlib::io;
 use stdlib::net;
 
 fn read_all(stream: &net::Stream) -> string {
@@ -102,7 +103,7 @@ fn read_all(stream: &net::Stream) -> string {
                 text = text + chunk;
             }
             Err(e) => match e.kind {
-                net::ErrorKind::InvalidData => return text + "<invalid data>",
+                io::ErrorKind::InvalidData => return text + "<invalid data>",
                 _ => return text + "<" + e.message + ">",
             },
         }
