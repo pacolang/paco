@@ -1616,7 +1616,9 @@ have `sort()` for `T: Ord` and `sort_by(compare)`, both stable and O(n log n);
 
 `Vec<T>` also has `pop() -> Option<T>`, `remove(i) -> T`, `insert(i, value)`,
 `truncate(len)`, `clear()`, `is_empty()`, `last() -> Option<T>` (a copy, like
-`get`) and, for `T: Eq`, `contains(&value)`. `pop` and `remove` move the element
+`get`), `clone() -> Vec<T>` for `T: Clone`, `eq(&self, other: Vec<T>) -> bool`
+for `T: Eq` (which `==` uses), and, for `T: Eq`, `contains(&value)`. `pop` and
+`remove` move the element
 out to the caller, and `truncate` and `clear` drop what they remove, so each
 element is dropped exactly once. `remove` and `insert` shift the later elements
 and panic with the index and the length when `i` is out of range (`insert`

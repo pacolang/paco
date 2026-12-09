@@ -43,6 +43,10 @@ language and the toolchain do as a whole is in the README and
 - `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
   `T` has the trait's methods, and a method call on it goes through a vtable
   ([#176](https://github.com/pacolang/paco/issues/176)).
+- `#[derive(Clone)]` and `#[derive(Eq)]`, which generate the methods field by
+  field for structs and variant by variant for enums; `Vec<T>` gained
+  `clone` and `eq` so a derived clone/equality can hold one
+  ([#178](https://github.com/pacolang/paco/issues/178)).
 - `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
   channel closes, and `TaskPanic::message()` is the one way to read a task's
   panic message — both as spec §8 and `AGENTS.md` already showed
