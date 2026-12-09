@@ -22,7 +22,24 @@ pub fn format_module(module: &Module, source: Option<&str>) -> String {
 /// comment can never be dropped.
 pub fn format_module_with_comments(module: &Module, source: &str, comments: &[Comment]) -> String {
     let formatted = format_module(module, Some(source));
-    inject_comments(source, &formatted, comments)
+    let first = inject_comments(source, &formatted, comments);
+
+    // Rule 7: formatting its own output must change nothing. A construct the
+    // printer cannot yet round-trip (today, a `select` arm's block) falls back
+    // to the source rather than emitting text that would change on the next
+    // run.
+    let mut check = Reporter::new();
+    let file_id = comments.first().map_or(paco_span::FileId::ROOT, |comment| comment.span.file_id());
+    let (tokens, output_comments) = lex_with_comments(&first, file_id, &mut check);
+    if !check.has_errors()
+        && let Ok(parsed) = crate::parse::parse_module(&tokens, &mut check)
+    {
+        let second = inject_comments(&first, &format_module(&parsed, Some(&first)), &output_comments);
+        if second != first {
+            return source.to_string();
+        }
+    }
+    first
 }
 
 fn inject_comments(source: &str, formatted: &str, comments: &[Comment]) -> String {

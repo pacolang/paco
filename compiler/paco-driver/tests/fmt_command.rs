@@ -49,6 +49,30 @@ fn fmt_write_leaves_an_unparseable_file_byte_for_byte_and_reports_the_error() {
 }
 
 #[test]
+fn fmt_write_on_collections_keeps_every_comment() {
+    let root = tempfile::tempdir().expect("temp dir should be creatable");
+    let cache = root.path().join("cache");
+    let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../stdlib/core/collections.paco"))
+        .expect("collections.paco is readable");
+    fs::write(root.path().join("collections.paco"), &source).unwrap();
+
+    let output = paco(root.path(), &cache, &["fmt", "--write", "collections.paco"]);
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let formatted = fs::read_to_string(root.path().join("collections.paco")).unwrap();
+    assert_eq!(comments(&source), comments(&formatted), "`fmt --write` changed collections.paco's comments");
+}
+
+fn comments(source: &str) -> Vec<&str> {
+    source
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            (trimmed.starts_with("//") || trimmed.starts_with("/*")).then_some(trimmed)
+        })
+        .collect()
+}
+
+#[test]
 fn a_doc_comment_between_statements_is_paco_e0116() {
     let root = tempfile::tempdir().expect("temp dir should be creatable");
     let cache = root.path().join("cache");
