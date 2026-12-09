@@ -1,0 +1,1 @@
+error[PACO-E0379] input.paco:2:5: `Ok` is a prelude name used in patterns and by `?`; choose another name

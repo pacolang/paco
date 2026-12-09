@@ -5539,7 +5539,7 @@ fn infer_bare_variant_construction(
     call: &Expr,
     name: &str,
     args: &[Expr],
-    _span: Span,
+    span: Span,
     program: &Program,
     context: &mut FunctionContext<'_>,
     reporter: &mut Reporter,
@@ -5566,7 +5566,7 @@ fn infer_bare_variant_construction(
         unify_type(&target_ty, &hint, &mut substitutions);
     }
     let enum_ty = substitute_generics(&target_ty, &substitutions);
-    check_variant_args(&variant, args, &enum_ty, program, context, reporter, &mut substitutions);
+    check_variant_args(&variant, args, &enum_ty, span, program, context, reporter, &mut substitutions);
     substitute_generics(&enum_ty, &substitutions)
 }
 
@@ -6050,7 +6050,7 @@ fn infer_associated_call(
             unify_type(&target_ty, &hint, &mut substitutions);
         }
         let enum_ty = substitute_generics(&target_ty, &substitutions);
-        check_variant_args(variant, args, &enum_ty, program, context, reporter, &mut substitutions);
+        check_variant_args(variant, args, &enum_ty, span, program, context, reporter, &mut substitutions);
         return substitute_generics(&enum_ty, &substitutions);
     }
 
@@ -7100,12 +7100,31 @@ fn check_args(
     substitutions: &mut HashMap<String, Type>,
     callee: Option<(&str, &[String])>,
 ) {
+    check_args_with_secondary(args, expected, span, program, context, reporter, substitutions, callee, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_args_with_secondary(
+    args: &[Expr],
+    expected: &[Type],
+    span: Span,
+    program: &Program,
+    context: &mut FunctionContext<'_>,
+    reporter: &mut Reporter,
+    substitutions: &mut HashMap<String, Type>,
+    callee: Option<(&str, &[String])>,
+    secondary: Option<Span>,
+) {
     if args.len() != expected.len() {
-        reporter.push(Diagnostic::error(
+        let diagnostic = Diagnostic::error(
             "PACO-E0305",
             span,
             format!("expected {} arguments, found {}", expected.len(), args.len()),
-        ));
+        );
+        reporter.push(match secondary {
+            Some(declaration) => diagnostic.with_secondary(declaration, "declared here"),
+            None => diagnostic,
+        });
     }
     let (closures, mut others): (Vec<_>, Vec<_>) =
         args.iter().zip(expected).partition(|(arg, _)| matches!(arg, Expr::Closure { .. }));
@@ -7274,10 +7293,12 @@ fn fresh_enum_params(ty: Type) -> Type {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn check_variant_args(
     variant: &VariantInfo,
     args: &[Expr],
     enum_ty: &Type,
+    call_span: Span,
     program: &Program,
     context: &mut FunctionContext<'_>,
     reporter: &mut Reporter,
@@ -7289,13 +7310,23 @@ fn check_variant_args(
         VariantFields::Struct(_) => {
             reporter.push(Diagnostic::error(
                 "PACO-E0306",
-                variant.span,
+                call_span,
                 "named enum variant construction is not supported yet",
             ));
             Vec::new()
         }
     };
-    check_args(args, &expected, variant.span, program, context, reporter, substitutions, None);
+    check_args_with_secondary(
+        args,
+        &expected,
+        call_span,
+        program,
+        context,
+        reporter,
+        substitutions,
+        None,
+        Some(variant.span),
+    );
 }
 
 fn mismatch_diagnostic(span: Span, prefix: &str, expected: &Type, actual: &Type) -> Diagnostic {

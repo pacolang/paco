@@ -118,10 +118,10 @@ fn main() {
 #[test]
 fn run_constructs_enum_value_without_matching() {
     let source = r#"
-enum Maybe { Some(i64), None }
+enum Maybe { Present(i64), Nothing }
 
 fn main() {
-    let value: Maybe = Maybe::Some(1);
+    let value: Maybe = Maybe::Present(1);
 }
 "#;
     let file = write_temp_paco("enum_construction", source);

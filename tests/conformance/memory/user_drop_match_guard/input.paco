@@ -9,7 +9,7 @@ struct Guard {
 
 enum Pair {
     Two(Guard, Guard),
-    None,
+    Nothing,
 }
 
 fn main() {
@@ -17,7 +17,7 @@ fn main() {
     match p {
         Pair::Two(a, b) if a.rank > 5 => print("big"),
         Pair::Two(a, b) => print(b.name),
-        Pair::None => print("none"),
+        Pair::Nothing => print("none"),
     }
     print("end");
 }
