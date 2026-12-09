@@ -1192,12 +1192,28 @@ impl<'a> Lowerer<'a> {
         Operand::Move(Place::Local(local))
     }
 
+    /// Lowers a method receiver for an intrinsic whose ABI takes the receiver's
+    /// own pointer-sized handle, not a borrow of it. A `&Sender<T>` holds the
+    /// address of the handle slot, while `paco_rt_send` expects the handle
+    /// itself, so every borrow is stripped and its referent loaded. Ordinary
+    /// methods still receive the borrow.
+    fn lower_handle_receiver(&mut self, receiver: &Expr) -> Operand {
+        let mut operand = self.lower_operand(receiver);
+        let mut ty = self.type_of(receiver);
+        while let Type::Borrow { ty: referent, .. } = ty {
+            let referent = (*referent).clone();
+            operand = Operand::Copy(Place::Deref { address: Box::new(operand), ty: referent.clone() });
+            ty = referent;
+        }
+        operand
+    }
+
     /// Lowers `sender.send(value)` to a `paco_rt_send` call: marshals
     /// `value` through a freshly materialized local and its address (the
     /// FFI boundary takes raw bytes, not a typed value), then wraps the
     /// returned status in `Result<(), SendError>`.
     fn lower_channel_send(&mut self, receiver: &Expr, value: &Expr, call_expr: &Expr) -> Operand {
-        let sender_operand = self.lower_operand(receiver);
+        let sender_operand = self.lower_handle_receiver(receiver);
 
         let value_ty = self.type_of(value);
         let value_rvalue = self.lower_rvalue(value);
@@ -1237,7 +1253,7 @@ impl<'a> Lowerer<'a> {
     /// Lowers `sender.close()`/`receiver.close()` to a direct FFI call with
     /// no return value.
     fn lower_channel_close(&mut self, receiver: &Expr, target: &str) -> Operand {
-        let receiver_operand = self.lower_operand(receiver);
+        let receiver_operand = self.lower_handle_receiver(receiver);
         let resume = self.reserve_block();
         self.finish_current(Terminator::Call {
             target: CallTarget(target.to_string()),
@@ -1253,7 +1269,7 @@ impl<'a> Lowerer<'a> {
     /// to receive the value's bytes (its address is the FFI's output
     /// pointer), then wraps the returned status in `Result<T, RecvError>`.
     fn lower_channel_recv(&mut self, receiver: &Expr, call_expr: &Expr) -> Operand {
-        let receiver_operand = self.lower_operand(receiver);
+        let receiver_operand = self.lower_handle_receiver(receiver);
 
         let result_ty = self.type_of(call_expr);
         let Type::Enum(_, type_args) = &result_ty else {
@@ -1297,7 +1313,7 @@ impl<'a> Lowerer<'a> {
     /// both into `None` is the closest honest fit, not a silent
     /// misrepresentation of a real yielded value.
     fn lower_generator_next(&mut self, receiver: &Expr, call_expr: &Expr) -> Operand {
-        let receiver_operand = self.lower_operand(receiver);
+        let receiver_operand = self.lower_handle_receiver(receiver);
 
         let option_ty = self.type_of(call_expr);
         let Type::Enum(_, type_args) = &option_ty else {
@@ -1360,7 +1376,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn lower_join_handle_join(&mut self, receiver: &Expr, call_expr: &Expr) -> Operand {
-        let handle_operand = self.lower_operand(receiver);
+        let handle_operand = self.lower_handle_receiver(receiver);
 
         let result_ty = self.type_of(call_expr);
         let Type::Enum(_, type_args) = &result_ty else {
@@ -2757,8 +2773,8 @@ impl<'a> Lowerer<'a> {
         let receivers: Vec<Local> = extracted
             .iter()
             .map(|(_, receiver_expr)| {
-                let receiver_ty = self.type_of(receiver_expr);
-                let receiver_operand = self.lower_operand(receiver_expr);
+                let receiver_ty = strip_borrow(&self.type_of(receiver_expr)).clone();
+                let receiver_operand = self.lower_handle_receiver(receiver_expr);
                 let local = self.declare_local(None, receiver_ty, false);
                 self.push(Statement::Assign(Place::Local(local), Rvalue::Use(receiver_operand)));
                 local
@@ -2794,9 +2810,9 @@ impl<'a> Lowerer<'a> {
             self.switch_to(arm_ids[index]);
             self.push_scope();
 
-            let elem_ty = match self.type_of(receiver_expr) {
+            let elem_ty = match strip_borrow(&self.type_of(receiver_expr)) {
                 Type::Struct(name, args) if name == "Receiver" => {
-                    args.into_iter().next().expect("Receiver<T> always has one type argument")
+                    args.first().cloned().expect("Receiver<T> always has one type argument")
                 }
                 other => panic!("select arm receiver is not a channel Receiver: {other:?}"),
             };
@@ -3989,7 +4005,7 @@ impl<'a> Lowerer<'a> {
         if let ("update", [f]) = (op, args) {
             return self.lower_cell_update(receiver, f);
         }
-        let mut call_args = vec![self.lower_operand(receiver)];
+        let mut call_args = vec![self.lower_handle_receiver(receiver)];
         call_args.extend(args.iter().map(|arg| self.lower_operand(arg)));
         let ty = self.type_of(call_expr);
         self.emit_call(CallTarget(format!("$cell::{op}")), call_args, ty)
@@ -3998,7 +4014,7 @@ impl<'a> Lowerer<'a> {
     /// `cell.update(f)`: `f` gets `&mut` the value between `$cell::lock` and
     /// `$cell::unlock`, so its read-modify-write is one critical section.
     fn lower_cell_update(&mut self, receiver: &Expr, f: &Expr) -> Operand {
-        let cell = self.lower_operand(receiver);
+        let cell = self.lower_handle_receiver(receiver);
         let f_ty = self.type_of(f);
         let Type::Fn(params, ..) = &f_ty else { panic!("`update` takes a function, found {f_ty:?}") };
         let value_ty = params[0].clone();

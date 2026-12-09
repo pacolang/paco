@@ -1,0 +1,18 @@
+fn wait(h: &JoinHandle<i64>) -> i64 {
+    match h.join() {
+        Ok(v) => v,
+        Err(e) => {
+            print(e.message);
+            0
+        }
+    }
+}
+
+fn work() -> i64 {
+    9
+}
+
+fn main() {
+    let h = spawn work();
+    print(wait(&h));
+}

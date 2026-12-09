@@ -72,6 +72,11 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- Calling `send`, `recv`, `close`, `join`, `next`, `lock`, `update` and the
+  other handle intrinsics through a borrow (`tx: &Sender<T>`,
+  `rx: &Receiver<T>`, `&JoinHandle<T>`, `&Mutex<T>`) passes the handle itself,
+  not the address of the borrow's slot
+  ([#262](https://github.com/pacolang/paco/issues/262)).
 - A nested constructor whose type arguments come only from the expected type
   — `Mutex::new(Map::new())`, `Some(Map::new())`, `Rc::new(Vec::new())` — is
   lowered with the concrete type instead of reaching MIR with an unresolved

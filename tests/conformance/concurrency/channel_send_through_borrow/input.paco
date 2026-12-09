@@ -1,0 +1,15 @@
+fn put(tx: &Sender<i64>, v: i64) {
+    match tx.send(v) {
+        Ok(_) => print("sent"),
+        Err(_) => print("send failed"),
+    }
+}
+
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 4);
+    put(&tx, 7);
+    match rx.recv() {
+        Ok(v) => print(v),
+        Err(_) => print("recv failed"),
+    }
+}
