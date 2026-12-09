@@ -205,7 +205,7 @@ const PANIC_MESSAGES: [&str; 10] = [
 ];
 
 /// The builtins a call to which becomes a call to the runtime's `paco_<name>`.
-const RUNTIME_INTRINSICS: [&str; 37] = [
+const RUNTIME_INTRINSICS: [&str; 38] = [
     "string_len_bytes",
     "string_next_char_boundary",
     "string_char_at",
@@ -237,6 +237,7 @@ const RUNTIME_INTRINSICS: [&str; 37] = [
     "rt_exit",
     "rt_tcp_listen",
     "rt_tcp_port",
+    "rt_tcp_connect",
     "rt_tcp_accept",
     "rt_tcp_read",
     "rt_tcp_read_string",
@@ -1967,7 +1968,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 self.write_place(frame, destination(), status);
             }
             "string_char_at" | "string_byte_at" | "string_slice_utf8" | "string_from_bytes" | "string_parse_float"
-            | "rt_tcp_listen" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string" | "rt_tcp_write" => {
+            | "rt_tcp_listen" | "rt_tcp_connect" | "rt_tcp_accept" | "rt_tcp_read" | "rt_tcp_read_string"
+            | "rt_tcp_write" => {
                 self.enum_builtin(frame, &runtime_name, values, destination());
             }
             "stderr_write" | "slice_sort" | "rt_sleep_ns" | "rt_exit" => {

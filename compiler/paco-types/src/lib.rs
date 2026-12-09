@@ -1827,6 +1827,7 @@ impl Program {
         let builtins = [
             ("rt_tcp_listen", vec![i64_ty.clone()], or_code(listener.clone())),
             ("rt_tcp_port", vec![borrow(&listener)], i64_ty.clone()),
+            ("rt_tcp_connect", vec![borrow(&Type::String), i64_ty.clone()], or_code(stream.clone())),
             ("rt_tcp_accept", vec![borrow(&listener)], or_code(stream.clone())),
             ("rt_tcp_read", vec![borrow(&stream), i64_ty.clone()], or_code(bytes.clone())),
             ("rt_tcp_read_string", vec![borrow(&stream), i64_ty.clone()], or_code(Type::String)),

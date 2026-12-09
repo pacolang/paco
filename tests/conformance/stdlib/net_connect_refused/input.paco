@@ -1,0 +1,18 @@
+use stdlib::io;
+use stdlib::net;
+
+fn closed_port() -> i64 {
+    let listener = net::listen(0).unwrap();
+    listener.port()
+}
+
+fn main() {
+    let port = closed_port();
+    match net::connect(&"127.0.0.1", port) {
+        Ok(_) => print("connected"),
+        Err(error) => match error.kind {
+            io::ErrorKind::ConnectionRefused => print("refused"),
+            _ => print("wrong kind"),
+        },
+    }
+}

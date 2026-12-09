@@ -1594,7 +1594,9 @@ problem the language creates.
 
 Not in the prelude, and imported like anything else: `Duration` (`stdlib::time`),
 I/O (`stdlib::io`), TCP sockets (`stdlib::net`), maths (`stdlib::math`) and gradients
-(`stdlib::autodiff`). `Tensor` (`stdlib::numerics`), `Matrix` and `DataFrame` (`stdlib::math`) still ship inside
+(`stdlib::autodiff`). `stdlib::net` provides `listen`, `Listener::accept` and
+`connect` over the same `Stream`; `connect` accepts an IPv4 or IPv6 literal or a
+DNS name. `Tensor` (`stdlib::numerics`), `Matrix` and `DataFrame` (`stdlib::math`) still ship inside
 `stdlib` today, but are marked for extraction to official libraries outside `stdlib`
 (`github.com/pacolang/tensor`, `github.com/pacolang/math`) — RFC 0030 keeps them
 unprivileged, and a prelude entry is a privilege; see `docs/ecosystem.md` for

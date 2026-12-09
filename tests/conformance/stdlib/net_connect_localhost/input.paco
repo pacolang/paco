@@ -1,0 +1,23 @@
+use stdlib::net;
+
+fn round_trip(host: string) {
+    let listener = net::listen(0).unwrap();
+    let port = listener.port();
+    let h = spawn client(host, port);
+    let server = listener.accept().unwrap();
+    let line = server.read_string(64).unwrap();
+    print(line);
+    server.write_string(&"pong").unwrap();
+    h.join().unwrap();
+}
+
+fn client(host: string, port: i64) {
+    let stream = net::connect(&host, port).unwrap();
+    stream.write_string(&"ping").unwrap();
+    let reply = stream.read_string(64).unwrap();
+    print(reply);
+}
+
+fn main() {
+    round_trip("localhost");
+}

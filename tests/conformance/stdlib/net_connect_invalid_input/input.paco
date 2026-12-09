@@ -1,0 +1,18 @@
+use stdlib::io;
+use stdlib::net;
+
+fn kind(host: &string, port: i64) {
+    match net::connect(host, port) {
+        Ok(_) => print("connected"),
+        Err(error) => match error.kind {
+            io::ErrorKind::InvalidInput => print("invalid"),
+            _ => print("wrong kind"),
+        },
+    }
+}
+
+fn main() {
+    kind(&"127.0.0.1", 0);
+    kind(&"127.0.0.1", 70000);
+    kind(&"", 80);
+}

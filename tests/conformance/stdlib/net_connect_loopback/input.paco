@@ -1,0 +1,19 @@
+use stdlib::net;
+
+fn client(port: i64) {
+    let stream = net::connect(&"127.0.0.1", port).unwrap();
+    stream.write_string(&"ping").unwrap();
+    let reply = stream.read_string(64).unwrap();
+    print(reply);
+}
+
+fn main() {
+    let listener = net::listen(0).unwrap();
+    let port = listener.port();
+    let h = spawn client(port);
+    let server = listener.accept().unwrap();
+    let line = server.read_string(64).unwrap();
+    print(line);
+    server.write_string(&"pong").unwrap();
+    h.join().unwrap();
+}

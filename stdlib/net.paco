@@ -23,6 +23,18 @@ pub fn listen(port: i64) -> Result<Listener, NetError> {
     }
 }
 
+/// Opens a TCP connection to `host`, an IPv4 literal, an IPv6 literal
+/// without brackets, or a DNS name. Every resolved address is tried in
+/// order; the error is the last attempt's. A closed port is
+/// `ConnectionRefused`, a name that does not resolve is `NotFound`, and a
+/// port outside 1 to 65535 or an empty host is `InvalidInput`.
+pub fn connect(host: &string, port: i64) -> Result<Stream, NetError> {
+    match rt_tcp_connect(host, port) {
+        Ok(handle) => Result::Ok(Stream { handle: handle }),
+        Err(code) => Result::Err(error(code)),
+    }
+}
+
 /// A socket listening for TCP connections. It stops listening when it is
 /// dropped.
 pub struct Listener {

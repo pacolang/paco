@@ -14,6 +14,12 @@ pub(crate) const INVALID_UTF8: i64 = -2;
 pub(crate) const NEGATIVE_LENGTH: i64 = -3;
 pub(crate) const WRITE_ZERO: i64 = -4;
 pub(crate) const INVALID_PATH: i64 = -5;
+/// A host name that is empty.
+pub(crate) const EMPTY_HOST: i64 = -6;
+/// A connect port outside 1 to 65535.
+pub(crate) const INVALID_CONNECT_PORT: i64 = -7;
+/// A host name the system resolver could not turn into an address.
+pub(crate) const NAME_NOT_RESOLVED: i64 = -8;
 /// An error with no OS error number is `KIND_BASE - kind_index(kind)`.
 const KIND_BASE: i64 = -100;
 
@@ -49,7 +55,10 @@ pub(crate) fn code_of(error: &io::Error) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn paco_rt_os_error_kind(code: i64) -> i64 {
     match code {
-        INVALID_PORT | NEGATIVE_LENGTH | INVALID_PATH => kind_index(ErrorKind::InvalidInput),
+        INVALID_PORT | NEGATIVE_LENGTH | INVALID_PATH | EMPTY_HOST | INVALID_CONNECT_PORT => {
+            kind_index(ErrorKind::InvalidInput)
+        }
+        NAME_NOT_RESOLVED => kind_index(ErrorKind::NotFound),
         INVALID_UTF8 => kind_index(ErrorKind::InvalidData),
         WRITE_ZERO => kind_index(ErrorKind::Other),
         _ if code <= KIND_BASE => (KIND_BASE - code).min(KINDS.len() as i64 - 1),
@@ -70,6 +79,9 @@ pub unsafe extern "C" fn paco_rt_os_error_message(code: i64, out: *mut PacoStr) 
         NEGATIVE_LENGTH => "the read length is negative".to_string(),
         WRITE_ZERO => "the connection took no more data".to_string(),
         INVALID_PATH => "the path is not valid".to_string(),
+        EMPTY_HOST => "the host is empty".to_string(),
+        INVALID_CONNECT_PORT => "the port is not between 1 and 65535".to_string(),
+        NAME_NOT_RESOLVED => "the host name could not be resolved".to_string(),
         _ if code <= KIND_BASE => format!("{:?}", KINDS[paco_rt_os_error_kind(code) as usize]),
         _ => i32::try_from(code)
             .map_or_else(|_| format!("error {code}"), |os| io::Error::from_raw_os_error(os).to_string()),
@@ -88,6 +100,9 @@ mod tests {
         assert_eq!(paco_rt_os_error_kind(INVALID_PATH), kind_index(ErrorKind::InvalidInput));
         assert_eq!(paco_rt_os_error_kind(INVALID_UTF8), kind_index(ErrorKind::InvalidData));
         assert_eq!(paco_rt_os_error_kind(INVALID_PORT), kind_index(ErrorKind::InvalidInput));
+        assert_eq!(paco_rt_os_error_kind(EMPTY_HOST), kind_index(ErrorKind::InvalidInput));
+        assert_eq!(paco_rt_os_error_kind(INVALID_CONNECT_PORT), kind_index(ErrorKind::InvalidInput));
+        assert_eq!(paco_rt_os_error_kind(NAME_NOT_RESOLVED), kind_index(ErrorKind::NotFound));
         assert_eq!(paco_rt_os_error_kind(WRITE_ZERO), kind_index(ErrorKind::Other));
     }
 

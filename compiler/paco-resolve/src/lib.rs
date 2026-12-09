@@ -76,6 +76,7 @@ const PRELUDE_VALUES: &[&str] = &[
     "rt_exit",
     "rt_tcp_listen",
     "rt_tcp_port",
+    "rt_tcp_connect",
     "rt_tcp_accept",
     "rt_tcp_read",
     "rt_tcp_read_string",
