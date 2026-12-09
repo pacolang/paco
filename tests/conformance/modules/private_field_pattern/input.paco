@@ -1,0 +1,8 @@
+use geo;
+
+fn main() {
+    let p = geo::origin();
+    match p {
+        geo::Point { x } => print(x),
+    }
+}

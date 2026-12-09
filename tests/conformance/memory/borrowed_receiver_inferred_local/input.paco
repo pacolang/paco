@@ -62,7 +62,7 @@ fn from_join() {
             print(names.len());
             print(names.len());
         }
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 }
 

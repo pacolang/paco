@@ -1,0 +1,9 @@
+module geo;
+
+pub struct Point {
+    pub x: i64,
+}
+
+pub fn origin() -> Point {
+    Point { x: 3 }
+}

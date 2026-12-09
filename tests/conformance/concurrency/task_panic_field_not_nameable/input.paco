@@ -1,0 +1,11 @@
+fn boom() -> i64 {
+    panic("boom")
+}
+
+fn main() {
+    let h = spawn boom();
+    match h.join() {
+        Ok(v) => print(v),
+        Err(panic) => print(panic.message),
+    }
+}
