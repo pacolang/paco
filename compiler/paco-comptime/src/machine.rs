@@ -897,7 +897,11 @@ impl<'p, 'b> Machine<'p, 'b> {
                 Ok(())
             }
             Statement::Drop(Place::Local(local)) => self.drop_local(*local),
-            Statement::Drop(_) | Statement::StorageDead(_) => Ok(()),
+            Statement::Forget(Place::Local(local)) => {
+                self.frame_mut().flags[local.0 as usize] = false;
+                Ok(())
+            }
+            Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => Ok(()),
         }
     }
 
@@ -965,6 +969,7 @@ impl<'p, 'b> Machine<'p, 'b> {
             Rvalue::RawAlloc { size } => Ok(self.scratch(*size as usize).to_le_bytes().to_vec()),
             Rvalue::Ref { place, .. } => Ok(self.place_address(place)?.0.to_le_bytes().to_vec()),
             Rvalue::FuncAddr(name) => Ok(self.function_pointer(name).to_le_bytes().to_vec()),
+            Rvalue::DropGlue(_) => Ok(0u64.to_le_bytes().to_vec()),
             Rvalue::Vtable(functions) => {
                 // Read-only and never freed, like the table compiled code gets.
                 let table = self.memory.alloc(8 * functions.len(), true);

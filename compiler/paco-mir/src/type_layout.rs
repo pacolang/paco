@@ -257,6 +257,10 @@ impl<'a> TypeLayouts<'a> {
         self.layout_of(ty).size
     }
 
+    pub fn align_of(&self, ty: &Type) -> u64 {
+        self.layout_of(ty).align
+    }
+
     /// Variant names in declaration order.
     pub fn enum_variant_names(&self, name: &str) -> Vec<String> {
         self.enum_decls[name].variants.iter().map(|variant| variant.name.clone()).collect()

@@ -1,0 +1,24 @@
+struct Msg {
+    notify: Sender<i64>,
+
+    fn drop(&mut self) {
+        print("dropping");
+        let _ = self.notify.send(1);
+        self.notify.close();
+    }
+}
+
+fn discard(rx: Receiver<Msg>) {
+}
+
+fn main() {
+    let (notify_tx, notify_rx) = channel<i64>(capacity: 1);
+    let (tx, rx) = channel<Msg>(capacity: 4);
+    let _ = tx.send(Msg { notify: notify_tx });
+    discard(rx);
+    match notify_rx.recv() {
+        Ok(value) => print(value),
+        Err(_) => print("closed"),
+    }
+    print("end");
+}

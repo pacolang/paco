@@ -208,7 +208,7 @@ pub fn graph(body: &Body, types: &Types<'_, '_>, callees: &dyn Callees) -> Graph
                         link(root(value, &targets), root(address, &targets), &mut edges);
                     }
                 }
-                Statement::FreeBox { .. } | Statement::Drop(_) | Statement::StorageDead(_) => {}
+                Statement::FreeBox { .. } | Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
             }
         }
         let (target, args, destination) = match &block.terminator {

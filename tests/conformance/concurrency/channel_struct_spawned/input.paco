@@ -1,0 +1,25 @@
+struct Msg {
+    id: i64,
+    text: string,
+}
+
+fn produce(tx: Sender<Msg>) {
+    let _ = tx.send(Msg { id: 7, text: "hel" + "lo" });
+    tx.close();
+}
+
+fn main() {
+    let (tx, rx) = channel<Msg>(capacity: 1);
+    let handle = spawn produce(tx);
+    match rx.recv() {
+        Ok(msg) => {
+            print(msg.id);
+            print(msg.text);
+        }
+        Err(_) => print("recv failed"),
+    }
+    match handle.join() {
+        Ok(_) => print("joined"),
+        Err(_) => print("task failed"),
+    }
+}

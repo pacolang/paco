@@ -50,10 +50,10 @@ fn channel_creation_lowers_to_a_paco_rt_channel_call_via_output_pointer_args() {
         "#,
     );
 
-    // Exactly one call targets `paco_rt_channel`, with 3 arguments
-    // (capacity, &sender-local, &receiver-local) and no destination
-    // (results come back through the two pointer arguments, not a
-    // returned value).
+    // Exactly one call targets `paco_rt_channel`, with 6 arguments
+    // (capacity, element size, element alignment, drop glue, &sender-local,
+    // &receiver-local) and no destination (results come back through the two
+    // pointer arguments, not a returned value).
     let channel_calls: Vec<_> = body
         .blocks
         .iter()
@@ -66,7 +66,7 @@ fn channel_creation_lowers_to_a_paco_rt_channel_call_via_output_pointer_args() {
             _ => None,
         })
         .collect();
-    assert_eq!(channel_calls, vec![(3, None)]);
+    assert_eq!(channel_calls, vec![(6, None)]);
 
     // The two output-pointer arguments are each produced by taking the
     // address of a local (`Rvalue::Ref`), not an ordinary value use.
@@ -77,6 +77,13 @@ fn channel_creation_lowers_to_a_paco_rt_channel_call_via_output_pointer_args() {
         .filter(|statement| matches!(statement, Statement::Assign(_, Rvalue::Ref { .. })))
         .count();
     assert_eq!(ref_count, 2, "expected one `Rvalue::Ref` per output-pointer argument");
+
+    let glue = body
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| matches!(statement, Statement::Assign(_, Rvalue::DropGlue(_))));
+    assert!(glue, "the channel needs the element type's drop glue");
 }
 
 #[test]
@@ -92,6 +99,12 @@ fn sender_send_lowers_to_a_paco_rt_send_call() {
         "#,
     );
     assert_eq!(call_targets(&body, "paco_rt_send"), 1);
+    let forget = body
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .any(|statement| matches!(statement, Statement::Forget(_)));
+    assert!(forget, "a sent value is moved into the channel and must not be dropped here");
 }
 
 #[test]

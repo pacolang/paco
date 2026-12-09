@@ -136,12 +136,12 @@ fn declare_ffi_functions<M: Module>(module: &mut M) -> HashMap<String, FuncId> {
             .unwrap_or_else(|error| panic!("failed to declare `{name}`: {error}"));
         func_ids.insert(name.to_string(), func_id);
     };
-    // (capacity, sender_out, receiver_out) -> ()
-    declare(module, "paco_rt_channel", 3, FfiReturn::None);
-    // (sender, value, value_len) -> i32
-    declare(module, "paco_rt_send", 3, FfiReturn::Status);
-    // (receiver, value_out, value_len) -> i32
-    declare(module, "paco_rt_recv", 3, FfiReturn::Status);
+    // (capacity, element_size, element_align, drop_fn, sender_out, receiver_out) -> ()
+    declare(module, "paco_rt_channel", 6, FfiReturn::None);
+    // (sender, value) -> i32
+    declare(module, "paco_rt_send", 2, FfiReturn::Status);
+    // (receiver, value_out) -> i32
+    declare(module, "paco_rt_recv", 2, FfiReturn::Status);
     // (sender) -> ()
     declare(module, "paco_rt_sender_close", 1, FfiReturn::None);
     // (receiver) -> ()
@@ -1054,7 +1054,8 @@ fn compile_statement<M: Module>(
             }
         }
         Statement::Drop(Place::Local(local)) => drop_local_if_owned(builder, *local, cx, true),
-        Statement::Drop(_) | Statement::StorageDead(_) => {}
+        Statement::Forget(Place::Local(local)) => cx.set_flag(builder, *local, false),
+        Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
     }
 }
 
@@ -1126,6 +1127,13 @@ fn compile_rvalue<M: Module>(
         Rvalue::RawAlloc { size } => allocate_stack_slot(builder, *size, 8),
         Rvalue::Ref { place, .. } => place_address(builder, place, cx).0,
         Rvalue::Quote { .. } => panic!("`quote` is evaluated at compile time"),
+        Rvalue::DropGlue(ty) => match cx.glue.drop_fn(ty) {
+            Some(func_id) => {
+                let func_ref = module.declare_func_in_func(func_id, builder.func);
+                builder.ins().func_addr(types::I64, func_ref)
+            }
+            None => builder.ins().iconst(types::I64, 0),
+        },
         Rvalue::FuncAddr(name) => {
             let func_id = *func_ids.get(name).unwrap_or_else(|| panic!("undeclared function `{name}`"));
             let func_ref = module.declare_func_in_func(func_id, builder.func);
@@ -2510,7 +2518,7 @@ fn body_strings(body: &Body) -> Vec<&str> {
                     operand_strings(value, &mut out);
                 }
                 Statement::FreeBox { address, .. } => operand_strings(address, &mut out),
-                Statement::Drop(_) | Statement::StorageDead(_) => {}
+                Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
             }
         }
         match &block.terminator {
@@ -2570,7 +2578,11 @@ fn rvalue_strings<'a>(rvalue: &'a Rvalue, out: &mut Vec<&'a str>) {
             fields.iter().for_each(|field| operand_strings(field, out))
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) | Rvalue::Quote { .. } => {}
+        Rvalue::RawAlloc { .. }
+        | Rvalue::FuncAddr(_)
+        | Rvalue::Vtable(_)
+        | Rvalue::DropGlue(_)
+        | Rvalue::Quote { .. } => {}
     }
 }
 

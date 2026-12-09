@@ -137,7 +137,9 @@ fn body_types(body: &Body, out: &mut Vec<Type>) {
                 Statement::Assign(place, rvalue) => {
                     place_types(place, out);
                     match rvalue {
-                        Rvalue::Aggregate { ty, .. } | Rvalue::Load { ty, .. } => out.push(ty.clone()),
+                        Rvalue::Aggregate { ty, .. } | Rvalue::Load { ty, .. } | Rvalue::DropGlue(ty) => {
+                            out.push(ty.clone())
+                        }
                         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => {
                             place_types(place, out)
                         }
@@ -146,7 +148,7 @@ fn body_types(body: &Body, out: &mut Vec<Type>) {
                     }
                 }
                 Statement::Store { ty, .. } => out.push(ty.clone()),
-                Statement::FreeBox { .. } | Statement::Drop(_) | Statement::StorageDead(_) => {}
+                Statement::FreeBox { .. } | Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
             }
         }
     }

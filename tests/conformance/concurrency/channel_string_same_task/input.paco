@@ -1,0 +1,11 @@
+fn main() {
+    let (tx, rx) = channel<string>(capacity: 4);
+    match tx.send("hello") {
+        Ok(_) => print("sent"),
+        Err(_) => print("send failed"),
+    }
+    match rx.recv() {
+        Ok(value) => print(value),
+        Err(_) => print("recv failed"),
+    }
+}

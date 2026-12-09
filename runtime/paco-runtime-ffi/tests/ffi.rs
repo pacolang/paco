@@ -14,7 +14,7 @@ fn make_channel(capacity: usize) -> (*mut paco_runtime_ffi::SenderOpaque, *mut p
     let mut sender = std::ptr::null_mut();
     let mut receiver = std::ptr::null_mut();
     // SAFETY: both out-pointers are locals with room for a pointer.
-    unsafe { paco_rt_channel(capacity, &mut sender, &mut receiver) };
+    unsafe { paco_rt_channel(capacity, 8, 8, None, &mut sender, &mut receiver) };
     (sender, receiver)
 }
 
@@ -89,12 +89,12 @@ fn channel_sends_and_receives_a_fixed_size_blob() {
 
     let value = 7i64.to_ne_bytes();
     // SAFETY: `sender` is live, and `value` is 8 readable bytes.
-    let send_status = unsafe { paco_rt_send(sender, value.as_ptr(), 8) };
+    let send_status = unsafe { paco_rt_send(sender, value.as_ptr()) };
     assert_eq!(send_status, 0);
 
     let mut received = [0u8; 8];
     // SAFETY: `receiver` is live, and `received` has room for 8 bytes.
-    let recv_status = unsafe { paco_rt_recv(receiver, received.as_mut_ptr(), 8) };
+    let recv_status = unsafe { paco_rt_recv(receiver, received.as_mut_ptr()) };
     assert_eq!(recv_status, 0);
     assert_eq!(i64::from_ne_bytes(received), 7);
 }
@@ -114,7 +114,7 @@ fn channel_send_and_recv_hand_off_between_a_spawned_task_and_the_caller() {
         let value = 99i64.to_ne_bytes();
         // SAFETY: the sender is never released, so it stays live; `value` is
         // 8 readable bytes.
-        unsafe { paco_rt_send(captures.sender, value.as_ptr(), 8) };
+        unsafe { paco_rt_send(captures.sender, value.as_ptr()) };
     }
 
     let captures = Captures { sender };
@@ -125,7 +125,7 @@ fn channel_send_and_recv_hand_off_between_a_spawned_task_and_the_caller() {
 
     let mut received = [0u8; 8];
     // SAFETY: `receiver` is live, and `received` has room for 8 bytes.
-    let recv_status = unsafe { paco_rt_recv(receiver, received.as_mut_ptr(), 8) };
+    let recv_status = unsafe { paco_rt_recv(receiver, received.as_mut_ptr()) };
     assert_eq!(recv_status, 0);
     assert_eq!(i64::from_ne_bytes(received), 99);
 
@@ -189,7 +189,7 @@ fn releasing_the_last_sender_closes_the_channel() {
     unsafe {
         paco_rt_sender_retain(sender);
         paco_rt_sender_release(sender);
-        assert_eq!(paco_rt_send(sender, value.as_ptr(), 8), 0);
+        assert_eq!(paco_rt_send(sender, value.as_ptr()), 0);
         paco_rt_sender_release(sender);
     }
 
@@ -197,9 +197,9 @@ fn releasing_the_last_sender_closes_the_channel() {
     // SAFETY: `receiver` is live until it is released last, and `out` has
     // room for 8 bytes.
     unsafe {
-        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr(), 8), 0);
+        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr()), 0);
         assert_eq!(i64::from_ne_bytes(out), 5);
-        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr(), 8), 1);
+        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr()), 1);
         paco_rt_receiver_release(receiver);
     }
 }
@@ -216,7 +216,7 @@ fn releasing_a_join_handle_detaches_the_task_without_cancelling_it() {
         unsafe {
             let sender = *captures.cast::<*mut paco_runtime_ffi::SenderOpaque>();
             let value = 11i64.to_ne_bytes();
-            paco_rt_send(sender, value.as_ptr(), 8);
+            paco_rt_send(sender, value.as_ptr());
             paco_rt_sender_release(sender);
         }
     }
@@ -232,9 +232,9 @@ fn releasing_a_join_handle_detaches_the_task_without_cancelling_it() {
     // SAFETY: `receiver` is live until it is released last, and `out` has
     // room for 8 bytes.
     unsafe {
-        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr(), 8), 0);
+        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr()), 0);
         assert_eq!(i64::from_ne_bytes(out), 11);
-        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr(), 8), 1);
+        assert_eq!(paco_rt_recv(receiver, out.as_mut_ptr()), 1);
         paco_rt_receiver_release(receiver);
     }
 }

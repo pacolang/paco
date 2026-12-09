@@ -1,0 +1,23 @@
+use stdlib::time;
+
+fn produce(tx: Sender<i64>) {
+    match tx.send(2) {
+        Ok(_) => print("sent"),
+        Err(_) => print("closed"),
+    }
+}
+
+fn discard(rx: Receiver<i64>) {
+}
+
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 1);
+    let _ = tx.send(1);
+    let handle = spawn produce(tx);
+    time::sleep(time::Duration::millis(50 as u64));
+    discard(rx);
+    match handle.join() {
+        Ok(_) => print("joined"),
+        Err(_) => print("task failed"),
+    }
+}

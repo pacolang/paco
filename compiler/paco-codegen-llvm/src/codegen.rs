@@ -26,9 +26,9 @@ use paco_types::{FloatWidth, IntWidth, Type};
 /// count and whether they return a status (`i32`), a pointer (`i64`) or
 /// nothing. Matches `paco-runtime-ffi`'s `extern "C"` functions.
 const FFI_FUNCTIONS: &[(&str, usize, FfiReturn)] = &[
-    ("paco_rt_channel", 3, FfiReturn::None),
-    ("paco_rt_send", 3, FfiReturn::Status),
-    ("paco_rt_recv", 3, FfiReturn::Status),
+    ("paco_rt_channel", 6, FfiReturn::None),
+    ("paco_rt_send", 2, FfiReturn::Status),
+    ("paco_rt_recv", 2, FfiReturn::Status),
     ("paco_rt_sender_close", 1, FfiReturn::None),
     ("paco_rt_receiver_close", 1, FfiReturn::None),
     ("paco_rt_join", 4, FfiReturn::Status),
@@ -1227,7 +1227,8 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
                 }
             }
             Statement::Drop(Place::Local(local)) => self.drop_local_if_owned(frame, *local, true),
-            Statement::Drop(_) | Statement::StorageDead(_) => {}
+            Statement::Forget(Place::Local(local)) => self.set_flag(frame, *local, false),
+            Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
         }
     }
 
@@ -1284,6 +1285,10 @@ impl<'ctx, 'm, 'a> Generator<'ctx, 'm, 'a> {
             Rvalue::RawAlloc { size } => self.entry_alloca(frame.entry, *size, 8).into(),
             Rvalue::Ref { place, .. } => self.place_address(frame, place).0.into(),
             Rvalue::Quote { .. } => panic!("`quote` is evaluated at compile time"),
+            Rvalue::DropGlue(ty) => match self.glue.get(ty) {
+                Some(&(drop, _)) => drop.as_global_value().as_pointer_value().into(),
+                None => self.ptr().const_null().into(),
+            },
             Rvalue::FuncAddr(name) => self
                 .module
                 .get_function(name)
@@ -2263,7 +2268,7 @@ fn body_strings(body: &Body) -> Vec<String> {
                     operand_strings(value, &mut out);
                 }
                 Statement::FreeBox { address, .. } => operand_strings(address, &mut out),
-                Statement::Drop(_) | Statement::StorageDead(_) => {}
+                Statement::Drop(_) | Statement::Forget(_) | Statement::StorageDead(_) => {}
             }
         }
         match &block.terminator {
@@ -2323,6 +2328,10 @@ fn rvalue_strings(rvalue: &Rvalue, out: &mut Vec<String>) {
             fields.iter().for_each(|field| operand_strings(field, out))
         }
         Rvalue::Ref { place, .. } | Rvalue::Discriminant(place) | Rvalue::SliceLen(place) => place_strings(place, out),
-        Rvalue::RawAlloc { .. } | Rvalue::FuncAddr(_) | Rvalue::Vtable(_) | Rvalue::Quote { .. } => {}
+        Rvalue::RawAlloc { .. }
+        | Rvalue::FuncAddr(_)
+        | Rvalue::Vtable(_)
+        | Rvalue::DropGlue(_)
+        | Rvalue::Quote { .. } => {}
     }
 }

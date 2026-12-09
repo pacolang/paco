@@ -1,0 +1,24 @@
+struct Msg {
+    text: string,
+
+    fn drop(&mut self) {
+        print("drop " + self.text);
+    }
+}
+
+fn discard(rx: Receiver<Msg>) {
+}
+
+fn main() {
+    let (tx, rx) = channel<Msg>(capacity: 4);
+    let _ = tx.send(Msg { text: "a" });
+    let _ = tx.send(Msg { text: "b" });
+    let _ = tx.send(Msg { text: "c" });
+    tx.close();
+    match rx.recv() {
+        Ok(msg) => print("got " + msg.text),
+        Err(_) => print("recv failed"),
+    }
+    discard(rx);
+    print("end");
+}
