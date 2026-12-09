@@ -5459,6 +5459,7 @@ fn infer_call(
 }
 
 fn infer_bare_variant_construction(
+    call: &Expr,
     name: &str,
     args: &[Expr],
     _span: Span,
@@ -5482,8 +5483,14 @@ fn infer_bare_variant_construction(
     };
     let target_ty = fresh_enum_params(Type::Enum(enum_name, generics.into_iter().map(Type::Generic).collect()));
     let mut substitutions = HashMap::new();
-    check_variant_args(&variant, args, &target_ty, program, context, reporter, &mut substitutions);
-    substitute_generics(&target_ty, &substitutions)
+    if let Some(hint) = named::peek_hint(call, context)
+        && !type_has_foreign_generic(&hint, &context.generics)
+    {
+        unify_type(&target_ty, &hint, &mut substitutions);
+    }
+    let enum_ty = substitute_generics(&target_ty, &substitutions);
+    check_variant_args(&variant, args, &enum_ty, program, context, reporter, &mut substitutions);
+    substitute_generics(&enum_ty, &substitutions)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5498,7 +5505,7 @@ fn infer_function_signature_call(
     reporter: &mut Reporter,
 ) -> Type {
     let Some(signature) = program.functions.get(name).cloned() else {
-        return infer_bare_variant_construction(name, args, span, program, context, reporter);
+        return infer_bare_variant_construction(call, name, args, span, program, context, reporter);
     };
     if program.builtin_grad.contains(name) {
         return infer_grad_call(args, span, program, context, reporter);
@@ -5535,6 +5542,10 @@ fn infer_function_signature_call(
         }
     }
     hint_literal_args(call, args, &signature.return_ty, &mut substitutions, context);
+    // The expected type of the call settles its own type parameters before
+    // its arguments are inferred, so a nested `Mutex::new(Map::new())` hands
+    // the inner call a concrete `Map<string, i64>` instead of an open `K, V`.
+    named::solve_from_hint(call, name, &signature.return_ty, &mut substitutions, program, context);
     check_args(
         args,
         &signature.params,
@@ -5648,8 +5659,9 @@ fn infer_method_call(
             &mut substitutions,
         );
     }
-    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let callee = format!("{type_name}::{method}");
+    named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
+    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
     named::check_const_params(&callee, &substitutions, span, program, reporter);
     named::check_broadcast(&callee, receiver, &substitutions, span, method, program, reporter);
@@ -5955,8 +5967,14 @@ fn infer_associated_call(
     {
         let target_ty = if matches!(ty, Ty::Path(..)) { fresh_enum_params(target_ty) } else { target_ty };
         let mut substitutions = HashMap::new();
-        check_variant_args(variant, args, &target_ty, program, context, reporter, &mut substitutions);
-        return substitute_generics(&target_ty, &substitutions);
+        if let Some(hint) = named::peek_hint(call, context)
+            && !type_has_foreign_generic(&hint, &context.generics)
+        {
+            unify_type(&target_ty, &hint, &mut substitutions);
+        }
+        let enum_ty = substitute_generics(&target_ty, &substitutions);
+        check_variant_args(variant, args, &enum_ty, program, context, reporter, &mut substitutions);
+        return substitute_generics(&enum_ty, &substitutions);
     }
 
     let Some(signature) = program.associated.get(&(type_name.clone(), function.to_string())).cloned() else {
@@ -5979,9 +5997,19 @@ fn infer_associated_call(
             }
         }
     }
+    // A nested call whose own type arguments were omitted, such as
+    // `Mutex::new(Map::new())`, takes the owner's type arguments from the
+    // expected type before its arguments are inferred.
+    if let Some(hint) = named::peek_hint(call, context)
+        && !type_has_foreign_generic(&hint, &context.generics)
+    {
+        unify_type(&target_ty, &hint, &mut substitutions);
+        substitutions.insert("Self".to_string(), substitute_generics(&target_ty, &substitutions));
+    }
     hint_literal_args(call, args, &signature.return_ty, &mut substitutions, context);
-    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     let callee = format!("{type_name}::{function}");
+    named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
+    check_args(args, &signature.params, span, program, context, reporter, &mut substitutions, None);
     named::solve_from_hint(call, &callee, &signature.return_ty, &mut substitutions, program, context);
     named::check_const_params(&callee, &substitutions, span, program, reporter);
     record_instantiation(&callee, &substitutions, span, program, context);

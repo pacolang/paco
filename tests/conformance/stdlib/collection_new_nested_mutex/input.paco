@@ -1,0 +1,5 @@
+fn main() {
+    let m: Mutex<Map<string, i64>> = Mutex::new(Map::new());
+    m.update(|map| map.insert("a", 1));
+    print(m.lock().len());
+}

@@ -1,0 +1,7 @@
+fn main() {
+    let o: Option<Map<string, i64>> = Some(Map::new());
+    match o {
+        Some(map) => print(map.len()),
+        None => print("none"),
+    }
+}

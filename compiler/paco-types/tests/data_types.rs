@@ -231,8 +231,7 @@ fn main() {
     .expect("expected type error");
 
     assert!(error.contains("PACO-E0302"));
-    assert!(error.contains("MyVec<i64>"));
-    assert!(error.contains("MyVec<string>"));
+    assert!(error.contains("expected i64, found string"), "{error}");
 }
 
 #[test]
