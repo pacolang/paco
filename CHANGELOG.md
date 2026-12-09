@@ -6,7 +6,7 @@ Every notable change to paco is recorded here. The format follows
 covers the compiler, the runtime and the standard library; `paco --version`
 prints it.
 
-## [0.1.0-beta.1] - Unreleased
+## [0.1.0-beta.1] - 2026-12-09
 
 The first release. The entries below are the changes made for it under the
 [First beta](https://github.com/pacolang/paco/milestone/7) milestone; what the
