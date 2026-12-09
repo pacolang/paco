@@ -72,6 +72,10 @@ language and the toolchain do as a whole is in the README and
 
 ### Fixed
 
+- Binding a value whose type comes from another module — `io::IoError`,
+  `time::Duration` — in a pattern keeps its concrete type instead of reaching
+  code generation as `Unknown`
+  ([#252](https://github.com/pacolang/paco/issues/252)).
 - Every Paco function gets a module-qualified linker symbol, so a function
   named `read`, `write` or `close` no longer replaces the libc function the
   runtime calls; only a `pub extern "C" fn` exports its bare name for C
