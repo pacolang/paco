@@ -85,12 +85,19 @@ fn windows_native_libs(runtime: &Path, target: &str, target_dir: &Path) -> Strin
 /// Directories cargo would add to the linker's search path for crate-owned
 /// import libraries (`windows-sys`' prebuilt `windows.<version>.lib` and
 /// similar): every `<crate>-<version>/lib` under the Cargo registry source
-/// checkout whose crate name starts with `windows_` and ends with `_msvc`.
-/// `--print native-static-libs` names these libraries but not where they
-/// live (that comes from each crate's own `cargo:rustc-link-search`,
-/// applied only when cargo performs the final link itself), so this walks
-/// the same source cargo already fetched instead of hardcoding a version.
-fn windows_registry_lib_dirs() -> String {
+/// checkout whose crate name starts with `windows_<arch>_msvc`, for the
+/// target's own architecture. `--print native-static-libs` names these
+/// libraries but not where they live (that comes from each crate's own
+/// `cargo:rustc-link-search`, applied only when cargo performs the final
+/// link itself), so this walks the same source cargo already fetched instead
+/// of hardcoding a version.
+///
+/// The architecture filter matters on a machine that has fetched more than
+/// one of them: an aarch64 import library in the search path makes `rust-lld`
+/// resolve `kernel32.dll` with the wrong machine type.
+fn windows_registry_lib_dirs(target: &str) -> String {
+    let arch = target.split('-').next().unwrap_or_default();
+    let prefix = format!("windows_{arch}_msvc-");
     let home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("USERPROFILE").map(|home| std::path::PathBuf::from(home).join(".cargo")))
@@ -102,7 +109,7 @@ fn windows_registry_lib_dirs() -> String {
         for entry in crates.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("windows_") && name.contains("_msvc-") {
+            if name.starts_with(&prefix) {
                 let lib = entry.path().join("lib");
                 if lib.is_dir() {
                     dirs.push(lib.display().to_string());
@@ -142,7 +149,8 @@ fn main() {
         String::new()
     };
     println!("cargo:rustc-env=PACO_WINDOWS_NATIVE_LIBS={windows_native_libs}");
-    let windows_lib_dirs = if host.ends_with("-pc-windows-msvc") { windows_registry_lib_dirs() } else { String::new() };
+    let windows_lib_dirs =
+        if host.ends_with("-pc-windows-msvc") { windows_registry_lib_dirs(&host) } else { String::new() };
     println!("cargo:rustc-env=PACO_WINDOWS_LIB_DIRS={windows_lib_dirs}");
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let sysroot = Command::new(rustc).args(["--print", "sysroot"]).output().expect("rustc runs");
