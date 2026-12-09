@@ -1,0 +1,9 @@
+fn main() {
+    let (tx, rx) = channel<i64>(capacity: 4);
+    let _ = tx.send(1);
+    let _ = tx.send(2);
+    tx.close();
+    for v in rx {
+        print(v);
+    }
+}

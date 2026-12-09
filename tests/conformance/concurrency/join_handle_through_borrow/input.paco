@@ -2,7 +2,7 @@ fn wait(h: &JoinHandle<i64>) -> i64 {
     match h.join() {
         Ok(v) => v,
         Err(e) => {
-            print(e.message);
+            print(e.message());
             0
         }
     }

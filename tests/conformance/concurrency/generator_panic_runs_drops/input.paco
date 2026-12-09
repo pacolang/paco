@@ -33,6 +33,6 @@ fn main() {
     let task = spawn drain(1);
     match task.join() {
         Ok(total) => print(total),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 }

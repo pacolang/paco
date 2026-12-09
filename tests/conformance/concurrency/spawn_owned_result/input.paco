@@ -46,23 +46,23 @@ fn show_person(p: Person) {
 fn main() {
     match (spawn greeting()).join() {
         Ok(text) => print(text),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     let owner = string_concat(&"ad", &"a");
     match (spawn { string_concat(&owner, &" lovelace") }).join() {
         Ok(text) => print(text),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     match (spawn numbered(3)).join() {
         Ok(names) => show_names(names),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     match (spawn person("grace")).join() {
         Ok(p) => show_person(p),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     match (spawn pair()).join() {
@@ -71,23 +71,23 @@ fn main() {
             print(word);
             print(n);
         }
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     match (spawn maybe(true)).join() {
         Ok(Some(text)) => print(text),
         Ok(None) => print("none"),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
     match (spawn maybe(false)).join() {
         Ok(Some(text)) => print(text),
         Ok(None) => print("none"),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 
     let blocking = spawn_blocking(|| { string_concat(&"off ", &"pool") });
     match blocking.join() {
         Ok(text) => print(text),
-        Err(e) => print(e.message),
+        Err(e) => print(e.message()),
     }
 }

@@ -43,6 +43,10 @@ language and the toolchain do as a whole is in the README and
 - `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
   `T` has the trait's methods, and a method call on it goes through a vtable
   ([#176](https://github.com/pacolang/paco/issues/176)).
+- `Receiver<T>` satisfies `Iter`, so `for value in rx` reads until the
+  channel closes, and `TaskPanic::message()` is the one way to read a task's
+  panic message — both as spec §8 and `AGENTS.md` already showed
+  ([#264](https://github.com/pacolang/paco/issues/264)).
 
 ### Changed
 
@@ -77,6 +81,10 @@ language and the toolchain do as a whole is in the README and
   `rx: &Receiver<T>`, `&JoinHandle<T>`, `&Mutex<T>`) passes the handle itself,
   not the address of the borrow's slot
   ([#262](https://github.com/pacolang/paco/issues/262)).
+- A private struct field can no longer be read, initialized in a struct
+  literal, or destructured in a pattern from another module; `pub` fields
+  still can
+  ([#255](https://github.com/pacolang/paco/issues/255)).
 - `()` is a pattern for the unit type, so `Ok(()) =>` and `match unit { () => }`
   compile, and a pattern that fails to type-check no longer also reports a
   missing arm
