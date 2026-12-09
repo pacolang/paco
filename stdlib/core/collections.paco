@@ -154,10 +154,24 @@ pub struct Map<K, V> {
     keys: []K,
     values: []V,
     used: []bool,
+    /// A slot that held a key which was removed. Probing continues through it
+    /// (a later key may have collided into a slot beyond it), and the next
+    /// insert on the probe path reuses it.
+    deleted: []bool,
     len: i64,
+    /// Removed slots still on probe paths; `len + holes` is the table's real
+    /// occupancy, which drives growth so a table of tombstones cannot fill.
+    holes: i64,
 
     pub fn new() -> Self {
-        Map { keys: slice_of_zeros<K>(0), values: slice_of_zeros<V>(0), used: slice_of_zeros<bool>(0), len: 0 }
+        Map {
+            keys: slice_of_zeros<K>(0),
+            values: slice_of_zeros<V>(0),
+            used: slice_of_zeros<bool>(0),
+            deleted: slice_of_zeros<bool>(0),
+            len: 0,
+            holes: 0
+        }
     }
 
     pub fn len(&self) -> i64 {
@@ -193,10 +207,14 @@ pub struct Map<K, V> {
 
 pub methods<K: Hash + Eq, V> Map<K, V> {
     pub fn insert(&mut self, key: K, value: V) {
-        if (self.len + 1) * 2 > self.keys.len() {
+        if (self.len + self.holes + 1) * 2 > self.keys.len() {
             self.grow();
         }
         let slot = self.slot_of(&key);
+        if self.deleted[slot] {
+            self.deleted[slot] = false;
+            self.holes = self.holes - 1;
+        }
         if !self.used[slot] {
             self.used[slot] = true;
             self.len = self.len + 1;
@@ -208,11 +226,15 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
     /// The value stored under `key`, inserting `default` first when the key
     /// is absent; one lookup, e.g. `let n = m.get_or_insert(k, 0); *n = *n + 1;`.
     pub fn get_or_insert(&mut self, key: K, default: V) -> &mut V {
-        if (self.len + 1) * 2 > self.keys.len() {
+        if (self.len + self.holes + 1) * 2 > self.keys.len() {
             self.grow();
         }
         let slot = self.slot_of(&key);
         let present = self.used[slot];
+        if self.deleted[slot] {
+            self.deleted[slot] = false;
+            self.holes = self.holes - 1;
+        }
         self.keys[slot] = key;
         if present {
             let unused = default;
@@ -244,8 +266,26 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
         self.used[slot]
     }
 
+    /// The value stored under `key`, removing the entry; `None` when the key
+    /// is absent. The slot becomes a tombstone, so keys that collided past it
+    /// remain findable.
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        if self.len == 0 {
+            return Option::None;
+        }
+        let slot = self.slot_of(key);
+        if !self.used[slot] {
+            return Option::None;
+        }
+        self.used[slot] = false;
+        self.deleted[slot] = true;
+        self.holes = self.holes + 1;
+        self.len = self.len - 1;
+        Option::Some(self.values[slot])
+    }
+
     fn slot_of(&self, key: &K) -> i64 {
-        slot_in(&self.keys, &self.used, key)
+        slot_in(&self.keys, &self.used, &self.deleted, key)
     }
 
     fn grow(&mut self) {
@@ -253,9 +293,10 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
         let mut keys: []K = slice_of_zeros<K>(capacity);
         let mut values: []V = slice_of_zeros<V>(capacity);
         let mut used: []bool = slice_of_zeros<bool>(capacity);
+        let mut deleted: []bool = slice_of_zeros<bool>(capacity);
         for i in 0..self.used.len() {
             if self.used[i] {
-                let slot = slot_in(&keys, &used, &self.keys[i]);
+                let slot = slot_in(&keys, &used, &deleted, &self.keys[i]);
                 used[slot] = true;
                 keys[slot] = self.keys[i];
                 values[slot] = self.values[i];
@@ -264,18 +305,32 @@ pub methods<K: Hash + Eq, V> Map<K, V> {
         self.keys = keys;
         self.values = values;
         self.used = used;
+        self.deleted = deleted;
+        self.holes = 0;
     }
 }
 
-/// The slot of a power-of-two table holding `key`, or the empty slot where
-/// it belongs.
-fn slot_in<K: Hash + Eq>(keys: &[]K, used: &[]bool, key: &K) -> i64 {
+/// The slot of a power-of-two table holding `key`, or the slot where an
+/// insertion belongs: the first tombstone on the probe path, else the first
+/// empty slot.
+fn slot_in<K: Hash + Eq>(keys: &[]K, used: &[]bool, deleted: &[]bool, key: &K) -> i64 {
     let mask = keys.len() - 1;
     let mut slot = (hash_of(key) & (mask as u64)) as i64;
-    while used[slot] && !(keys[slot] == *key) {
+    let mut first_deleted: i64 = -1;
+    while used[slot] || deleted[slot] {
+        if used[slot] && keys[slot] == *key {
+            return slot;
+        }
+        if deleted[slot] && first_deleted < 0 {
+            first_deleted = slot;
+        }
         slot = (slot + 1) & mask;
     }
-    slot
+    if first_deleted >= 0 {
+        first_deleted
+    } else {
+        slot
+    }
 }
 
 pub struct Set<T> {
@@ -298,6 +353,14 @@ pub struct Set<T> {
 pub methods<T: Hash + Eq> Set<T> {
     pub fn insert(&mut self, value: T) {
         self.items.insert(value, true)
+    }
+
+    /// Removes `value`, reporting whether it was present.
+    pub fn remove(&mut self, value: &T) -> bool {
+        match self.items.remove(value) {
+            Option::Some(_) => true,
+            Option::None => false,
+        }
     }
 
     pub fn contains(&self, value: &T) -> bool {

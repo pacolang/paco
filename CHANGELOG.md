@@ -43,6 +43,10 @@ language and the toolchain do as a whole is in the README and
 - `&dyn Trait` and `&mut dyn Trait`: a `&T` or `&mut T` coerces to one where
   `T` has the trait's methods, and a method call on it goes through a vtable
   ([#176](https://github.com/pacolang/paco/issues/176)).
+- `Map::remove(&mut self, key: &K) -> Option<V>` and
+  `Set::remove(&mut self, value: &T) -> bool`, with tombstones so keys that
+  collided past a removed slot stay findable
+  ([#265](https://github.com/pacolang/paco/issues/265)).
 - `#[derive(Clone)]` and `#[derive(Eq)]`, which generate the methods field by
   field for structs and variant by variant for enums; `Vec<T>` gained
   `clone` and `eq` so a derived clone/equality can hold one
