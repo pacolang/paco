@@ -3582,35 +3582,11 @@ fn collect_select_uses(
 /// Whether a value of the resolved type `ty` is copied rather than moved;
 /// `None` when the type is not known.
 fn type_is_copy(ty: &paco_types::Type, copy_names: &HashSet<String>) -> Option<bool> {
-    use paco_types::Type;
-    Some(match ty {
-        Type::Unknown | Type::Error => return None,
-        Type::Int(_)
-        | Type::Float(_)
-        | Type::Bool
-        | Type::Char
-        | Type::Unit
-        | Type::Never
-        | Type::Borrow { .. }
-        | Type::RawPointer { .. }
-        | Type::TypeValue(_)
-        | Type::Code
-        | Type::Dim(_)
-        | Type::Pack(_)
-        | Type::Spread(_) => true,
-        Type::Tuple(items) => items.iter().all(|item| type_is_copy(item, copy_names) == Some(true)),
-        Type::Struct(name, args) | Type::Enum(name, args) => {
-            copy_names.contains(name.rsplit("::").next().unwrap_or(name))
-                && args.iter().all(|arg| type_is_copy(arg, copy_names) == Some(true))
-        }
-        Type::Generic(name) => copy_names.contains(name),
-        // A closure carries a heap-allocated environment and is moved like
-        // any other owning value; a C function pointer (`extern_abi` set)
-        // is a bare code address with no environment to own — copied just
-        // like `RawPointer`/`Borrow` above.
-        Type::Fn(_, _, extern_abi, _) => extern_abi.is_some(),
-        Type::String | Type::Slice(_) | Type::Dyn(_) => false,
-    })
+    match ty {
+        paco_types::Type::Unknown | paco_types::Type::Error => None,
+        paco_types::Type::Borrow { .. } => Some(true),
+        _ => Some(paco_types::is_copy(ty, copy_names)),
+    }
 }
 
 fn typed_copy(expr: &Expr, program: &Program, state: &OwnershipState) -> Option<bool> {
@@ -4084,45 +4060,83 @@ fn resolve_self_ty(ty: &Ty, self_ty: Option<&str>) -> Ty {
 }
 
 fn ty_is_copy(ty: &Ty, copy_names: &HashSet<String>) -> bool {
-    match ty {
-        Ty::Path(path, _) if path.last().is_some_and(|name| copy_names.contains(name)) => true,
-        Ty::Generic { path, args, .. } if path.last().is_some_and(|name| copy_names.contains(name)) => {
-            args.iter().all(|arg| ty_is_copy(arg, copy_names))
+    // Until the reborrow rule of #271 lands, a `&mut` binding is copied like
+    // a shared one: moving it would make every `&mut` argument a move.
+    if matches!(ty, Ty::Borrow { .. }) {
+        return true;
+    }
+    ty_to_type(ty, copy_names).is_some_and(|ty| paco_types::is_copy(&ty, copy_names))
+}
+
+/// The resolved type a syntax `Ty` names, for the shared `Copy` predicate.
+/// Names in `copy_names` are a derived-`Copy` type or a `Copy`-bounded type
+/// parameter; a path with no arguments to one is `Generic`, a generic
+/// application is a struct so its arguments are still checked.
+fn ty_to_type(ty: &Ty, copy_names: &HashSet<String>) -> Option<paco_types::Type> {
+    use paco_types::Type as Resolved;
+    Some(match ty {
+        Ty::Path(path, _) => type_from_path(path, &[], copy_names, false),
+        Ty::Generic { path, args, .. } => {
+            let args = args.iter().map(|arg| ty_to_type(arg, copy_names)).collect::<Option<Vec<_>>>()?;
+            type_from_path(path, &args, copy_names, true)
         }
-        Ty::Path(path, _) => path.first().is_some_and(|name| {
-            matches!(
-                name.as_str(),
-                "i8" | "i16"
-                    | "i32"
-                    | "i64"
-                    | "u8"
-                    | "u16"
-                    | "u32"
-                    | "u64"
-                    | "float"
-                    | "f64"
-                    | "f32"
-                    | "f16"
-                    | "bf16"
-                    | "f8e4m3"
-                    | "f8e5m2"
-                    | "bool"
-                    | "char"
-                    | "byte"
-                    // `phase-9-comptime` Decisions 5/7: `type`/`Code`
-                    // values are compile-time-only handles with no
-                    // backing store to move out of or double-free —
-                    // copying one is as cheap and harmless as copying a
-                    // scalar, and a derive fn's own `t: type` parameter
-                    // is routinely read more than once (`fields_of(t)`,
-                    // then `#(t)` in the fn's own final `quote { .. }`).
-                    | "type"
-                    | "Code"
-            )
-        }),
-        Ty::Borrow { .. } | Ty::RawPointer { .. } => true,
-        Ty::Tuple(items, _) => items.iter().all(|item| ty_is_copy(item, copy_names)),
-        _ => false,
+        Ty::Tuple(items, _) => {
+            Resolved::Tuple(items.iter().map(|item| ty_to_type(item, copy_names)).collect::<Option<Vec<_>>>()?)
+        }
+        Ty::Slice(inner, _) => Resolved::Slice(Box::new(ty_to_type(inner, copy_names)?)),
+        Ty::Borrow { mutable, ty, .. } => {
+            Resolved::Borrow { mutable: *mutable, ty: Box::new(ty_to_type(ty, copy_names)?) }
+        }
+        Ty::RawPointer { mutable, ty, .. } => {
+            Resolved::RawPointer { mutable: *mutable, ty: Box::new(ty_to_type(ty, copy_names)?) }
+        }
+        Ty::Dyn { trait_path, .. } => Resolved::Dyn(trait_path.join("::")),
+        Ty::Fn { params, return_ty, extern_abi, is_unsafe, .. } => Resolved::Fn(
+            params.iter().map(|param| ty_to_type(param, copy_names)).collect::<Option<Vec<_>>>()?,
+            Box::new(return_ty.as_ref().map_or(Some(Resolved::Unit), |ty| ty_to_type(ty, copy_names))?),
+            extern_abi.clone(),
+            *is_unsafe,
+        ),
+        Ty::Never(_) => Resolved::Never,
+        Ty::Infer(_)
+        | Ty::Const(_, _)
+        | Ty::DynDim(_)
+        | Ty::Expand(_, _)
+        | Ty::Existential(_, _)
+        | Ty::Splice(_, _) => {
+            return None;
+        }
+    })
+}
+
+fn type_from_path(
+    path: &[String],
+    args: &[paco_types::Type],
+    copy_names: &HashSet<String>,
+    generic: bool,
+) -> paco_types::Type {
+    use paco_types::{FloatWidth, IntWidth, Type as Resolved};
+    let name = path.join("::");
+    match path {
+        [name] if name == "i8" => Resolved::Int(IntWidth::I8),
+        [name] if name == "i16" => Resolved::Int(IntWidth::I16),
+        [name] if name == "i32" => Resolved::Int(IntWidth::I32),
+        [name] if name == "i64" => Resolved::Int(IntWidth::I64),
+        [name] if name == "u8" => Resolved::Int(IntWidth::U8),
+        [name] if name == "u16" => Resolved::Int(IntWidth::U16),
+        [name] if name == "u32" => Resolved::Int(IntWidth::U32),
+        [name] if name == "u64" => Resolved::Int(IntWidth::U64),
+        [name] if name == "bool" => Resolved::Bool,
+        [name] if name == "char" => Resolved::Char,
+        [name] if name == "string" => Resolved::String,
+        [name] if name == "type" => Resolved::TypeValue(Box::new(Resolved::Unknown)),
+        [name] if name == "Code" => Resolved::Code,
+        [name] => match FloatWidth::from_name(name) {
+            Some(width) => Resolved::Float(width),
+            None if !generic && copy_names.contains(name) => Resolved::Generic(name.clone()),
+            None => Resolved::Struct(name.clone(), args.to_vec()),
+        },
+        _ => Resolved::Struct(name, args.to_vec()),
     }
 }
 
@@ -4132,7 +4146,10 @@ mod tests {
 
     #[test]
     fn primitive_copy_classification_matches_ownership_rules() {
-        for name in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "float", "bool", "char", "byte"] {
+        for name in [
+            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f16", "bf16", "f32", "f64", "f8e4m3", "f8e5m2",
+            "float", "bool", "char",
+        ] {
             assert!(ty_is_copy(&path_ty(name), &HashSet::new()), "{name} should be Copy");
         }
         assert!(!ty_is_copy(&path_ty("int"), &HashSet::new()), "int is no longer a valid type");

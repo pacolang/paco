@@ -23,6 +23,11 @@ prints it.
 
 ### Changed
 
+- One `Copy` predicate in `paco-types` now decides for the type checker, MIR
+  and the borrow checker. An `extern "C"` function pointer is `Copy`.
+  `Option<T>` and `Result<T, E>` derive `Copy` and are copied when their
+  contents are, so `Option<i64>` no longer moves
+  ([#271](https://github.com/pacolang/paco/issues/271)).
 - `int`, `uint` and `byte` are no longer type names. `int` and `uint` still
   report `PACO-E0328` naming `i64` and `u64`; `byte` now reports the same code
   naming `u8`, and the stdlib spells byte buffers `[]u8`. Identifiers are

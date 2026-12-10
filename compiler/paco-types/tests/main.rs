@@ -4,6 +4,7 @@ mod comptime;
 mod concurrency;
 mod const_generics;
 mod const_items;
+mod copy_predicate;
 mod cross_file_imports;
 mod data_types;
 mod ffi_extern_unsafe;

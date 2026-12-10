@@ -34,13 +34,6 @@ pub const PANIC_SYMBOL: &str = "paco_rt_panic";
 /// `Statement::Store` slot, which holds an aggregate's heap box, not its bytes.
 const RESULT_SLOT_LEN: i64 = 8;
 
-fn is_copy(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::Int(_) | Type::Float(_) | Type::Char | Type::Bool | Type::Borrow { .. } | Type::RawPointer { .. }
-    ) || matches!(ty, Type::Fn(_, _, Some(_), _))
-}
-
 /// Whether evaluating `expr` may write a place, call a function or run any
 /// other code. Evaluation order fixes the value of an earlier operand before a
 /// later one runs, so an earlier `Copy` operand followed by an effect is
@@ -100,6 +93,12 @@ pub struct TypeRegistry<'a> {
     global_symbols: HashMap<String, String>,
     /// The generic parameters of the `methods<T> []T` block.
     slice_generics: &'a [GenericParam],
+    /// User types that derive `Copy`, by plain and qualified name. Kept empty
+    /// for now: the shared predicate already reports them, but MIR treating a
+    /// derived type as `Copy` exposes a drop-glue leak for `Vec<V>`
+    /// (`core/derive_copy_struct`), so this set is populated only once that
+    /// glue is fixed.
+    copy_types: std::collections::HashSet<String>,
 }
 
 impl<'a> TypeRegistry<'a> {
@@ -120,6 +119,7 @@ impl<'a> TypeRegistry<'a> {
             imported_symbols: HashMap::new(),
             global_symbols: HashMap::new(),
             slice_generics: &[],
+            copy_types: std::collections::HashSet::new(),
         };
         registry.collect_module(module, "");
         for (qualifier, imported_module) in imports {
@@ -235,6 +235,18 @@ impl<'a> TypeRegistry<'a> {
                 }
             }
         }
+    }
+
+    /// Whether values of `ty` are copied rather than moved: the one predicate
+    /// in `paco_types`, against this module's derived-`Copy` set.
+    fn is_copy(&self, ty: &Type) -> bool {
+        // Until the reborrow rule of #271 lands, a `&mut` operand is copied
+        // like a shared one; moving it would turn every `&mut` argument into a
+        // move out of its binding.
+        if matches!(ty, Type::Borrow { .. }) {
+            return true;
+        }
+        paco_types::is_copy(ty, &self.copy_types)
     }
 
     pub fn with_own_qualifier(mut self, qualifier: &str) -> Self {
@@ -895,7 +907,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn drop_local(&mut self, local: Local) {
-        if !is_copy(&self.locals[local.0 as usize].ty) && self.locals[local.0 as usize].ty != Type::Unit {
+        if !self.is_copy(&self.locals[local.0 as usize].ty) && self.locals[local.0 as usize].ty != Type::Unit {
             self.push(Statement::Drop(Place::Local(local)));
         }
     }
@@ -904,13 +916,17 @@ impl<'a> Lowerer<'a> {
     /// was read from can be dropped before the result is consumed.
     fn detach(&mut self, operand: Operand, ty: Type) -> Operand {
         match operand {
-            Operand::Move(_) | Operand::Copy(_) if !is_copy(&ty) && ty != Type::Unit => {
+            Operand::Move(_) | Operand::Copy(_) if !self.is_copy(&ty) && ty != Type::Unit => {
                 let temp = self.declare_local(None, ty, false);
                 self.push(Statement::Assign(Place::Local(temp), Rvalue::Use(operand)));
                 Operand::Move(Place::Local(temp))
             }
             other => other,
         }
+    }
+
+    fn is_copy(&self, ty: &Type) -> bool {
+        self.registry.is_copy(ty)
     }
 
     fn declare_local(&mut self, name: Option<String>, ty: Type, mutable: bool) -> Local {
@@ -1856,7 +1872,7 @@ impl<'a> Lowerer<'a> {
         for (index, (_, local)) in captures.iter().enumerate() {
             let capture_ty = self.locals[local.0 as usize].ty.clone();
             let slot_addr = self.offset_address(buffer, (index as i64) * 8);
-            let value = if is_copy(&capture_ty) {
+            let value = if self.is_copy(&capture_ty) {
                 Operand::Copy(Place::Local(*local))
             } else {
                 Operand::Move(Place::Local(*local))
@@ -1897,7 +1913,7 @@ impl<'a> Lowerer<'a> {
             Rvalue::Load { address: Operand::Copy(Place::Local(address)), ty: ty.clone() },
         ));
         let owner = self.declare_local(name, ty.clone(), false);
-        if is_copy(&ty) {
+        if self.is_copy(&ty) {
             self.push(Statement::Assign(Place::Local(owner), Rvalue::Use(Operand::Copy(Place::Local(loaded)))));
         } else {
             self.push(Statement::Assign(Place::Local(owner), Rvalue::Use(Operand::Move(Place::Local(loaded)))));
@@ -2024,9 +2040,9 @@ impl<'a> Lowerer<'a> {
         });
         let capture_tys: Vec<Type> =
             captures.iter().map(|(_, local)| self.locals[local.0 as usize].ty.clone()).collect();
-        if capture_tys.iter().any(|ty| !is_copy(ty)) {
+        if capture_tys.iter().any(|ty| !self.is_copy(ty)) {
             let drop_name = fresh_thunk_name("drop");
-            let drop_body = outline_env_drop(&capture_tys, self.profile, self.span);
+            let drop_body = outline_env_drop(&capture_tys, &self.registry.copy_types, self.profile, self.span);
             self.outlined.push((drop_name.clone(), drop_body));
             let drop_addr = self.declare_local(None, Type::Int(IntWidth::I64), false);
             self.push(Statement::Assign(Place::Local(drop_addr), Rvalue::FuncAddr(drop_name)));
@@ -2133,7 +2149,7 @@ impl<'a> Lowerer<'a> {
         });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
@@ -2162,7 +2178,7 @@ impl<'a> Lowerer<'a> {
         });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
@@ -2251,7 +2267,7 @@ impl<'a> Lowerer<'a> {
         self.finish_current(Terminator::Call { target, args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
@@ -2278,7 +2294,7 @@ impl<'a> Lowerer<'a> {
                     .enumerate()
                     .map(|(index, ty)| {
                         let field = Place::Field { base: Box::new(place.clone()), field: index.to_string() };
-                        (if is_copy(&ty) { Operand::Copy(field) } else { Operand::Move(field) }, ty)
+                        (if self.is_copy(&ty) { Operand::Copy(field) } else { Operand::Move(field) }, ty)
                     })
                     .collect()
             }
@@ -2483,7 +2499,8 @@ impl<'a> Lowerer<'a> {
                 variant: panic_variant.to_string(),
                 index: 0,
             };
-            let payload_operand = if is_copy(&payload_ty) { Operand::Copy(payload) } else { Operand::Move(payload) };
+            let payload_operand =
+                if self.is_copy(&payload_ty) { Operand::Copy(payload) } else { Operand::Move(payload) };
             let described = self.describe_value(payload_operand, &payload_ty);
             parts.push(Operand::Constant(Constant::Str(": ".to_string())));
             parts.push(described);
@@ -2616,7 +2633,7 @@ impl<'a> Lowerer<'a> {
                 let fields = fields.iter().map(|field| self.materialize(field)).collect();
                 let temp = self.declare_local(None, ty.clone(), false);
                 self.push(Statement::Assign(Place::Local(temp), Rvalue::Aggregate { ty: ty.clone(), variant, fields }));
-                if is_copy(ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
+                if self.is_copy(ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
             }
             ComptimeValue::Slice(ty, items) => {
                 let slice = self.declare_local(None, ty.clone(), false);
@@ -2724,7 +2741,7 @@ impl<'a> Lowerer<'a> {
 
         self.switch_to(join_id);
         match result {
-            Some(local) if is_copy(&ty) => Operand::Copy(Place::Local(local)),
+            Some(local) if self.is_copy(&ty) => Operand::Copy(Place::Local(local)),
             Some(local) => Operand::Move(Place::Local(local)),
             None => Operand::Constant(Constant::Unit),
         }
@@ -2863,7 +2880,7 @@ impl<'a> Lowerer<'a> {
 
         self.switch_to(join_id);
         match result {
-            Some(local) if is_copy(&ty) => Operand::Copy(Place::Local(local)),
+            Some(local) if self.is_copy(&ty) => Operand::Copy(Place::Local(local)),
             Some(local) => Operand::Move(Place::Local(local)),
             None => Operand::Constant(Constant::Unit),
         }
@@ -2968,7 +2985,7 @@ impl<'a> Lowerer<'a> {
 
         self.switch_to(join_id);
         match result {
-            Some(local) if is_copy(&ty) => Operand::Copy(Place::Local(local)),
+            Some(local) if self.is_copy(&ty) => Operand::Copy(Place::Local(local)),
             Some(local) => Operand::Move(Place::Local(local)),
             None => Operand::Constant(Constant::Unit),
         }
@@ -3032,7 +3049,7 @@ impl<'a> Lowerer<'a> {
         self.finish_current(Terminator::Unreachable);
         self.switch_to(join_id);
         match result {
-            Some(local) if is_copy(&ty) => Operand::Copy(Place::Local(local)),
+            Some(local) if self.is_copy(&ty) => Operand::Copy(Place::Local(local)),
             Some(local) => Operand::Move(Place::Local(local)),
             None => Operand::Constant(Constant::Unit),
         }
@@ -3169,7 +3186,7 @@ impl<'a> Lowerer<'a> {
                 }
                 for (id, target) in &shared {
                     let source = Place::Local(bound[id]);
-                    let operand = if is_copy(&self.locals[target.0 as usize].ty) {
+                    let operand = if self.is_copy(&self.locals[target.0 as usize].ty) {
                         Operand::Copy(source)
                     } else {
                         Operand::Move(source)
@@ -3261,7 +3278,7 @@ impl<'a> Lowerer<'a> {
     /// into taking a field or payload out of an owned local, unless the type
     /// is `Copy` or the binding may still be abandoned (`copy_bindings`).
     fn binding_operand(&self, place: Place, ty: &Type) -> Operand {
-        if is_copy(ty) || self.copy_bindings { Operand::Copy(place) } else { Operand::Move(place) }
+        if self.is_copy(ty) || self.copy_bindings { Operand::Copy(place) } else { Operand::Move(place) }
     }
 
     fn place_as_local_alias(&mut self, place: Place, ty: Type) -> Local {
@@ -3477,7 +3494,7 @@ impl<'a> Lowerer<'a> {
     fn lower_operand_at(&mut self, expr: &Expr) -> Operand {
         if let Some(local) = self.evaluated.remove(&std::ptr::from_ref(expr)) {
             let place = Place::Local(local);
-            return if is_copy(&self.type_of(expr)) { Operand::Copy(place) } else { Operand::Move(place) };
+            return if self.is_copy(&self.type_of(expr)) { Operand::Copy(place) } else { Operand::Move(place) };
         }
         match expr {
             Expr::Literal(literal, _) => Operand::Constant(lower_literal(literal, &self.type_of(expr))),
@@ -3553,11 +3570,11 @@ impl<'a> Lowerer<'a> {
             _ => {
                 let ty = self.type_of(expr);
                 let place = self.lower_place(expr);
-                if matches!(place, Place::Index { .. }) && is_copy(&ty) {
+                if matches!(place, Place::Index { .. }) && self.is_copy(&ty) {
                     let temp = self.declare_local(None, ty, false);
                     self.push(Statement::Assign(Place::Local(temp), Rvalue::Use(Operand::Copy(place))));
                     Operand::Copy(Place::Local(temp))
-                } else if is_copy(&ty) {
+                } else if self.is_copy(&ty) {
                     Operand::Copy(place)
                 } else {
                     Operand::Move(place)
@@ -3572,7 +3589,7 @@ impl<'a> Lowerer<'a> {
         match self.try_resolve(expr) {
             Some(local) => {
                 let ty = self.type_of(expr);
-                if is_copy(&ty) { Operand::Copy(Place::Local(local)) } else { Operand::Move(Place::Local(local)) }
+                if self.is_copy(&ty) { Operand::Copy(Place::Local(local)) } else { Operand::Move(Place::Local(local)) }
             }
             None if self.registry.find_enum_by_variant(name).is_some() => {
                 self.lower_enum_variant_construction(name, &[], expr)
@@ -3607,7 +3624,7 @@ impl<'a> Lowerer<'a> {
             Expr::Binary { op, left, right, .. } => self.lower_binary_rvalue(op, left, right, expr),
             Expr::Unary { op: AstUnOp::Deref, .. } => {
                 let place = self.lower_place(expr);
-                if is_copy(&self.type_of(expr)) {
+                if self.is_copy(&self.type_of(expr)) {
                     Rvalue::Use(Operand::Copy(place))
                 } else {
                     Rvalue::Use(Operand::Move(place))
@@ -3812,7 +3829,7 @@ impl<'a> Lowerer<'a> {
         self.finish_current(Terminator::Call { target, args: call_args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
@@ -3824,7 +3841,7 @@ impl<'a> Lowerer<'a> {
         let rvalue = Rvalue::Aggregate { ty: result_ty.clone(), variant: Some(function.to_string()), fields };
         let temp = self.declare_local(None, result_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(temp), rvalue));
-        if is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
+        if self.is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
     }
 
     fn lower_struct_literal(&mut self, ty: &Ty, fields: &[(String, Expr)], literal_expr: &Expr) -> Operand {
@@ -3856,7 +3873,7 @@ impl<'a> Lowerer<'a> {
         let rvalue = Rvalue::Aggregate { ty: result_ty.clone(), variant: None, fields: ordered_operands };
         let temp = self.declare_local(None, result_ty.clone(), false);
         self.push(Statement::Assign(Place::Local(temp), rvalue));
-        if is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
+        if self.is_copy(&result_ty) { Operand::Copy(Place::Local(temp)) } else { Operand::Move(Place::Local(temp)) }
     }
 
     /// Calls a structurally-dispatched `index(&self, i: Idx) -> &Output`
@@ -4020,7 +4037,7 @@ impl<'a> Lowerer<'a> {
             "read" => {
                 let address = self.lower_operand(receiver);
                 let place = Place::Deref { address: Box::new(address), ty: pointee.clone() };
-                if is_copy(pointee) { Operand::Copy(place) } else { Operand::Move(place) }
+                if self.is_copy(pointee) { Operand::Copy(place) } else { Operand::Move(place) }
             }
             "write" => {
                 let address = self.lower_operand(receiver);
@@ -4208,7 +4225,7 @@ impl<'a> Lowerer<'a> {
         let payload =
             Place::VariantField { base: Box::new(Place::Local(scrutinee)), variant: success.to_string(), index: 0 };
         let value = self.place_as_local_alias(payload, value_ty.clone());
-        if is_copy(&value_ty) { Operand::Copy(Place::Local(value)) } else { Operand::Move(Place::Local(value)) }
+        if self.is_copy(&value_ty) { Operand::Copy(Place::Local(value)) } else { Operand::Move(Place::Local(value)) }
     }
 
     fn lower_shared_cell_method(&mut self, op: &str, receiver: &Expr, args: &[Expr], call_expr: &Expr) -> Operand {
@@ -4266,7 +4283,7 @@ impl<'a> Lowerer<'a> {
         self.finish_current(Terminator::Call { target, args: call_args, destination: destination.clone(), resume });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
@@ -4298,7 +4315,8 @@ impl<'a> Lowerer<'a> {
         self.switch_to(err_block);
         let err_payload =
             Place::VariantField { base: Box::new(scrutinee_place.clone()), variant: "Err".to_string(), index: 0 };
-        let err_operand = if is_copy(&src_err_ty) { Operand::Copy(err_payload) } else { Operand::Move(err_payload) };
+        let err_operand =
+            if self.is_copy(&src_err_ty) { Operand::Copy(err_payload) } else { Operand::Move(err_payload) };
 
         let expected_return = self.expected_return.clone();
         let Type::Enum(_, return_args) = &expected_return else {
@@ -4321,7 +4339,7 @@ impl<'a> Lowerer<'a> {
                 resume,
             });
             self.switch_to(resume);
-            if is_copy(&dst_err_ty) { Operand::Copy(destination) } else { Operand::Move(destination) }
+            if self.is_copy(&dst_err_ty) { Operand::Copy(destination) } else { Operand::Move(destination) }
         };
 
         let err_result_local = self.declare_local(None, expected_return.clone(), false);
@@ -4339,7 +4357,7 @@ impl<'a> Lowerer<'a> {
         self.switch_to(ok_block);
         let ok_payload = Place::VariantField { base: Box::new(scrutinee_place), variant: "Ok".to_string(), index: 0 };
         let ok_local = self.place_as_local_alias(ok_payload, ok_ty.clone());
-        if is_copy(&ok_ty) { Operand::Copy(Place::Local(ok_local)) } else { Operand::Move(Place::Local(ok_local)) }
+        if self.is_copy(&ok_ty) { Operand::Copy(Place::Local(ok_local)) } else { Operand::Move(Place::Local(ok_local)) }
     }
 }
 
@@ -4735,7 +4753,9 @@ pub fn lower_instance(
         let ty = typed.type_of_param(param).cloned().unwrap_or(Type::Unknown);
         let ty = paco_types::erase_symbolic(&paco_types::substitute_generics(&ty, substitutions));
         let ty = match &param.ty {
-            Ty::Borrow { mutable, .. } if !is_copy(&ty) => Type::Borrow { mutable: *mutable, ty: Box::new(ty) },
+            Ty::Borrow { mutable, .. } if !registry.is_copy(&ty) => {
+                Type::Borrow { mutable: *mutable, ty: Box::new(ty) }
+            }
             _ => ty,
         };
         if let Pat::Ident(name, _) = &param.pattern {
@@ -4830,14 +4850,19 @@ pub fn is_comptime_only(function: &FnDecl) -> bool {
 /// captures the environment owns.
 const CLOSURE_CAPTURES_OFFSET: i64 = 16;
 
-fn outline_env_drop(capture_tys: &[Type], profile: Profile, span: Span) -> Body {
+fn outline_env_drop(
+    capture_tys: &[Type],
+    copy_types: &std::collections::HashSet<String>,
+    profile: Profile,
+    span: Span,
+) -> Body {
     let mut locals = vec![LocalDecl { name: Some("__env".to_string()), ty: Type::Int(IntWidth::I64), mutable: false }];
     let mut statements = Vec::new();
     let mut declare = |ty: Type| {
         locals.push(LocalDecl { name: None, ty, mutable: false });
         Local(locals.len() as u32 - 1)
     };
-    for (index, ty) in capture_tys.iter().enumerate().filter(|(_, ty)| !is_copy(ty)) {
+    for (index, ty) in capture_tys.iter().enumerate().filter(|(_, ty)| !paco_types::is_copy(ty, copy_types)) {
         let slot = declare(Type::Int(IntWidth::I64));
         let loaded = declare(ty.clone());
         let owner = declare(ty.clone());

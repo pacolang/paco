@@ -91,7 +91,7 @@ impl Lowerer<'_> {
         });
         self.switch_to(resume);
         match destination {
-            Some(place) if is_copy(&ty) => Operand::Copy(place),
+            Some(place) if self.is_copy(&ty) => Operand::Copy(place),
             Some(place) => Operand::Move(place),
             None => Operand::Constant(Constant::Unit),
         }
