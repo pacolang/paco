@@ -1,0 +1,24 @@
+module main;
+
+// A call through a type parameter is held to `where Self: Bound` too.
+
+trait Factory {
+    fn made() -> i64 where Self: Clone;
+}
+
+struct Plain {}
+
+methods Plain: Factory {
+    fn made() -> i64 {
+        1
+    }
+}
+
+fn read<T: Factory>(x: &T) -> i64 {
+    T::made()
+}
+
+fn main() {
+    let plain = Plain {};
+    print(read(&plain));
+}

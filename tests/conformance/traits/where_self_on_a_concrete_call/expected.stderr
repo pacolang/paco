@@ -1,0 +1,7 @@
+error[PACO-E0340] input.paco:56:11: `Plain` does not satisfy `Clone`, required by `Self` in `Plain::<Factory>::made`
+  note: it has no method `clone`
+error[PACO-E0340] input.paco:57:11: `Plain` does not satisfy `Clone`, required by `Self` in `Plain::<Factory>::held`
+  note: it has no method `clone`
+error[PACO-E0340] input.paco:58:11: `Full` does not satisfy `Supports<string>`, required by `Self` in `Full::<Getter>::same`
+  note: only a `methods Full: Supports<string> { .. }` block satisfies it
+

@@ -1,0 +1,2 @@
+error[PACO-E1013] b.paco:2:5: circular `use` involving `a.paco`
+  note: `a.paco` uses `b.paco`, which uses `a.paco`

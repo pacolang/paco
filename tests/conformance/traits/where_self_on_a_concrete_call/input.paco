@@ -1,0 +1,59 @@
+module main;
+
+// A call on the type itself is held to `where Self: Bound` too, though the
+// block that defines the method doesn't repeat it. The bound is read with the
+// block's own names: its type parameters, and an associated type that only a
+// method's signature says.
+
+trait Factory {
+    fn made() -> i64 where Self: Clone;
+
+    fn held(&self) -> i64 where Self: Clone;
+}
+
+trait Supports<T> {}
+
+trait Getter {
+    type Item;
+
+    fn get(&self) -> Self::Item where Self: Supports<Self::Item>;
+
+    fn same<T>(value: T) -> T where Self: Supports<T>;
+}
+
+struct Plain {}
+
+methods Plain: Factory {
+    fn made() -> i64 {
+        1
+    }
+
+    fn held(&self) -> i64 {
+        2
+    }
+}
+
+struct Full {}
+
+methods Full: Supports<i64> {}
+
+methods Full: Getter {
+    fn get(&self) -> i64 {
+        3
+    }
+
+    fn same<U>(value: U) -> U {
+        value
+    }
+}
+
+fn main() {
+    let full = Full {};
+    print(full.get());
+    let four: i64 = Full::same(4);
+    print(four);
+    let plain = Plain {};
+    print(Plain::made());
+    print(plain.held());
+    print(Full::same("five"));
+}

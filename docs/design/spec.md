@@ -170,14 +170,19 @@ is evaluated: `f(x, bump(&mut x))` passes the value `x` had before `bump` ran.
    `v[i] += grow(&mut v)` behave the same way.
 7. If evaluation panics, the values already produced are dropped in reverse
    order of creation. A temporary lives until the end of the statement that
-   created it; a condition temporary is dropped before the body runs, and a
-   `match` scrutinee temporary lives until the end of the `match`, and one in
-   the header of a `for` until the end of the loop. The last expression of a
+   created it, one in the scrutinee of a `match` included; a condition
+   temporary is dropped before the body runs, and one in the header of a `for`
+   at the end of the loop. The last expression of a
    block and the body of an arm are a statement of that block or arm: their
    temporaries are dropped when it ends, before its locals, which they may borrow.
    `return`, `break`, `continue` and `?` drop in the same order.
 8. A borrow that stays live while a later operand runs is the ordinary borrow
-   conflict (`PACO-E0604`).
+   conflict (`PACO-E0604`). The operands of a tuple, an array or a struct literal
+   keep their borrows until the value is made, as a call's arguments do until it
+   starts, and a left operand keeps its own until the operator runs. The indices
+   of `a[i]` run before the local `a` is read, so they may change it, but not
+   move it; an element or a call's result that is indexed stays borrowed while
+   they run.
 
 ---
 
@@ -441,7 +446,9 @@ struct Lexer {
   one that can reach a borrow, in the value or in a value inside it, the borrow
   is live until the drop: to the end of the scope, or until the value is moved on
   every path. Locals are dropped last declared first, so such a value can't
-  borrow a local declared after it (`PACO-E0602`):
+  borrow a local declared after it, in the same block or in an inner one
+  (`PACO-E0602`). Storing that borrow is the error, even if the value has another
+  one before the block ends, because a panic in between drops both:
 
   ```paco
   fn read() -> i64 {
@@ -450,6 +457,15 @@ struct Lexer {
       n                                 // error: `guard` is dropped after this
   }
   ```
+
+  A temporary is dropped at the end of its statement, and keeps its borrows until
+  then: in `log(&text).size() + take(text)`, `text` can't be moved if what `log`
+  returns has such a `drop` (`PACO-E0606`). The temporaries of an `if` or `while`
+  condition are dropped before the body runs. The part of a value that a pattern
+  or a move of one field leaves behind, as `_` and a field it doesn't name do,
+  keeps them until it is dropped too: at the end of the statement for a temporary,
+  at the end of its scope for a variable. A temporary can't store a borrow of one made after it, which is dropped
+  first (`PACO-E0602`).
 
   A value whose drop runs no such method keeps its borrows only while it is used.
 - A borrow taken through another borrow is of what that one points to, not of the
@@ -1068,7 +1084,8 @@ what the function owns, as `return` does.
 Both types carry their combinators in the prelude, written in Paco
 (`stdlib/core/option.paco`, `stdlib/core/result.paco`). Each takes `self`
 except `clone` and `eq`, which take `&self` and need the contents to be `Clone`
-and `Eq`; the closures are plain `fn(..) -> ..` parameters:
+and `Eq`, and `as_ref` and `as_mut`, which lend what is inside; the closures are
+plain `fn(..) -> ..` parameters:
 
 | `Option<T>` | `Result<T, E>` |
 |---|---|
@@ -1084,6 +1101,8 @@ and `Eq`; the closures are plain `fn(..) -> ..` parameters:
 | `or_else(f: fn() -> Option<T>) -> Option<T>` | `or_else(f: fn(E) -> Result<T, F>) -> Result<T, F>` |
 | `filter(f: fn(&T) -> bool) -> Option<T>` | |
 | `is_some_and(f: fn(T) -> bool) -> bool` | |
+| `as_ref(&self) -> Option<&T>`, `as_mut(&mut self) -> Option<&mut T>` | `as_ref(&self) -> Result<&T, &E>`, `as_mut(&mut self) -> Result<&mut T, &mut E>` |
+| `cloned() -> Option<T>` on an `Option<&T>` (`T: Clone`) | |
 
 ```paco
 let port = env_var("PORT").and_then(|s| s.parse_int()).unwrap_or(8080);
@@ -1452,6 +1471,9 @@ no method of that name in its own block or in its block for the trait.
    (`PACO-E0340`). A method that another module adds replaces nothing.
 4. A `where` clause on a default method is checked at each call: `max` of `Iter`, with
    `where Self::Item: Ord`, does not keep an iterator of other items from being an `Iter`.
+   A trait's method may also say what `Self` must be besides: `cloned` of `Iter` has
+   `where Self: Iter<Item = &T>`, which is how it names what the items borrow. Anywhere
+   else, `Self` in a `where` clause is `PACO-E0114`.
 5. `&mut it` is an iterator when `it` is, so a default method that takes `self` can take
    the borrow instead: `(&mut it).take(2)` leaves `it` where the adaptor stopped.
 
@@ -1470,6 +1492,7 @@ takes the iterator and gives another; a consumer walks it.
 | `enumerate(self)` | `EnumerateIter<Self>` | `(i64, Self::Item)`, from 0 |
 | `zip<B: Iter>(self, other: B)` | `ZipIter<Self, B>` | `(Self::Item, B::Item)`; ends with the shorter |
 | `chain<B: Iter<Item = Self::Item>>(self, other: B)` | `ChainIter<Self, B>` | `Self::Item` |
+| `cloned<T: Clone>(self)`, where `Self: Iter<Item = &T>` | `ClonedIter<Self, T>` | `T`, a copy of each item |
 
 | Consumer | Returns |
 |---|---|
@@ -2785,7 +2808,10 @@ ambiguity when reading a fragment of code out of context.
 
 A file binds each name to one module: two imports that would bind the same name,
 such as `use a::util` and `use b::util`, are an error (`PACO-E1006`), and `as`
-gives one of them another name.
+gives one of them another name. An import that names no module is `PACO-E1012`;
+one of a module that moved out of the standard library is `PACO-E0901` or
+`PACO-E0902`. Two modules can't use each other, directly or through others: the
+`use` that closes such a cycle is `PACO-E1013`.
 
 ### The prelude
 
@@ -2987,7 +3013,13 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
   refuses to write output whose re-lexed comments differ from the input's.
 - `paco test` — built-in test runner; `paco test --bench` runs the benchmarks.
 - `paco build` — single binary; `--release` optimizes it and drops its symbols,
-  which `--symbols` keeps (§11). A development build reuses the machine code of
+  which `--symbols` keeps (§11). The executable of a project's root module, the
+  files next to `paco.mod`, takes the last part of the module path; any other
+  program takes the name of its file. `-o <path>` names another. It
+  can't end in `.o` or `.dwarf`, in either case of letters, the endings of the
+  files a build writes beside it. Neither
+  `paco build` nor `paco clean` writes over or deletes a file that has the
+  executable's name and isn't an executable, unless it is empty. A development build reuses the machine code of
   what didn't change from the cache of `paco run`, and gives the same binary as a
   build without it.
 - `paco check` and `paco build` print what they printed before, and do nothing else,
@@ -2995,8 +3027,11 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
 - `paco run [file] [-- args]` — build (cached) and run; same binary as
   `paco build`. The cache is `PACO_CACHE`, else
   `$XDG_CACHE_HOME/paco`, else `~/.cache/paco`.
-- `paco clean [file]` — remove build outputs; `paco clean --cache` empties the
-  build cache.
+- `paco clean [file]` — remove what a build without `-o` writes; it doesn't
+  know where `-o` wrote. `paco clean --cache` empties the build cache.
+- `paco new <name>` — a new project, with a `.gitignore` for the executable of
+  its root module. A program in a subdirectory, or one named with `-o`, needs a
+  rule of its own.
 - `paco guide [topic]` — how to write Paco, for people and coding agents: an overview,
   or one topic. The text (`docs/guide/`) is part of the compiler, so it always
   describes the version that prints it. `paco new` writes an `AGENTS.md` that points
@@ -3034,6 +3069,14 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
 - `--deny-warnings` — `paco check`, `build`, `run` and `test` print the warnings and
   fail when there is one, without making or running a program.
 - `paco --version` — the version the compiler, runtime and stdlib share.
+- `paco update` — for a Paco that the install script (`scripts/install.sh`,
+  `scripts/install.ps1`) installed: installs the latest release, which while there is
+  no final release is the latest release candidate, and removes the one it replaces.
+  `PACO_VERSION` picks a version, an older one included. `--check` installs nothing:
+  it says whether there is a newer release or, with `PACO_VERSION`, whether the
+  version picked is another one. The archive is checked against `SHA256SUMS` and the
+  version changes in one step, so a failed update leaves the one in use. Any other
+  installation is left as it is, and `paco` never looks for a new version on its own.
 - **Decentralized dependencies**: a dependency is the URL of its source repository
   pinned to a version-control tag (semantic versioning). There is no central
   registry. The manifest is `paco.mod` with a lock file; external modules are

@@ -22,7 +22,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 
 /// The version `paco mod migrate` writes into `paco.mod` for any of the three moved
 /// libraries, tagged on each throwaway repo below.
-const LIBRARY_TAG: &str = "v0.1.0-rc.1";
+const LIBRARY_TAG: &str = "v0.1.0-rc.2";
 
 const FAKE_TENSOR_MODULE: &str = r#"
 pub struct ShapeError {
@@ -396,4 +396,51 @@ fn fix_is_idempotent() {
     let manifest_twice = fs::read_to_string(program_dir.join("paco.mod")).unwrap();
     assert_eq!(fixed_once, fixed_twice);
     assert_eq!(manifest_once, manifest_twice);
+}
+
+#[test]
+fn what_migrate_reads_to_type_check_is_not_reported() {
+    let project = tempfile::tempdir().expect("a scratch directory");
+    let write = |name: &str, text: &str| fs::write(project.path().join(name), text).expect("written");
+    write("paco.mod", "module = \"app\"\n");
+    write("main.paco", "module main;\nuse absent;\nuse cycle;\nfn main() {}\n");
+    write("cycle.paco", "module cycle;\nuse cycle;\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_paco"))
+        .args(["mod", "migrate", "--json"])
+        .current_dir(project.path())
+        .output()
+        .expect("paco should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(!stdout.contains("PACO-E1012"), "{stdout}");
+}
+
+#[test]
+fn a_nested_file_that_uses_the_module_of_its_name_is_not_a_cycle() {
+    let repo = throwaway_tensor_repo("nested_repo");
+    let cache_root = scratch::dir("nested_cache");
+    let program_dir = scratch::dir("nested_program");
+    prefetch_library("github.com/pacolang/tensor", &repo, &cache_root, &program_dir);
+    fs::write(program_dir.join("paco.mod"), "module = \"app\"\n").unwrap();
+    fs::write(
+        program_dir.join("shapes.paco"),
+        "use stdlib::numerics;\n\npub fn four() -> numerics::Tensor<f32, 4> {\n    numerics::Tensor<f32, 4>::zeros()\n}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(program_dir.join("tools")).unwrap();
+    fs::write(
+        program_dir.join("tools").join("shapes.paco"),
+        "use shapes;\n\nfn main() {\n    let a = shapes::four();\n    match a.add(&shapes::four()) {\n        Ok(c) => print(c.len()),\n        Err(e) => print(e.axis),\n    }\n}\n",
+    )
+    .unwrap();
+
+    let fix = paco()
+        .args(["mod", "migrate"])
+        .arg(program_dir.join("paco.mod"))
+        .env("PACO_PKG_CACHE", &cache_root)
+        .output()
+        .unwrap();
+    assert!(fix.status.success(), "paco mod migrate failed: {}", String::from_utf8_lossy(&fix.stderr));
+    let fixed = fs::read_to_string(program_dir.join("tools").join("shapes.paco")).unwrap();
+    assert!(fixed.contains("a.checked_add(&shapes::four())"), "{fixed}");
 }

@@ -1,0 +1,9 @@
+error[PACO-E0340] input.paco:8:30: `Range<i64>` does not satisfy `Iter<Item = &T>`, required by `Self` in `Iter::cloned`
+  note: its `Item` is `i64`, not `&T`
+error[PACO-E0314] input.paco:8:30: method `collect` not found for `ClonedIter`
+error[PACO-E0340] input.paco:12:22: `Token` does not satisfy `Clone`, required by `T` in `Iter::cloned`
+  note: it has no method `clone`
+error[PACO-E0314] input.paco:12:22: method `count` not found for `ClonedIter`
+error[PACO-E0340] input.paco:13:31: `Token` does not satisfy `Clone`, required by `T` in `Option::cloned`
+  note: it has no method `clone`
+

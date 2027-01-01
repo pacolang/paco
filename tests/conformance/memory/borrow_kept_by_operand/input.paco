@@ -1,0 +1,42 @@
+module main;
+
+use stdlib::string;
+
+struct Pair { text: &string, len: i64 }
+
+fn take(text: string) -> i64 { text.len() }
+fn drop_all(items: Vec<string>) {}
+fn id(text: &string) -> &string { text }
+fn items(all: &Vec<i64>) -> &Vec<i64> { all }
+fn made() -> string { "a" + "b" }
+fn list() -> Vec<string> { let mut all = Vec::new(); all.push(made()); all }
+
+fn tuple() { let a = made(); let (x, n) = (id(&a), take(a)); print(x); }
+fn literal() { let a = made(); let p = Pair { text: id(&a), len: take(a) }; print(p.text); }
+fn array() { let a = made(); let b = made(); let x = [id(&a), { take(a); &b }]; print(x[0]); }
+fn variant_in_tuple() { let a = made(); let (x, n) = (Some(&a), take(a)); print(x); }
+fn block_in_tuple() {
+    let a = made(); let b = made(); let mut view = &a;
+    let (x, n) = ({ let kept = view; view = &b; kept }, take(a)); print(x);
+}
+fn compared() { let a = made(); let b = made(); print(id(&a) == { take(a); &b }); }
+fn ordered() { let a = made(); let b = made(); print(id(&a) < { take(a); &b }); }
+fn element_of_a_call() { let mut v = Vec::new(); v.push(1); print(items(&v)[{ v.push(2); 0 }]); }
+fn nested_element() {
+    let mut a: Vec<Vec<i64>> = Vec::new();
+    print(a[0][{ a = Vec::new(); 0 }]);
+}
+fn index_moves_the_base() { let a = list(); print(a[{ drop_all(a); 0 }]); }
+fn index_moves_what_it_stores_into() { let mut a = list(); a[{ drop_all(a); 0 }] = made(); }
+
+fn allowed() {
+    let a = made();
+    let mut v = Vec::new();
+    v.push(1);
+    let (x, y) = (&a, &a);
+    let (n, m) = (v[v.len() - 1], v.len());
+    v[v.len() - 1] += v[0];
+    let (equal, moved) = (id(&a) == id(&a), take(a));
+}
+
+fn main() {}

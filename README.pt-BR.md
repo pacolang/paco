@@ -38,10 +38,42 @@ https://github.com/user-attachments/assets/0223c01c-d31e-4775-989f-f757ada706f9
 
 ## Primeiros passos
 
-[Baixe o Paco](https://pacolang.org/#install) para a sua plataforma. Confira o arquivo com `SHA256SUMS`, extraia o pacote e adicione a pasta `bin` ao `PATH`. Mantenha a estrutura das pastas extraídas.
+Instale o Paco no Linux ou no macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | sh
+```
+
+No Windows, no PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1 | iex
+```
+
+O script confere o download com `SHA256SUMS`, instala em `~/.paco` sem `sudo` e mostra a linha que adiciona o Paco ao `PATH`: abra um terminal novo depois de adicionar. A partir da 0.1.0-rc.2, `paco update` instala as versões novas por cima do que o script instalou; uma instalação manual é atualizada à mão. Para o script alterar o `PATH`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | sh -s -- --modify-path
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1))) -ModifyPath
+```
+
+Para instalar uma versão específica:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | PACO_VERSION=v0.1.0-rc.2 sh
+```
+
+```powershell
+$env:PACO_VERSION = 'v0.1.0-rc.2'
+irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1 | iex
+Remove-Item Env:PACO_VERSION
+```
 
 <details>
-<summary>Requisitos e arquivos por plataforma</summary>
+<summary>Requisitos, arquivos por plataforma e instalação manual</summary>
 
 | Plataforma | Final do nome do arquivo | Requisitos |
 | --- | --- | --- |
@@ -53,6 +85,8 @@ https://github.com/user-attachments/assets/0223c01c-d31e-4775-989f-f757ada706f9
 
 A distribuição para Linux inclui o linker e os runtimes das duas arquiteturas. Em x86-64, use `paco build --target aarch64-unknown-linux` para gerar um binário para Arm64.
 
+Para instalar à mão, [baixe o Paco](https://pacolang.org/#install) para a sua plataforma, confira o arquivo com `SHA256SUMS`, extraia o pacote e adicione a pasta `bin` ao `PATH`. Mantenha a estrutura das pastas extraídas.
+
 [Todas as versões e somas de verificação](https://github.com/pacolang/paco/releases)
 
 </details>
@@ -63,7 +97,7 @@ cd hello
 paco run
 ```
 
-Você verá `Hello, world!`. O arquivo `paco.mod` define o módulo e `main.paco` contém seu primeiro programa.
+Você verá `Hello, world!`. O arquivo `paco.mod` define o módulo e `main.paco` contém seu primeiro programa. `paco build --release` grava o executável `hello` (`hello.exe` no Windows) ao lado deles.
 
 ## De onde veio o 14?
 

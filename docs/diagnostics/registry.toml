@@ -866,7 +866,7 @@ bare `Tensor`, or a `tensor::`/`numerics::` path, with no import providing it mo
 so the error suggests the import (and, if `paco.mod` does not declare the dependency yet, the line that \
 does) rather than the compiler's ordinary "type is not supported yet" message."""
 cause = "A file names `Tensor`, bare or through a `tensor::`/`numerics::` path, and no import in that file provides it."
-fix = "Add `use github.com/pacolang/tensor;`; if `paco.mod` does not declare the dependency, add `\"github.com/pacolang/tensor\" = \"v0.1.0-rc.1\"` to its `[dependencies]` and run `paco get`."
+fix = "Add `use github.com/pacolang/tensor;`; if `paco.mod` does not declare the dependency, add `\"github.com/pacolang/tensor\" = \"v0.1.0-rc.2\"` to its `[dependencies]` and run `paco get`."
 spec_ref = "openspec/changes/extract-domain-libraries/specs/compiler/module-loading/spec.md"
 adr_ref = "https://github.com/pacolang/rfcs/blob/main/text/0015-standard-library-scope.md"
 introduced_in = "extract-domain-libraries"
@@ -943,6 +943,30 @@ cause = "A file in a module directory declares a `module` other than the directo
 fix = "Change the `module` line to the module's name, or move the file into the directory of the module it declares."
 spec_ref = "docs/design/spec.md#a-directory-is-a-module"
 introduced_in = "directory-modules"
+status = "active"
+lint = false
+
+[E1012]
+message_template = "cannot find module `{path}`"
+severity = "error"
+explanation = """
+A `use` names a module: a file or a directory of the project, a module of the standard library, or one of a dependency that `paco.mod` declares and `paco get` has fetched. This one names none of them. The message says what was expected."""
+cause = "The path of a `use` is misspelled, the module's file is missing, or its dependency is not declared or not fetched."
+fix = "Correct the path, write the module, or add the dependency to `[dependencies]` in `paco.mod` and run `paco get`."
+spec_ref = "docs/design/spec.md#imports-bind-whole-modules"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E1013]
+message_template = "circular `use` involving `{file}`"
+severity = "error"
+explanation = """
+Two modules use each other, directly or through others, so neither can be read first. The note follows the chain of `use`s back to where it started."""
+cause = "A module uses, directly or through others, a module that uses it."
+fix = "Move what both need into a module that uses neither, or join the two modules."
+spec_ref = "docs/design/spec.md#imports-bind-whole-modules"
+introduced_in = "1.0.0"
 status = "active"
 lint = false
 

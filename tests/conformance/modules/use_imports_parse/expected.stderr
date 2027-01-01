@@ -1,1 +1,2 @@
-cannot find `example.com/team/json`, which this program imports: add it to `[dependencies]` in `paco.mod` and run `paco get`
+error[PACO-E1012] input.paco:2:5: cannot find `example.com/team/json`, which this program imports: add it to `[dependencies]` in `paco.mod` and run `paco get`
+

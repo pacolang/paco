@@ -1,0 +1,26 @@
+module main;
+
+enum Shape {
+    Circle(i64),
+}
+
+struct C {
+    shape: Shape,
+}
+
+methods C {
+    fn bump(&mut self) {
+        let mut f = || {
+            self.shape = Shape::Circle(0);
+        };
+        match self {
+            C { shape } => {}
+        }
+        f();
+    }
+}
+
+fn main() {
+    let mut c = C { shape: Shape::Circle(1) };
+    c.bump();
+}

@@ -545,7 +545,9 @@ two design rules:
   reason about lifetimes from scratch.
 
 The liveness of §12.2 gives a loan the extent it has in Rust's NLL (non-lexical
-lifetimes): it ends at its last use on each path. Additional heuristics go on top
+lifetimes): it ends at its last use on each path. A block's value is stricter
+than in Rust: it can't borrow a temporary made in the block's last expression,
+even when only the call that takes the value uses it. Additional heuristics go on top
 (struct lifetime elision rules, deeper inference through trait objects). Per
 [RFC 0001, ownership and borrowing](https://github.com/pacolang/rfcs/blob/main/text/0001-ownership-and-borrowing.md), the
 escalation order is: explicit checking first, inference heuristics second.

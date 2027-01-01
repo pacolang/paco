@@ -8,6 +8,8 @@ prints it.
 
 ## [Unreleased]
 
+## [0.1.0-rc.2] - 2027-01-01
+
 ### Removed
 
 - `paco doc`, which only said that it wasn't implemented. It is an unknown command now
@@ -15,6 +17,13 @@ prints it.
 
 ### Changed
 
+- `paco mod migrate` and the note of `PACO-E0903` declare `tensor`, `math` and `blas` at
+  `v0.1.0-rc.2`. Their `v0.1.0-rc.1` does not compile with this release, because of the
+  `#[derivative]` change below ([#865](https://github.com/pacolang/paco/issues/865)).
+- **Breaking:** in a project, `paco build` names the executable after the last part of the
+  module path in `paco.mod`, not after the file: `todo` in place of `main`. It no longer
+  writes over a file that has that name and isn't an executable
+  ([#634](https://github.com/pacolang/paco/issues/634)).
 - **Breaking:** `Hash` is `fn hash(&self, seed: u64) -> u64`. A type that writes its own
   passes the seed on: `(self.a.hash(seed), self.b.hash(seed)).hash(seed)`. `Map` and `Set`
   use a seed that is different in each run, so nobody can send keys that make them slow,
@@ -35,9 +44,21 @@ prints it.
   temporaries. `show({ let s = make(); s.name() })` read freed memory and is now
   `PACO-E0601`; only a `let` or a `return` of such a value was an error before
   ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a variable whose `drop` can use a borrow can't borrow a local declared after
+  it, not even until its next assignment. A panic in between ran the `drop` with a local
+  that was gone. It is `PACO-E0602` where the borrow is stored
+  ([#820](https://github.com/pacolang/paco/issues/820)).
 - The temporaries of the last expression of a block, and those of a `return` or a `break`,
   are dropped before the locals of the block. Their `drop` could read a local that was
   gone ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a temporary value whose `drop` can use a borrow keeps it until the end of
+  the statement, when it is dropped. `log(&text).size() + take(text)` and
+  `match log(&text) { _ => take(text) }` read freed memory in that `drop` and are now
+  `PACO-E0606`; read what you need from the value in a statement of its own. What a `_`
+  pattern or a move of one field leaves behind keeps it until it is dropped, too; after a
+  field moved out, all the borrows of the value are kept, the ones that field took with it
+  included
+  ([#819](https://github.com/pacolang/paco/issues/819)).
 - After an edit in the body of a function, `paco build` and `paco run` check and compile
   only that function and the ones that share its machine code file. With 4,000
   functions, a build takes about 210 ms instead of 780
@@ -111,10 +132,21 @@ prints it.
 
 ### Added
 
+- An install script for Linux and macOS and one for Windows. One command puts the latest
+  release in `~/.paco`, after checking it against `SHA256SUMS`, with no `sudo`, and
+  `paco update` installs the releases after that; `paco update --check` only says whether
+  there is one ([#637](https://github.com/pacolang/paco/issues/637)).
 - `task::with_stack(bytes, move || work())` starts a task with a stack of the size the
   program chooses, for work that recurses deeper than the 1 MiB of the others. An overflow
   of the stack of `main` prints a message, where it was a bare segmentation fault
   ([#650](https://github.com/pacolang/paco/issues/650)).
+- `Option` and `Result` have `as_ref` and `as_mut`, an `Option` of a borrow has `cloned`, and
+  so does an iterator of borrows: `words.iter().cloned().collect<Vec<string>>()`. A trait's
+  method may say what `Self` must be, `where Self: Iter<Item = &T>`
+  ([#732](https://github.com/pacolang/paco/issues/732)).
+- `paco build -o <path>` writes the executable where it says, to a name that doesn't end
+  in `.o` or `.dwarf`, and `paco new` writes a `.gitignore` for what `paco build` leaves in the project
+  ([#634](https://github.com/pacolang/paco/issues/634)).
 - `string`, `Map`, `Set` and `StringBuf` have `is_empty`, and `Map` and `Set` have `clear`
   ([#622](https://github.com/pacolang/paco/issues/622)).
 - Everyday methods: `filter_map`, `take_while`, `skip_while` and `sum` on every iterator;
@@ -176,6 +208,18 @@ prints it.
 
 ### Fixed
 
+- An element of a tuple, an array or a struct literal keeps what it borrows while the ones
+  after it run, and so does the left side of a comparison: `(name_of(&user), take(user))`
+  and `items(&all)[{ all.push(1); 0 }]` read freed memory and are now rejected. So is an
+  index that moves the local it indexes, `list[{ take(list); 0 }]`
+  ([#836](https://github.com/pacolang/paco/issues/836)).
+- A call can borrow two temporary values, one of them as `&mut`:
+  `fill(&make(), &mut Log::new())` was `PACO-E0605`, as if they were one value
+  ([#819](https://github.com/pacolang/paco/issues/819)).
+- The right side of `&&` and `||` doesn't always run, and the borrow checker knows it. An
+  assignment there hid what the variable still borrowed, and the program read freed
+  memory. A value moved there is dropped when the side doesn't run
+  ([#818](https://github.com/pacolang/paco/issues/818)).
 - A value can be moved or changed in a branch that returns, breaks or continues, when no
   path from there reaches a use of a borrow of it. It was `PACO-E0606` or `PACO-E0607`
   ([#573](https://github.com/pacolang/paco/issues/573)).
@@ -189,6 +233,10 @@ prints it.
   arguments, and a `&mut self` receiver counts as used after its arguments. `paco check`
   accepted both, and the program read freed memory
   ([#852](https://github.com/pacolang/paco/issues/852)).
+- A `match` in a closure on a captured `let mut` variable, or a field or element of one,
+  binds `&mut`, as the spec says. A closure that only reads the variable this way now
+  borrows it exclusively. A `Copy` value is still copied
+  ([#854](https://github.com/pacolang/paco/issues/854)).
 - A `#[test]` or `#[bench]` function with the wrong signature is reported at the function, in
   its own file. The error pointed into `<paco test main>`, a file the compiler makes
   ([#625](https://github.com/pacolang/paco/issues/625)).
@@ -212,6 +260,8 @@ prints it.
 - When a program and a module it imports have a type of the same name, a method of the
   imported one can't return a borrow unseen: the program compiled and read freed memory
   ([#812](https://github.com/pacolang/paco/issues/812)).
+- A `match` on a place that a closure holds is one `PACO-E0604`, not two
+  ([#855](https://github.com/pacolang/paco/issues/855)).
 - `T::name()`, a call of a static method through a type parameter, is accepted where a type
   is expected, as in the tail of a function that returns `i64`. It was `PACO-E0340`
   ([#845](https://github.com/pacolang/paco/issues/845)).
@@ -220,8 +270,15 @@ prints it.
   ([#816](https://github.com/pacolang/paco/issues/816)).
 - A `comptime` block has the type that its context expects: `const B: u64 = comptime { 3 + 4 };`
   was a type mismatch ([#805](https://github.com/pacolang/paco/issues/805)).
+- A circular `use` is `PACO-E1013`, at the `use` that closes the cycle, with a note that
+  follows it. It had no code and no place
+  ([#856](https://github.com/pacolang/paco/issues/856)).
 - `let x;` is a syntax error. `paco check` accepted it and `paco run` stopped with an internal
   error ([#736](https://github.com/pacolang/paco/issues/736)).
+- A `use` that names no module is the diagnostic `PACO-E1012`, at the path of the import,
+  and each such import of a file is reported. It had no code and no place, showed only the first
+  one, and `--json` counted no error. `use stdlib;` crashed the compiler
+  ([#838](https://github.com/pacolang/paco/issues/838)).
 - A method of a block such as `methods<dim N> Holder<(Cells<N>, f32)>` gets the value of
   `N`. It got `-1` when `N` was only known at run time
   ([#796](https://github.com/pacolang/paco/issues/796)).
@@ -250,6 +307,9 @@ prints it.
   ([#735](https://github.com/pacolang/paco/issues/735)).
 - `T::Nope` is an error (`PACO-E0349`) when no bound of `T` has an associated type `Nope`. The
   parameter took a value of any type ([#729](https://github.com/pacolang/paco/issues/729)).
+- On Windows, a program could stop forever while it waited for a socket with no deadline, in
+  an `accept`, a read or a write. The wait could be lost as it was being asked for
+  ([#857](https://github.com/pacolang/paco/issues/857)).
 - A limit on address space, such as `ulimit -v`, no longer gives an internal compiler
   error: `paco` says how much it needs, and a release build of it needs 128 MiB of stack
   in place of 1 GiB ([#748](https://github.com/pacolang/paco/issues/748)).
@@ -1384,5 +1444,6 @@ Open in the First beta milestone when this release was cut:
 - The TCP API can't report an error: a busy port panics with no location
   ([#189](https://github.com/pacolang/paco/issues/189)).
 
+[0.1.0-rc.2]: https://github.com/pacolang/paco/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/pacolang/paco/releases/tag/v0.1.0-rc.1
 [0.1.0-beta.1]: https://github.com/pacolang/paco/releases/tag/v0.1.0-beta.1

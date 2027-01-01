@@ -72,6 +72,20 @@ pub(crate) struct Bound {
 
 pub(crate) type Bounds = Vec<(String, Vec<Bound>)>;
 
+/// Adds to those that `out` has for `name` each of `bounds` it did not have.
+fn add_bounds(out: &mut Bounds, name: String, bounds: Vec<Bound>) {
+    match out.iter_mut().find(|(param, _)| *param == name) {
+        Some((_, own)) => {
+            for bound in bounds {
+                if !own.contains(&bound) {
+                    own.push(bound);
+                }
+            }
+        }
+        None => out.push((name, bounds)),
+    }
+}
+
 impl Bound {
     pub(crate) fn plain(name: &str) -> Self {
         Self { id: name.to_string(), args: Vec::new(), assoc: Vec::new() }
@@ -512,11 +526,12 @@ impl Program {
         params: impl IntoIterator<Item = &'p ast::GenericParam>,
         env: &HashMap<String, Type>,
     ) -> Bounds {
-        let mut out: Bounds = params
-            .into_iter()
-            .filter(|param| !param.bounds.is_empty())
-            .map(|param| (param.name.clone(), self.resolve_bound_list(&param.bounds, env)))
-            .collect();
+        // A name can appear twice: a default method's `where Self: Bound` adds
+        // to the bound its block has for `Self`.
+        let mut out = Bounds::new();
+        for param in params.into_iter().filter(|param| !param.bounds.is_empty()) {
+            add_bounds(&mut out, param.name.clone(), self.resolve_bound_list(&param.bounds, env));
+        }
         let of_traits: Bounds = out
             .iter()
             .flat_map(|(param, bounds)| bounds.iter().map(move |bound| (param, bound)))
@@ -524,12 +539,7 @@ impl Program {
             .map(|(assoc, bounds)| (assoc.name(), bounds))
             .collect();
         for (name, bounds) in of_traits {
-            match out.iter_mut().find(|(param, _)| *param == name) {
-                Some((_, own)) => {
-                    own.extend(bounds.into_iter().filter(|bound| !own.contains(bound)).collect::<Vec<_>>())
-                }
-                None => out.push((name, bounds)),
-            }
+            add_bounds(&mut out, name, bounds);
         }
         out
     }
@@ -963,6 +973,51 @@ impl Program {
                 self.uncounted.insert((type_name.clone(), method.name.clone()), reason);
             }
             self.insert_attached_signature(&type_name, method, signature, reporter);
+        }
+        if !paco_syntax::defaults::is_default_block(block) {
+            // Once every signature is known: one of them may be what says an
+            // associated type that the block leaves out.
+            for method in &block.methods {
+                self.require_of_self(format!("{type_name}::{}", method.name), info, method);
+            }
+        }
+    }
+
+    /// A call of a trait's method is held to its `where Self: Bound`, whether
+    /// or not the block that defines it repeats it.
+    fn require_of_self(&mut self, key: String, info: &ImplInfo, method: &FnDecl) {
+        let name = ast::base_method_name(&method.name);
+        let Some(declared) = self.trait_info(&info.trait_id) else { return };
+        let Some(bounds) = declared.method_bounds.get(name) else { return };
+        let assoc = |assoc: &str| self.impl_assoc(info, &info.target, assoc, &HashMap::new());
+        let mut env = declared.environment(&info.target, &info.args, &assoc);
+        // The block may give the method's type parameters other names.
+        if let Some(wanted) = declared.method_sigs.get(name) {
+            let is_param = |name: &&String| *name != "Self" && !name.contains("::");
+            let own = ast::generic_names(&method.generics);
+            let pairs: HashMap<&String, &String> =
+                wanted.generics.iter().filter(is_param).zip(own.iter().filter(is_param)).collect();
+            env.extend(pairs.iter().map(|(&wanted, &own)| (wanted.clone(), Type::Generic(own.clone()))));
+            // Their associated types (`T::Item`) follow the new names too.
+            let mut named = Vec::new();
+            for bound in bounds.iter().flat_map(|(_, bounds)| bounds) {
+                let types = bound.args.iter().chain(bound.assoc.iter().map(|(_, ty)| ty));
+                types.for_each(|ty| crate::foreign_generics(ty, &HashMap::new(), &mut named));
+            }
+            env.extend(named.into_iter().filter_map(|projection| {
+                let (param, rest) = projection.split_once("::")?;
+                let own = pairs.get(&param.to_string())?;
+                let renamed = Type::Generic(format!("{own}::{rest}"));
+                Some((projection.clone(), renamed))
+            }));
+        }
+        let of_self: Vec<Bound> = bounds
+            .iter()
+            .filter(|(param, _)| param == "Self")
+            .flat_map(|(_, bounds)| bounds.iter().map(|bound| bound.substituted(&env)))
+            .collect();
+        if !of_self.is_empty() {
+            add_bounds(self.bounds.entry(key).or_default(), "Self".to_string(), of_self);
         }
     }
 

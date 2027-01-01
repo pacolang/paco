@@ -47,10 +47,11 @@ every `paco` block in it.
 ## 3. Project commands
  
 ```
-paco new <name>             create <name>/ with paco.mod, main.paco and an AGENTS.md
+paco new <name>             create <name>/ with paco.mod, main.paco, .gitignore and AGENTS.md
 paco guide [topic]          how to write Paco, as text built into the compiler
 paco run [file] [-- args]   build (cached) + run; same binary as `paco build`
-paco build                  build (dev backend) -> single binary
+paco build [file] [-o path] build (dev backend) -> single binary. Files next to
+                            paco.mod build <module>; any other file, <file>
 paco build --release        build (optimizing backend, no symbols; --symbols keeps them)
 paco build --target=<triple>  cross-compilation
 paco check <file>           parse + types + borrow check, no codegen
@@ -64,6 +65,7 @@ paco rename <symbol> <name> [--write]  rename in the whole project, checked befo
 paco lsp                    language server over stdin/stdout, started by an editor
 paco clean [file]           wipe build artifacts
 paco clean --cache          empty the build cache
+paco update [--check]       install the latest release (--check only says), over a script install
 paco --version              print the version (compiler, runtime and stdlib share it)
 ```
 
@@ -189,6 +191,9 @@ Type, pattern and module errors:
   `paco fmt` fixes it.
 - `PACO-E1006` — two `use` declarations bind one name to different modules; use
   `as`.
+- `PACO-E1012` — a `use` that names no module: a misspelled path, a missing file, or
+  a dependency that isn't declared or fetched.
+- `PACO-E1013` — modules that use each other; move what both need into a third.
 - `PACO-E1011` — a `todo()` in a release build; write the code.
 - `PACO-E1010` — a dependency that uses `extern` or `unsafe` and isn't in the `ffi`
   list of `paco.mod`.

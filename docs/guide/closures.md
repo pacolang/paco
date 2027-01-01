@@ -85,11 +85,13 @@ fn main() {
 - A `move` closure can't change its captures (`PACO-E0307`), or capture a borrow
   (`PACO-E0602`). Keep what it changes in an `Arc<Mutex<T>>`.
 - A closure captures whole variables: one that names `user.name` borrows `user`.
-- A `match` in a closure binds `&mut` when a `&mut` leads to the place, as `self` in a
-  `&mut self` method does, and no `&` is on the way. The closure then borrows the value
-  exclusively, even when it only reads it: using it elsewhere before the closure's last
-  use is `PACO-E0604`. A field or an element of a `Copy` type is still copied, so its
-  parts are values.
+- A `match` in a closure binds `&mut` when the place can be changed, as outside one: a
+  `let mut` variable, or what a `&mut` leads to, such as `self` in a `&mut self` method.
+  The closure then borrows the value exclusively, even when it only reads it: using it
+  elsewhere before the closure's last use is `PACO-E0604`. A variable, field or element
+  of a `Copy` type is still copied, so its parts are values. The closure copies the
+  variable only when the variable itself is `Copy`; otherwise it borrows the whole
+  variable.
 
 ```paco
 module main;

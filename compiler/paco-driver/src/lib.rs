@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
+    io::Read,
     path::{Component, PathBuf},
 };
 
@@ -28,6 +29,7 @@ pub mod safetensors;
 mod scratch;
 mod type_names;
 mod unstable;
+mod update;
 
 pub use deep_stack::with_deep_stack;
 pub use json::{RUN_HAS_NO_JSON, run_json, usage_error};
@@ -92,6 +94,10 @@ pub enum Commands {
         /// Does the work again even when the build cache has the result.
         #[arg(long)]
         no_cache: bool,
+        /// Where to write the executable. In a project its name is the last
+        /// part of the module path in `paco.mod`; elsewhere it is the file's.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
     Check {
         file: PathBuf,
@@ -184,6 +190,13 @@ pub enum Commands {
     Mod {
         #[command(subcommand)]
         command: ModCommands,
+    },
+    /// Installs the latest release of Paco over one that Paco's install
+    /// script installed.
+    Update {
+        /// Only says whether there is a newer version.
+        #[arg(long)]
+        check: bool,
     },
     /// Makes the fixes that `paco check` calls mechanical, until none is left.
     Fix {
@@ -569,7 +582,17 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             }
         }
         Commands::Build {
-            path, release, symbols, target, backend, link, sysroot, search_dir, extra_objects, ..
+            path,
+            release,
+            symbols,
+            target,
+            backend,
+            link,
+            sysroot,
+            search_dir,
+            extra_objects,
+            output,
+            ..
         } => {
             // Without the LLVM backend a plain `--release` builds with Cranelift; an explicit `--backend llvm` fails.
             let cranelift_release = release && backend.is_none() && !cfg!(feature = "llvm");
@@ -579,8 +602,9 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
                 BackendChoice::Cranelift
             });
             let sysroot = sysroot.or_else(|| std::env::var_os("PACO_SYSROOT").map(PathBuf::from));
-            let mut output = build_file(
+            let mut built = build_file(
                 path.unwrap_or_else(|| PathBuf::from("main.paco")),
+                output,
                 BuildOptions {
                     release,
                     symbols,
@@ -593,9 +617,9 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
                 },
             )?;
             if cranelift_release {
-                output.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
+                built.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
             }
-            Ok(output)
+            Ok(built)
         }
         Commands::Check { file, .. } => check_file(file),
         Commands::Explain { code } => {
@@ -625,6 +649,7 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
         Commands::Mod { command: ModCommands::Tidy { path } } => run_mod_tidy(path),
         Commands::Mod { command: ModCommands::Migrate { path } } => run_migrate(path),
         Commands::Fix { path, dry_run } => fixes::run(&path, dry_run),
+        Commands::Update { check } => update::update(check),
     }
 }
 
@@ -1272,7 +1297,7 @@ fn parse_module_dir(
         merged.items.extend(module.items);
         heads.extend(file_heads);
     }
-    if reporter.has_errors() && !analysis::is_running() {
+    if stops_reading(reporter) && !analysis::is_running() {
         return Err(emit(reporter, sources));
     }
     Ok((merged, heads))
@@ -1393,7 +1418,7 @@ fn parse_source(
     let (tokens, comments, bodies) = bodies::lex(path, source_ref, file_id, reporter);
     let is_unreadable = reporter.diagnostics().len() > errors_before;
     let recovers = analysis::is_running();
-    if reporter.has_errors() && !recovers {
+    if stops_reading(reporter) && !recovers {
         return Err(emit(reporter, sources));
     }
     let mut module = if recovers {
@@ -1410,7 +1435,7 @@ fn parse_source(
             "a `///` comment must document an item, field, variant or method",
         ));
     }
-    if reporter.has_errors() && !recovers {
+    if stops_reading(reporter) && !recovers {
         return Err(emit(reporter, sources));
     }
     let heads = qualified_heads(&tokens, &module);
@@ -1477,6 +1502,16 @@ fn discover_used_files(
     let mut resolved: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut on_stack: Vec<OpenFile> = Vec::new();
     let ctx = DiscoveryContext { entry_dir, project, untrusted: Default::default() };
+    // The entry is being read too: a `use` of it closes a cycle. Only a file of
+    // the directory that `use` looks in can be named by one, and `paco mod
+    // migrate` reads the files below it as well.
+    let entry = sources.file_name(entry_module.span.file_id()).map(std::path::Path::new);
+    if let Some(entry) = entry
+        && let Some(name) = entry.file_name()
+        && is_same_directory(entry.parent().unwrap_or(entry_dir), entry_dir)
+    {
+        on_stack.push(OpenFile { path: entry_dir.join(name), dependency: None });
+    }
 
     let uses = discover_uses(entry_module, &ctx, &mut discovered, &mut resolved, &mut on_stack, sources, reporter)?;
     for (dependency, span) in ctx.untrusted.into_inner() {
@@ -1491,6 +1526,13 @@ fn discover_used_files(
     }
     check_unstable(entry_module, &discovered, project, sources, reporter);
     Ok((discovered, uses))
+}
+
+fn is_same_directory(left: &std::path::Path, right: &std::path::Path) -> bool {
+    let real = |path: &std::path::Path| {
+        fs::canonicalize(if path.as_os_str().is_empty() { std::path::Path::new(".") } else { path }).ok()
+    };
+    real(left).is_some_and(|left| Some(left) == real(right))
 }
 
 /// `discover_used_files`, and what can be wrong in the files before any name
@@ -1558,6 +1600,11 @@ fn discover_uses(
             }
             Err(message) => return Err(message),
         };
+        // An import that names no module binds nothing.
+        if path.as_os_str().is_empty() {
+            uses.push(path);
+            continue;
+        }
         let name = module_names::bound_name(decl);
         if bound.insert(name, path.clone()).is_some_and(|other| other != path) {
             reporter.push(
@@ -1570,11 +1617,28 @@ fn discover_uses(
     Ok(uses)
 }
 
+/// The error for a `use` of `file`, which `cycle` starts with and is reading.
+fn circular_use(cycle: &[OpenFile], file: &std::path::Path, span: Span) -> Diagnostic {
+    let name = |path: &std::path::Path| format!("`{}`", path.display());
+    let uses: Vec<String> = cycle.iter().skip(1).map(|open| name(&open.path)).chain([name(file)]).collect();
+    let chain = match uses.as_slice() {
+        [only] if cycle.len() == 1 => format!("{only} uses itself"),
+        _ => format!("{} uses {}", name(file), uses.join(", which uses ")),
+    };
+    Diagnostic::error("PACO-E1013", span, format!("circular `use` involving {}", name(file))).with_note(chain)
+}
+
 /// The path of a `use` line as its file writes it, such as `github.com/pacolang/tensor`.
 fn written_use_path(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> String {
+    use_path_tokens(decl, sources).into_iter().map(|token| token.lexeme).collect()
+}
+
+/// The tokens of the path that `decl` writes, between `use` and `as` or `;`,
+/// placed from the start of the declaration. Comments are not among them.
+fn use_path_tokens(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> Vec<paco_syntax::lex::Token> {
     let text = sources.source(decl.span.file_id()).and_then(|text| text.get(decl.span.start()..decl.span.end()));
-    let written = text.unwrap_or("").trim_start_matches("use").trim_start();
-    written.split(|c: char| c.is_whitespace() || c == ';').next().unwrap_or("").to_string()
+    let tokens = paco_syntax::lex::lex(text.unwrap_or(""), decl.span.file_id(), &mut Reporter::new());
+    tokens.into_iter().skip(1).take_while(|token| !matches!(token.lexeme.as_str(), "as" | ";" | "")).collect()
 }
 
 /// The `use` path to print in a fix suggestion, written the way the user must
@@ -1600,6 +1664,36 @@ fn suggested_use_path(decl: &paco_syntax::ast::UseDecl, ctx: &DiscoveryContext<'
         }
     }
     decl.path.join("/")
+}
+
+/// The code of an import that names no module.
+const NO_MODULE: &str = "PACO-E1012";
+
+/// Whether what was found so far ends the reading of the program's files. An
+/// import that names no module doesn't: the ones after it are read too.
+fn stops_reading(reporter: &Reporter) -> bool {
+    let is_fatal = |found: &Diagnostic| found.severity() == Severity::Error && found.code() != NO_MODULE;
+    reporter.diagnostics().iter().any(is_fatal)
+}
+
+/// The span of the path that `decl` writes, or of the whole of it.
+fn written_path_span(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> Span {
+    let (file, start) = (decl.span.file_id(), decl.span.start());
+    let tokens = use_path_tokens(decl, sources);
+    let ends = tokens.first().zip(tokens.last());
+    ends.map_or(decl.span, |(first, last)| Span::new(file, start + first.span.start(), start + last.span.end()))
+}
+
+/// Reports that `decl` names no module, at the path it writes, and returns the
+/// path that stands for none.
+fn no_such_module(
+    decl: &paco_syntax::ast::UseDecl,
+    sources: &SourceMap,
+    reporter: &mut Reporter,
+    message: String,
+) -> PathBuf {
+    reporter.push(Diagnostic::error(NO_MODULE, written_path_span(decl, sources), message));
+    PathBuf::new()
 }
 
 fn discover_one(
@@ -1633,6 +1727,11 @@ fn discover_one(
         });
         return Ok(core_dir);
     }
+    let is_std = decl.kind == UsePathKind::Plain && use_path[0] == "stdlib";
+    if is_std && use_path.len() == 1 {
+        let message = "cannot find module `stdlib`: name a module of the standard library, such as `stdlib::io`";
+        return Ok(no_such_module(decl, sources, reporter, message.to_string()));
+    }
 
     let module_dir = match decl.kind {
         UsePathKind::Domain => project_module_dir(ctx.project, use_path),
@@ -1650,23 +1749,29 @@ fn discover_one(
         (None, UsePathKind::Domain) => {
             let importer = on_stack.last().and_then(|open| open.dependency.as_deref());
             let written = written_use_path(decl, sources);
-            let (file, dependency) = resolve_domain_use_path(ctx.project, importer, use_path, &written)?;
-            (file, Some(dependency))
+            match resolve_domain_use_path(ctx.project, importer, use_path, &written) {
+                Ok((file, dependency)) => (file, Some(dependency)),
+                Err(message) => return Ok(no_such_module(decl, sources, reporter, message)),
+            }
         }
     };
     if resolved.contains(&file_path) {
         return Ok(file_path);
     }
-    if on_stack.iter().any(|open| open.path == file_path) {
-        return Err(format!("circular `use` involving `{}`", file_path.display()));
+    if let Some(start) = on_stack.iter().position(|open| open.path == file_path) {
+        reporter.push(circular_use(&on_stack[start..], &file_path, written_path_span(decl, sources)));
+        // A running analysis reads the reporter itself.
+        return Err(if analysis::is_running() { String::new() } else { emit(reporter, sources) });
     }
     if !(if module_dir.is_some() { file_path.is_dir() } else { file_path.exists() }) {
-        return Err(format!(
-            "cannot find module `{}`: expected {} at `{}`",
-            suggested_use_path(decl, ctx),
-            if module_dir.is_some() { "a directory" } else { "a file" },
-            file_path.display()
-        ));
+        let name = suggested_use_path(decl, ctx);
+        let expected = if is_std {
+            "the standard library has no such module".to_string()
+        } else {
+            let kind = if module_dir.is_some() { "a directory" } else { "a file" };
+            format!("expected {kind} at `{}`", file_path.display())
+        };
+        return Ok(no_such_module(decl, sources, reporter, format!("cannot find module `{name}`: {expected}")));
     }
 
     on_stack.push(OpenFile { path: file_path.clone(), dependency: dependency.clone() });
@@ -1686,7 +1791,6 @@ fn discover_one(
 
     resolved.insert(file_path.clone());
     let qualifier = use_path.last().expect("use path is never empty").clone();
-    let is_std = decl.kind == UsePathKind::Plain && use_path[0] == "stdlib";
     if is_std || dependency.is_some() {
         reporter.ignore_lints_in(module.span.file_id());
     }
@@ -2132,9 +2236,65 @@ fn load_prelude_from(std_root: &std::path::Path, sources: &mut SourceMap) -> Res
     Ok(Some(Module { name: None, items: merged_items, span: paco_span::Span::new_root(0, 0) }))
 }
 
+/// `binary` with `.<suffix>` after its whole name, so that no file a build
+/// writes next to it is the executable or a file that only shares its stem.
+fn beside(binary: &std::path::Path, suffix: &str) -> PathBuf {
+    let mut path = binary.as_os_str().to_owned();
+    path.push(".");
+    path.push(suffix);
+    PathBuf::from(path)
+}
+
 /// Every path `paco build` writes for the executable `binary`, the last of them.
 fn build_outputs(binary: &std::path::Path) -> [PathBuf; 4] {
-    [binary.with_extension("o"), binary.with_extension("llvm.o"), cache::debug_file(binary), binary.to_path_buf()]
+    [beside(binary, "o"), beside(binary, "llvm.o"), cache::debug_file(binary), binary.to_path_buf()]
+}
+
+/// Whether `path` ends as the files that a build writes beside an executable do,
+/// so that a build could take it for one of them. Some filesystems take `tool.O`
+/// for `tool.o`.
+fn ends_as_a_sidecar(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|extension| ["o", "dwarf"].iter().any(|ending| extension.eq_ignore_ascii_case(ending)))
+}
+
+/// The executable of `file` when `-o` names none. The files next to a
+/// `paco.mod` are one program, which its module names; any other program is
+/// named by its file.
+fn default_executable(file: &std::path::Path) -> PathBuf {
+    let manifest = file.parent().unwrap_or(std::path::Path::new("")).join("paco.mod");
+    // A broken `paco.mod` is the build's to report.
+    let name = manifest::Manifest::read(&manifest)
+        .ok()
+        .and_then(|manifest| manifest.module.rsplit('/').next().map(str::to_string))
+        // What `paco mod init` takes, so a name can't leave the directory.
+        .filter(|name| name.split('.').all(is_identifier));
+    match name {
+        Some(name) => file.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
+        None => file.with_extension(std::env::consts::EXE_EXTENSION),
+    }
+}
+
+/// Whether `path` is there and is not something a build made, so `paco build`
+/// must not replace it and `paco clean` must not delete it.
+fn is_not_an_executable(path: &std::path::Path) -> bool {
+    // ELF, the two Mach-O forms a target of ours has, a universal binary and PE.
+    const STARTS: [&[u8]; 5] =
+        [b"\x7fELF", &[0xcf, 0xfa, 0xed, 0xfe], &[0xce, 0xfa, 0xed, 0xfe], &[0xca, 0xfe, 0xba, 0xbe], b"MZ"];
+    let Ok(metadata) = fs::metadata(path) else { return false };
+    // A directory, a pipe or a device is no program, and opening a pipe waits for a writer.
+    if !metadata.is_file() {
+        return true;
+    }
+    let mut start = Vec::new();
+    // A file that can't be read may be anything, and an empty one has nothing to lose.
+    match fs::File::open(path).and_then(|file| file.take(64).read_to_end(&mut start)) {
+        Ok(_) => {
+            // The header of a program has zero bytes, which text that begins the same way doesn't.
+            let program = start.contains(&0) && STARTS.iter().any(|magic| start.starts_with(magic));
+            !start.is_empty() && !program
+        }
+        Err(_) => true,
+    }
 }
 
 /// Whether both paths reach one existing file, whatever they are spelled like.
@@ -2142,19 +2302,52 @@ fn is_same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-fn build_file(file: PathBuf, options: BuildOptions) -> Result<DriverOutput, String> {
-    let output = file.with_extension(std::env::consts::EXE_EXTENSION);
+fn build_file(file: PathBuf, output: Option<PathBuf>, options: BuildOptions) -> Result<DriverOutput, String> {
+    let output = output.unwrap_or_else(|| default_executable(&file));
+    // The objects of a build end in `.o`, and how many there are is only known later.
+    if file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("o")) {
+        return Err(format!(
+            "`paco build` writes objects ending in `.o`, and could write over the source `{}`; \
+             rename it to end in `.paco`",
+            file.display()
+        ));
+    }
+    // Before the checks below: `new/../main.paco` names the source only once `new` exists.
+    if let Some(dir) = output.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|error| format!("failed to create `{}`: {error}", dir.display()))?;
+    }
     if build_outputs(&output).iter().any(|path| is_same_file(path, &file)) {
         return Err(format!(
-            "`paco build` would write over the source `{}`; rename it to end in `.paco`",
+            "`paco build` would write over the source `{}`; rename it to end in `.paco`, \
+             or choose another executable with `-o`",
             file.display()
+        ));
+    }
+    // A later build of another name would replace or delete an executable named like that.
+    if ends_as_a_sidecar(&output) {
+        return Err(format!(
+            "`paco build` writes files ending in `.o` and `.dwarf` beside an executable, so the executable \
+             can't end in either: `{}`; choose another name with `-o`",
+            output.display()
+        ));
+    }
+    if is_not_an_executable(&output) {
+        let what = if output.is_dir() { "is a directory" } else { "is not an executable" };
+        return Err(format!(
+            "`{}` {what}, so `paco build` does not write over it; choose another executable with `-o`",
+            output.display()
         ));
     }
     let key = build_key(&options);
     let plan_key = key.clone();
     let built = reported(
         &file,
-        || key,
+        || {
+            // The same build to another file still has that file to write.
+            let mut key = key;
+            key.settings.push(format!("output {:?}", absolute(&output)));
+            key
+        },
         || {
             let compiled = compile_again(&file, &options, &output, build_cache().as_ref(), &plan_key);
             let Compilation { stdout, stderr, mut inputs, links_more } = match compiled {
@@ -2671,7 +2864,7 @@ fn write_object_files<'a>(
     }
     let object = llvm_object(externs.to_vec(), program.layouts, program.sources, program.bodies, program.target);
     let mut files = ObjectFiles::default();
-    files.write(program.output.with_extension("o"), &object.map_err(|error| format!("codegen error: {error}"))?)?;
+    files.write(beside(program.output, "o"), &object.map_err(|error| format!("codegen error: {error}"))?)?;
     Ok(files)
 }
 
@@ -2751,11 +2944,11 @@ fn write_groups<'a>(
     for (group, (object, _)) in functions {
         match object {
             GroupObject::Cached(path) => files.all.push(path),
-            GroupObject::New(bytes) => files.write(output.with_extension(format!("{group}.o")), &bytes)?,
+            GroupObject::New(bytes) => files.write(beside(output, &format!("{group}.o")), &bytes)?,
         }
     }
     let (positions, lines) = positions.map_err(failed)?;
-    files.write(output.with_extension("o"), &positions)?;
+    files.write(beside(output, "o"), &positions)?;
     files.lines = lines;
     if let Some(cache) = &cache
         && generated > 0
@@ -3879,7 +4072,8 @@ fn clean(path: Option<PathBuf>, cache: bool) -> Result<DriverOutput, String> {
         }
     } else {
         let source = path.unwrap_or_else(|| PathBuf::from("main.paco"));
-        let outputs = build_outputs(&source.with_extension(std::env::consts::EXE_EXTENSION));
+        let binary = default_executable(&source);
+        let outputs = build_outputs(&binary);
         if outputs.iter().any(|output| is_same_file(output, &source)) {
             return Err(format!(
                 "`paco clean` would delete `{}` itself; give it the source file, such as `main.paco`",
@@ -3887,6 +4081,11 @@ fn clean(path: Option<PathBuf>, cache: bool) -> Result<DriverOutput, String> {
             ));
         }
         for output in outputs {
+            // A file of the user's that has the name of the program stays, and so
+            // does one with a name that no build gives an executable.
+            if output == binary && (ends_as_a_sidecar(&output) || is_not_an_executable(&output)) {
+                continue;
+            }
             match fs::remove_file(&output) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     return Err(format!("failed to remove `{}`: {error}", output.display()));
@@ -3966,8 +4165,8 @@ fn push_dependency(module: &str, version: Option<&str>, action: &str) {
 }
 
 /// `paco new`: `<name>/` with the `paco.mod` `paco mod init <name>` writes
-/// a `main.paco` declaring `module <name>` (AGENTS.md's file layout), and an
-/// `AGENTS.md` that sends a coding agent to `paco guide`.
+/// a `main.paco` declaring `module <name>` (AGENTS.md's file layout), a
+/// `.gitignore`, and an `AGENTS.md` that sends a coding agent to `paco guide`.
 fn run_new(name: &str) -> Result<DriverOutput, String> {
     if !is_identifier(name) {
         return Err(format!(
@@ -3986,6 +4185,9 @@ fn run_new(name: &str) -> Result<DriverOutput, String> {
     let main_path = dir.join("main.paco");
     fs::write(&main_path, format!("module {name};\n\nfn main() {{\n    print(\"Hello, world!\")\n}}\n"))
         .map_err(|error| format!("failed to write `{}`: {error}", main_path.display()))?;
+    let ignored_path = dir.join(".gitignore");
+    fs::write(&ignored_path, ignored_files(name))
+        .map_err(|error| format!("failed to write `{}`: {error}", ignored_path.display()))?;
     let agents_path = dir.join("AGENTS.md");
     fs::write(&agents_path, guide::PROJECT_AGENTS)
         .map_err(|error| format!("failed to write `{}`: {error}", agents_path.display()))?;
@@ -3993,6 +4195,12 @@ fn run_new(name: &str) -> Result<DriverOutput, String> {
         stdout: format!("created `{name}`; run it with `cd {name}` and `paco run`\n"),
         stderr: String::new(),
     })
+}
+
+/// The `.gitignore` of a new project: what `paco build` writes there.
+fn ignored_files(name: &str) -> String {
+    // A module in a directory of the same name is source, not the executable.
+    format!("# What `paco build` writes.\n/{name}\n!/{name}/\n/{name}.exe\n*.o\n/{name}.dwarf\n/{name}.exe.dwarf\n")
 }
 
 /// `paco mod init`: `paco.mod` in the current directory, never over an existing one.
@@ -4158,7 +4366,7 @@ fn collect_domain_use_paths(dir: &std::path::Path, out: &mut Vec<(Vec<String>, S
 /// The version `paco mod migrate` declares when it adds one of the three moved
 /// libraries as a dependency: the first tag an official library gets
 /// (docs/ecosystem.md, "Versioning").
-const LIBRARY_DEFAULT_VERSION: &str = "v0.1.0-rc.1";
+const LIBRARY_DEFAULT_VERSION: &str = "v0.1.0-rc.2";
 
 /// `paco mod migrate`: rewrites every `use` of a module that left `stdlib` to its
 /// library, keeping an `as` alias, and the `numerics::` qualifier to `tensor::`;
@@ -4393,11 +4601,15 @@ fn fix_tensor_calls(
     sources.place(place_module(&mut module));
     let prelude = load_prelude(&mut sources).ok().flatten();
     let Some(loaded_project) = project else { return Ok(false) };
-    let Ok((discovered, _)) =
-        discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut Reporter::new())
-    else {
+    let mut found = Reporter::new();
+    // A probe: what is wrong with the program is for `paco check` to say.
+    let said = json::mark();
+    let read = discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut found);
+    json::rewind(said);
+    let Ok((discovered, _)) = read else { return Ok(false) };
+    if found.diagnostics().iter().any(|diagnostic| diagnostic.code() == NO_MODULE) {
         return Ok(false);
-    };
+    }
     let mut imports = visible_imports(&module, &discovered);
     if let Some(prelude_module) = &prelude {
         imports.push((String::new(), prelude_module));
@@ -5266,7 +5478,7 @@ mod domain_resolution_tests {
             diagnostic.primary().message
         );
         assert!(
-            diagnostic.notes().iter().any(|note| note.contains("\"github.com/pacolang/tensor\" = \"v0.1.0-rc.1\"")),
+            diagnostic.notes().iter().any(|note| note.contains("\"github.com/pacolang/tensor\" = \"v0.1.0-rc.2\"")),
             "{:?}",
             diagnostic.notes()
         );

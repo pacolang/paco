@@ -109,6 +109,12 @@ pub trait Iter {
         MappedIter { source: self, f: f }
     }
 
+    /// A copy of each item of an iterator over borrows:
+    /// `words.iter().cloned().collect<Vec<string>>()`.
+    fn cloned<T: Clone>(self) -> ClonedIter<Self, T> where Self: Iter<Item = &T> {
+        ClonedIter { source: self }
+    }
+
     /// The items for which `f` is true.
     fn filter(self, f: fn(&Self::Item) -> bool) -> FilterIter<Self, Self::Item> {
         FilterIter { source: self, f: f }

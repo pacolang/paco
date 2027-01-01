@@ -1,0 +1,14 @@
+error[PACO-E0607] input.paco:14:5: cannot assign to `text` while it is borrowed
+  note at input.paco:12:63: first borrow is here
+  note at input.paco:14:26: borrow is still used here
+error[PACO-E0607] input.paco:19:5: cannot assign to `text` while it is borrowed
+  note at input.paco:17:63: first borrow is here
+  note at input.paco:19:26: borrow is still used here
+error[PACO-E0501] input.paco:24:11: use of moved value `text`
+  note at input.paco:23:24: value moved here
+error[PACO-E0501] input.paco:29:11: use of moved value `text`
+  note at input.paco:27:40: value moved here
+error[PACO-E0607] input.paco:34:5: cannot assign to `text` while it is borrowed
+  note at input.paco:33:27: first borrow is here
+  note at input.paco:34:26: borrow is still used here
+

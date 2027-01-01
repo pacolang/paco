@@ -73,10 +73,10 @@ error[PACO-E0602] input.paco:247:18: borrow of local `inner` is stored in `view`
   note at input.paco:251:9: `inner` is dropped here
 error[PACO-E0602] input.paco:259:18: borrow of local `inner` is stored in `view`, which outlives it; `inner` is dropped at the end of this scope
   note at input.paco:263:9: `inner` is dropped here
-error[PACO-E0602] input.paco:269:14: borrow of local `inner` is stored in `log`, which outlives it; `inner` is dropped at the end of this scope
-  note at input.paco:273:5: `inner` is dropped here
-error[PACO-E0602] input.paco:278:14: borrow of local `inner` is stored in `log`, which outlives it; `inner` is dropped at the end of this scope
-  note at input.paco:283:5: `inner` is dropped here
+error[PACO-E0602] input.paco:271:27: borrow of local `inner` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `inner` before `log`
+error[PACO-E0602] input.paco:280:27: borrow of local `inner` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `inner` before `log`
 error[PACO-E0602] input.paco:291:23: borrow of local `later` is stored in `log`, which is dropped after it
   note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
 error[PACO-E0606] input.paco:307:15: cannot move `text` while it is borrowed

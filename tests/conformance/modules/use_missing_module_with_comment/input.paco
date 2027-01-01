@@ -1,0 +1,5 @@
+module main;
+
+use /* not written yet */ absent as t;
+
+fn main() {}

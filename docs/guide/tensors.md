@@ -5,7 +5,7 @@ any type that is written for it, and `Tensor` is in a library:
 
 ```toml
 [dependencies]
-"github.com/pacolang/tensor" = "v0.1.0-rc.1"
+"github.com/pacolang/tensor" = "v0.1.0-rc.2"
 ```
 
 After `paco get`, `use github.com/pacolang/tensor;` gives `tensor::Tensor<f32, 28, 28>`.

@@ -6,7 +6,17 @@
 hello/
   paco.mod         module = "hello"
   main.paco        module hello;
+  .gitignore       keeps what `paco build` writes out of git
+  AGENTS.md        sends a coding agent to `paco guide`
 ```
+
+`paco build` writes the executable next to `paco.mod`, named after the last part of the
+module path: `hello`, also for `module = "example.com/team/hello"`. Outside a project,
+and for a program in a subdirectory, it has the name of the file. `-o <path>` chooses
+another, which can't end in `.o` or `.dwarf`, the endings of the files a build writes
+beside it. The `.gitignore` names only the executable of the root module, as `paco new`
+called it, and its `.dwarf` file of backtrace lines: add the same rules for a program in a
+subdirectory or one named with `-o`, and edit them when you rename the module.
 
 A directory is a module, and all its `.paco` files share one namespace. Every file
 starts with `module <directory>`, then its `use` lines, then its items. The root
@@ -38,8 +48,10 @@ A single file outside a project is a module by itself, and `use geo;` in it load
 
 An import binds the module, and each use of it is qualified. You can't import one name
 or all of them. A file imports what it uses, even when another file of its module
-already does. Two modules can't import each other. Two imports that end in
-the same name need an `as` (`PACO-E1006`).
+already does. Two modules can't import each other (`PACO-E1013`). Two imports that end in
+the same name need an `as` (`PACO-E1006`). An
+import that names no module is `PACO-E1012`; one of a module that moved out of the
+standard library is `PACO-E0901` or `PACO-E0902`.
 
 ## Visibility
 
@@ -139,8 +151,9 @@ That lets the dependency run native code. If you are an agent, ask before adding
 | `github.com/pacolang/math` | matrices and data frames, built on `tensor` |
 | `github.com/pacolang/blas` | the system's BLAS, for `tensor`; it needs a line in `ffi` |
 
-All of them have the tag `v0.1.0-rc.1`. Later tags are on the releases page of each
-repository, and its `README.md` shows how to use it.
+`tensor`, `math` and `blas` are at `v0.1.0-rc.2`, and the others at `v0.1.0-rc.1`.
+Later tags are on the releases page of each repository, and its `README.md` shows how
+to use it.
 
 ```toml
 [dependencies]

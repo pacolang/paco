@@ -1,0 +1,17 @@
+error[PACO-E0602] input.paco:20:27: borrow of local `inner` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `inner` before `log`
+error[PACO-E0602] input.paco:29:23: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+error[PACO-E0602] input.paco:37:16: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+error[PACO-E0602] input.paco:44:14: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+error[PACO-E0602] input.paco:51:20: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+error[PACO-E0602] input.paco:58:44: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+error[PACO-E0602] input.paco:66:27: borrow of local `inner` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `inner` before `log`
+error[PACO-E0602] input.paco:74:23: borrow of local `later` is stored in `log`, which is dropped after it
+  note: the `drop` of `log` may use the borrow, and locals are dropped last declared first; declare `later` before `log`
+
