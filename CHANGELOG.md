@@ -235,7 +235,7 @@ prints it.
   ([#852](https://github.com/pacolang/paco/issues/852)).
 - A `match` in a closure on a captured `let mut` variable, or a field or element of one,
   binds `&mut`, as the spec says. A closure that only reads the variable this way now
-  borrows it exclusively
+  borrows it exclusively. A `Copy` value is still copied
   ([#854](https://github.com/pacolang/paco/issues/854)).
 - A `#[test]` or `#[bench]` function with the wrong signature is reported at the function, in
   its own file. The error pointed into `<paco test main>`, a file the compiler makes
@@ -260,6 +260,8 @@ prints it.
 - When a program and a module it imports have a type of the same name, a method of the
   imported one can't return a borrow unseen: the program compiled and read freed memory
   ([#812](https://github.com/pacolang/paco/issues/812)).
+- A `match` on a place that a closure holds is one `PACO-E0604`, not two
+  ([#855](https://github.com/pacolang/paco/issues/855)).
 - `T::name()`, a call of a static method through a type parameter, is accepted where a type
   is expected, as in the tail of a function that returns `i64`. It was `PACO-E0340`
   ([#845](https://github.com/pacolang/paco/issues/845)).

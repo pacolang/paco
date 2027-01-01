@@ -1502,9 +1502,14 @@ fn discover_used_files(
     let mut resolved: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut on_stack: Vec<OpenFile> = Vec::new();
     let ctx = DiscoveryContext { entry_dir, project, untrusted: Default::default() };
-    // The entry is being read too: a `use` of it closes a cycle.
-    let name = sources.file_name(entry_module.span.file_id()).and_then(|name| std::path::Path::new(name).file_name());
-    if let Some(name) = name {
+    // The entry is being read too: a `use` of it closes a cycle. Only a file of
+    // the directory that `use` looks in can be named by one, and `paco mod
+    // migrate` reads the files below it as well.
+    let entry = sources.file_name(entry_module.span.file_id()).map(std::path::Path::new);
+    if let Some(entry) = entry
+        && let Some(name) = entry.file_name()
+        && is_same_directory(entry.parent().unwrap_or(entry_dir), entry_dir)
+    {
         on_stack.push(OpenFile { path: entry_dir.join(name), dependency: None });
     }
 
@@ -1521,6 +1526,13 @@ fn discover_used_files(
     }
     check_unstable(entry_module, &discovered, project, sources, reporter);
     Ok((discovered, uses))
+}
+
+fn is_same_directory(left: &std::path::Path, right: &std::path::Path) -> bool {
+    let real = |path: &std::path::Path| {
+        fs::canonicalize(if path.as_os_str().is_empty() { std::path::Path::new(".") } else { path }).ok()
+    };
+    real(left).is_some_and(|left| Some(left) == real(right))
 }
 
 /// `discover_used_files`, and what can be wrong in the files before any name
@@ -1618,14 +1630,15 @@ fn circular_use(cycle: &[OpenFile], file: &std::path::Path, span: Span) -> Diagn
 
 /// The path of a `use` line as its file writes it, such as `github.com/pacolang/tensor`.
 fn written_use_path(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> String {
-    let text = sources.source(decl.span.file_id()).and_then(|text| text.get(decl.span.start()..decl.span.end()));
-    let written = after_use(text.unwrap_or(""));
-    written.split(|c: char| c.is_whitespace() || c == ';').next().unwrap_or("").to_string()
+    use_path_tokens(decl, sources).into_iter().map(|token| token.lexeme).collect()
 }
 
-/// What a `use` line writes after its keyword.
-fn after_use(line: &str) -> &str {
-    line.trim_start_matches("use").trim_start()
+/// The tokens of the path that `decl` writes, between `use` and `as` or `;`,
+/// placed from the start of the declaration. Comments are not among them.
+fn use_path_tokens(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> Vec<paco_syntax::lex::Token> {
+    let text = sources.source(decl.span.file_id()).and_then(|text| text.get(decl.span.start()..decl.span.end()));
+    let tokens = paco_syntax::lex::lex(text.unwrap_or(""), decl.span.file_id(), &mut Reporter::new());
+    tokens.into_iter().skip(1).take_while(|token| !matches!(token.lexeme.as_str(), "as" | ";" | "")).collect()
 }
 
 /// The `use` path to print in a fix suggestion, written the way the user must
@@ -1665,10 +1678,10 @@ fn stops_reading(reporter: &Reporter) -> bool {
 
 /// The span of the path that `decl` writes, or of the whole of it.
 fn written_path_span(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> Span {
-    let (file, start, end) = (decl.span.file_id(), decl.span.start(), decl.span.end());
-    let written = written_use_path(decl, sources);
-    let at = sources.source(file).and_then(|text| text.get(start..end)).map(|line| line.len() - after_use(line).len());
-    at.map_or(decl.span, |at| Span::new(file, start + at, start + at + written.len()))
+    let (file, start) = (decl.span.file_id(), decl.span.start());
+    let tokens = use_path_tokens(decl, sources);
+    let ends = tokens.first().zip(tokens.last());
+    ends.map_or(decl.span, |(first, last)| Span::new(file, start + first.span.start(), start + last.span.end()))
 }
 
 /// Reports that `decl` names no module, at the path it writes, and returns the

@@ -414,3 +414,33 @@ fn what_migrate_reads_to_type_check_is_not_reported() {
     assert!(output.status.success(), "{stdout}");
     assert!(!stdout.contains("PACO-E1012"), "{stdout}");
 }
+
+#[test]
+fn a_nested_file_that_uses_the_module_of_its_name_is_not_a_cycle() {
+    let repo = throwaway_tensor_repo("nested_repo");
+    let cache_root = scratch::dir("nested_cache");
+    let program_dir = scratch::dir("nested_program");
+    prefetch_library("github.com/pacolang/tensor", &repo, &cache_root, &program_dir);
+    fs::write(program_dir.join("paco.mod"), "module = \"app\"\n").unwrap();
+    fs::write(
+        program_dir.join("shapes.paco"),
+        "use stdlib::numerics;\n\npub fn four() -> numerics::Tensor<f32, 4> {\n    numerics::Tensor<f32, 4>::zeros()\n}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(program_dir.join("tools")).unwrap();
+    fs::write(
+        program_dir.join("tools").join("shapes.paco"),
+        "use shapes;\n\nfn main() {\n    let a = shapes::four();\n    match a.add(&shapes::four()) {\n        Ok(c) => print(c.len()),\n        Err(e) => print(e.axis),\n    }\n}\n",
+    )
+    .unwrap();
+
+    let fix = paco()
+        .args(["mod", "migrate"])
+        .arg(program_dir.join("paco.mod"))
+        .env("PACO_PKG_CACHE", &cache_root)
+        .output()
+        .unwrap();
+    assert!(fix.status.success(), "paco mod migrate failed: {}", String::from_utf8_lossy(&fix.stderr));
+    let fixed = fs::read_to_string(program_dir.join("tools").join("shapes.paco")).unwrap();
+    assert!(fixed.contains("a.checked_add(&shapes::four())"), "{fixed}");
+}
