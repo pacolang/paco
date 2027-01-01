@@ -627,12 +627,16 @@ fn completion_in_a_program_of_4000_functions_is_fast() {
     // a machine under load gets more rounds.
     let mut is_fast = false;
     for round in 1..=20 {
+        // The analysis of a file that opens starts at once. The one after an edit
+        // may start before this thread knows that the completion is done.
+        let start = Instant::now();
+        client.open(&main, &source.replace('|', ""));
+        client.diagnostics(&main);
+        whole = whole.min(start.elapsed());
         let start = Instant::now();
         assert_eq!(labels(&offered(&mut client, &main, &source)), ["sum", "x", "y"]);
         completion = completion.min(start.elapsed());
-        let start = Instant::now();
         client.diagnostics(&main);
-        whole = whole.min(start.elapsed());
         is_fast =
             if cfg!(debug_assertions) { completion * 3 < whole * 2 } else { completion < Duration::from_millis(300) };
         if round >= 3 && is_fast {
