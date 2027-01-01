@@ -995,8 +995,21 @@ impl Program {
         if let Some(wanted) = declared.method_sigs.get(name) {
             let is_param = |name: &&String| *name != "Self" && !name.contains("::");
             let own = ast::generic_names(&method.generics);
-            let pairs = wanted.generics.iter().filter(is_param).zip(own.iter().filter(is_param));
-            env.extend(pairs.map(|(wanted, own)| (wanted.clone(), Type::Generic(own.clone()))));
+            let pairs: HashMap<&String, &String> =
+                wanted.generics.iter().filter(is_param).zip(own.iter().filter(is_param)).collect();
+            env.extend(pairs.iter().map(|(&wanted, &own)| (wanted.clone(), Type::Generic(own.clone()))));
+            // Their associated types (`T::Item`) follow the new names too.
+            let mut named = Vec::new();
+            for bound in bounds.iter().flat_map(|(_, bounds)| bounds) {
+                let types = bound.args.iter().chain(bound.assoc.iter().map(|(_, ty)| ty));
+                types.for_each(|ty| crate::foreign_generics(ty, &HashMap::new(), &mut named));
+            }
+            env.extend(named.into_iter().filter_map(|projection| {
+                let (param, rest) = projection.split_once("::")?;
+                let own = pairs.get(&param.to_string())?;
+                let renamed = Type::Generic(format!("{own}::{rest}"));
+                Some((projection.clone(), renamed))
+            }));
         }
         let of_self: Vec<Bound> = bounds
             .iter()

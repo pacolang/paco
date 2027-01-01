@@ -1,0 +1,39 @@
+module main;
+
+// The block renames `T`, and the inherited `where Self:` bound names `T::Item`.
+
+trait Supports<T> {}
+
+trait Holder {
+    type Item;
+
+    fn unused(&self) -> i64;
+}
+
+trait Getter {
+    fn first<T: Holder>(value: T) -> i64 where Self: Supports<T::Item>;
+}
+
+struct Num {}
+
+methods Num: Holder {
+    type Item = i64;
+
+    fn unused(&self) -> i64 {
+        0
+    }
+}
+
+struct Full {}
+
+methods Full: Supports<i64> {}
+
+methods Full: Getter {
+    fn first<U: Holder>(value: U) -> i64 {
+        7
+    }
+}
+
+fn main() {
+    print(Full::first(Num {}));
+}
