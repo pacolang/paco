@@ -63,11 +63,11 @@ curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.
 Para instalar una versión determinada:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | PACO_VERSION=v0.1.0-rc.1 sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | PACO_VERSION=v0.1.0-rc.2 sh
 ```
 
 ```powershell
-$env:PACO_VERSION = 'v0.1.0-rc.1'
+$env:PACO_VERSION = 'v0.1.0-rc.2'
 irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1 | iex
 Remove-Item Env:PACO_VERSION
 ```

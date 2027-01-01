@@ -4352,7 +4352,7 @@ fn collect_domain_use_paths(dir: &std::path::Path, out: &mut Vec<(Vec<String>, S
 /// The version `paco mod migrate` declares when it adds one of the three moved
 /// libraries as a dependency: the first tag an official library gets
 /// (docs/ecosystem.md, "Versioning").
-const LIBRARY_DEFAULT_VERSION: &str = "v0.1.0-rc.1";
+const LIBRARY_DEFAULT_VERSION: &str = "v0.1.0-rc.2";
 
 /// `paco mod migrate`: rewrites every `use` of a module that left `stdlib` to its
 /// library, keeping an `as` alias, and the `numerics::` qualifier to `tensor::`;
@@ -5464,7 +5464,7 @@ mod domain_resolution_tests {
             diagnostic.primary().message
         );
         assert!(
-            diagnostic.notes().iter().any(|note| note.contains("\"github.com/pacolang/tensor\" = \"v0.1.0-rc.1\"")),
+            diagnostic.notes().iter().any(|note| note.contains("\"github.com/pacolang/tensor\" = \"v0.1.0-rc.2\"")),
             "{:?}",
             diagnostic.notes()
         );

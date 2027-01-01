@@ -151,8 +151,9 @@ That lets the dependency run native code. If you are an agent, ask before adding
 | `github.com/pacolang/math` | matrices and data frames, built on `tensor` |
 | `github.com/pacolang/blas` | the system's BLAS, for `tensor`; it needs a line in `ffi` |
 
-All of them have the tag `v0.1.0-rc.1`. Later tags are on the releases page of each
-repository, and its `README.md` shows how to use it.
+`tensor`, `math` and `blas` are at `v0.1.0-rc.2`, and the others at `v0.1.0-rc.1`.
+Later tags are on the releases page of each repository, and its `README.md` shows how
+to use it.
 
 ```toml
 [dependencies]

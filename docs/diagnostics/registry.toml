@@ -866,7 +866,7 @@ bare `Tensor`, or a `tensor::`/`numerics::` path, with no import providing it mo
 so the error suggests the import (and, if `paco.mod` does not declare the dependency yet, the line that \
 does) rather than the compiler's ordinary "type is not supported yet" message."""
 cause = "A file names `Tensor`, bare or through a `tensor::`/`numerics::` path, and no import in that file provides it."
-fix = "Add `use github.com/pacolang/tensor;`; if `paco.mod` does not declare the dependency, add `\"github.com/pacolang/tensor\" = \"v0.1.0-rc.1\"` to its `[dependencies]` and run `paco get`."
+fix = "Add `use github.com/pacolang/tensor;`; if `paco.mod` does not declare the dependency, add `\"github.com/pacolang/tensor\" = \"v0.1.0-rc.2\"` to its `[dependencies]` and run `paco get`."
 spec_ref = "openspec/changes/extract-domain-libraries/specs/compiler/module-loading/spec.md"
 adr_ref = "https://github.com/pacolang/rfcs/blob/main/text/0015-standard-library-scope.md"
 introduced_in = "extract-domain-libraries"

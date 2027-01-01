@@ -22,7 +22,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 
 /// The version `paco mod migrate` writes into `paco.mod` for any of the three moved
 /// libraries, tagged on each throwaway repo below.
-const LIBRARY_TAG: &str = "v0.1.0-rc.1";
+const LIBRARY_TAG: &str = "v0.1.0-rc.2";
 
 const FAKE_TENSOR_MODULE: &str = r#"
 pub struct ShapeError {

@@ -8,6 +8,8 @@ prints it.
 
 ## [Unreleased]
 
+## [0.1.0-rc.2] - 2027-01-01
+
 ### Removed
 
 - `paco doc`, which only said that it wasn't implemented. It is an unknown command now
@@ -15,6 +17,9 @@ prints it.
 
 ### Changed
 
+- `paco mod migrate` and the note of `PACO-E0903` declare `tensor`, `math` and `blas` at
+  `v0.1.0-rc.2`. Their `v0.1.0-rc.1` does not compile with this release, because of the
+  `#[derivative]` change below ([#865](https://github.com/pacolang/paco/issues/865)).
 - **Breaking:** in a project, `paco build` names the executable after the last part of the
   module path in `paco.mod`, not after the file: `todo` in place of `main`. It no longer
   writes over a file that has that name and isn't an executable
@@ -1435,5 +1440,6 @@ Open in the First beta milestone when this release was cut:
 - The TCP API can't report an error: a busy port panics with no location
   ([#189](https://github.com/pacolang/paco/issues/189)).
 
+[0.1.0-rc.2]: https://github.com/pacolang/paco/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/pacolang/paco/releases/tag/v0.1.0-rc.1
 [0.1.0-beta.1]: https://github.com/pacolang/paco/releases/tag/v0.1.0-beta.1

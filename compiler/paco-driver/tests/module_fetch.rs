@@ -717,7 +717,7 @@ fn run_old_import(name: &str, old_module: &str, manifest: Option<&str>) -> Strin
 fn an_old_import_names_the_library_it_moved_to() {
     for (old_module, library) in [("numerics", "tensor"), ("math", "math"), ("blas", "blas")] {
         let manifest = format!(
-            "module = \"example.com/myprogram\"\n\n[dependencies]\n\"github.com/pacolang/{library}\" = \"v0.1.0-rc.1\"\n"
+            "module = \"example.com/myprogram\"\n\n[dependencies]\n\"github.com/pacolang/{library}\" = \"v0.1.0-rc.2\"\n"
         );
         let stderr = run_old_import(&format!("moved_declared_{old_module}"), old_module, Some(&manifest));
         assert!(stderr.contains("PACO-E0901"), "{stderr}");
