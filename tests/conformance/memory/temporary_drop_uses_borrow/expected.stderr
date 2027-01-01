@@ -1,0 +1,58 @@
+error[PACO-E0606] input.paco:36:66: cannot move `t` while it is borrowed
+  note at input.paco:36:44: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:37:76: cannot move `t` while it is borrowed
+  note at input.paco:37:54: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:38:66: cannot move `t` while it is borrowed
+  note at input.paco:38:48: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:39:59: cannot move `t` while it is borrowed
+  note at input.paco:39:46: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:40:65: cannot move `t` while it is borrowed
+  note at input.paco:40:48: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:41:73: cannot move `t` while it is borrowed
+  note at input.paco:41:49: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0607] input.paco:42:37: cannot assign to `t` while it is borrowed
+  note at input.paco:42:45: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0604] input.paco:43:66: cannot borrow `n` as shared because it is already borrowed by a temporary value
+  note at input.paco:43:50: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:44:78: cannot move `t` while it is borrowed
+  note at input.paco:44:44: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:45:101: cannot move `t` while it is borrowed
+  note at input.paco:45:50: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:46:91: cannot move `t` while it is borrowed
+  note at input.paco:46:51: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:47:90: cannot move `t` while it is borrowed
+  note at input.paco:47:54: first borrow is here
+  note at input.paco:47:99: the `drop` of `p` runs here and may use the borrow
+error[PACO-E0606] input.paco:48:95: cannot move `t` while it is borrowed
+  note at input.paco:48:53: first borrow is here
+  note at input.paco:48:100: the `drop` of `l` runs here and may use the borrow
+error[PACO-E0606] input.paco:49:82: cannot move `t` while it is borrowed
+  note at input.paco:49:55: first borrow is here
+  note at input.paco:49:87: the `drop` of `l` runs here and may use the borrow
+error[PACO-E0606] input.paco:50:97: cannot move `u` while it is borrowed
+  note at input.paco:50:68: first borrow is here
+  note at input.paco:50:102: the `drop` of `p` runs here and may use the borrow
+error[PACO-E0606] input.paco:51:94: cannot move `u` while it is borrowed
+  note at input.paco:51:82: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0606] input.paco:52:82: cannot move `u` while it is borrowed
+  note at input.paco:52:71: first borrow is here
+  note: a temporary value holds the borrow, and its `drop` runs at the end of the statement; use the value in a statement of its own
+error[PACO-E0602] input.paco:53:59: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:54:72: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:56:95: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+

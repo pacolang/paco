@@ -35,9 +35,19 @@ prints it.
   temporaries. `show({ let s = make(); s.name() })` read freed memory and is now
   `PACO-E0601`; only a `let` or a `return` of such a value was an error before
   ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a variable whose `drop` can use a borrow can't borrow a local declared after
+  it, not even until its next assignment. A panic in between ran the `drop` with a local
+  that was gone. It is `PACO-E0602` where the borrow is stored
+  ([#820](https://github.com/pacolang/paco/issues/820)).
 - The temporaries of the last expression of a block, and those of a `return` or a `break`,
   are dropped before the locals of the block. Their `drop` could read a local that was
   gone ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a temporary value whose `drop` can use a borrow keeps it until the end of
+  the statement, when it is dropped. `log(&text).size() + take(text)` and
+  `match log(&text) { _ => take(text) }` read freed memory in that `drop` and are now
+  `PACO-E0606`; read what you need from the value in a statement of its own. What a `_`
+  pattern or a move of one field leaves behind keeps it until it is dropped, too
+  ([#819](https://github.com/pacolang/paco/issues/819)).
 - After an edit in the body of a function, `paco build` and `paco run` check and compile
   only that function and the ones that share its machine code file. With 4,000
   functions, a build takes about 210 ms instead of 780
@@ -176,6 +186,18 @@ prints it.
 
 ### Fixed
 
+- An element of a tuple, an array or a struct literal keeps what it borrows while the ones
+  after it run, and so does the left side of a comparison: `(name_of(&user), take(user))`
+  and `items(&all)[{ all.push(1); 0 }]` read freed memory and are now rejected. So is an
+  index that moves the local it indexes, `list[{ take(list); 0 }]`
+  ([#836](https://github.com/pacolang/paco/issues/836)).
+- A call can borrow two temporary values, one of them as `&mut`:
+  `fill(&make(), &mut Log::new())` was `PACO-E0605`, as if they were one value
+  ([#819](https://github.com/pacolang/paco/issues/819)).
+- The right side of `&&` and `||` doesn't always run, and the borrow checker knows it. An
+  assignment there hid what the variable still borrowed, and the program read freed
+  memory. A value moved there is dropped when the side doesn't run
+  ([#818](https://github.com/pacolang/paco/issues/818)).
 - A value can be moved or changed in a branch that returns, breaks or continues, when no
   path from there reaches a use of a borrow of it. It was `PACO-E0606` or `PACO-E0607`
   ([#573](https://github.com/pacolang/paco/issues/573)).

@@ -1,0 +1,58 @@
+module main;
+
+// Each function gives away what the `drop` of a temporary, or of what is left
+// of a value, reads afterwards.
+
+use stdlib::string;
+
+struct Log { text: &string, n: i64,
+    pub fn size(&self) -> i64 { self.n }
+    pub fn name(&self) -> string { self.text.clone() }
+    pub fn put(&mut self, text: &string) -> i64 { self.text = text; 1 }
+    fn drop(&mut self) { print("drop " + self.text.clone()); }
+}
+struct Wrap { log: Log,
+    fn inner_mut(&mut self) -> &mut Log { &mut self.log }
+}
+struct Two { a: Log, b: Log, c: string }
+struct Bump { n: &mut i64,
+    pub fn add(&mut self) -> i64 { *self.n += 1; *self.n }
+    fn drop(&mut self) { *self.n += 10; }
+}
+enum Kind { One(Log), Num(i64), Pair(Log, i64), Nothing }
+
+fn log(text: &string) -> Log { Log { text: text, n: 1 } }
+fn two(a: &string, b: &string) -> Two { Two { a: log(a), b: log(b), c: make() } }
+fn maybe(text: &string, b: bool) -> Option<Log> { if b { Some(log(text)) } else { None } }
+fn kind(text: &string, n: i64) -> Kind {
+    match n { 1 => Kind::One(log(text)), 2 => Kind::Num(2), 3 => Kind::Pair(log(text), 3), _ => Kind::Nothing }
+}
+fn bump(n: &mut i64) -> Bump { Bump { n: n } }
+fn fill(text: &string, log: &mut Log) -> i64 { log.put(text) }
+fn fill_first(log: &mut Log, text: &string) -> i64 { log.put(text) }
+fn take(text: string) -> i64 { print("taken"); 1 }
+fn make() -> string { "ab" + "cd" }
+
+fn scrutinee() { let t = make(); match log(&t) { _ => print(take(t)) } }
+fn scrutinee_borrowed() { let t = make(); match &log(&t) { _ => print(take(t)) } }
+fn later_operand() { let t = make(); print(log(&t).size() + take(t)); }
+fn later_field() { let t = make(); print(log(&t).n + take(t)); }
+fn later_item() { let t = make(); let p = (log(&t).size(), take(t)); }
+fn right_of_and() { let t = make(); let b = log(&t).size() == 1 && take(t) == 1; }
+fn assigned() { let mut t = make(); t = log(&t).name(); }
+fn read_while_lent() { let mut n = 1; print(bump(&mut n).add() + n); }
+fn payload() { let t = make(); match maybe(&t, true) { Some(_) => print(take(t)), None => print(0) } }
+fn other_variants() { let t = make(); match kind(&t, 1) { Kind::Num(n) => print(n), _ => print(take(t)) } }
+fn part_of_payload() { let t = make(); match kind(&t, 3) { Kind::Pair(_, n) => print(take(t) + n), _ => print(0) } }
+fn part_of_variable() { let t = make(); let p = (log(&t), 1); let (_, n) = p; print(take(t) + n); }
+fn variable_matched() { let t = make(); let l = log(&t); match l { _ => print(1) } print(take(t)); }
+fn discarded_variable() { let t = make(); let l = log(&t); let _ = l; print(take(t)); }
+fn other_field() { let t = make(); let u = make(); let p = two(&t, &u); let c = p.c; print(take(u)); }
+fn other_field_of_temporary() { let t = make(); let u = make(); let p = (two(&t, &u).c, take(u)); }
+fn stored_later() { let t = make(); let u = make(); print(log(&t).put(&u) + take(u)); }
+fn stored_temporary() { let t = make(); print(log(&t).put(&make())); }
+fn stored_by_a_call() { let t = make(); print(fill_first(&mut log(&t), &make())); }
+
+fn through_a_method() { let t = make(); print(fill_first((Wrap { log: log(&t) }).inner_mut(), &make())); }
+
+fn main() {}

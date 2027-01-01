@@ -1,0 +1,23 @@
+error[PACO-E0606] input.paco:14:57: cannot move `a` while it is borrowed
+  note at input.paco:14:47: first borrow is here
+error[PACO-E0606] input.paco:15:71: cannot move `a` while it is borrowed
+  note at input.paco:15:56: first borrow is here
+error[PACO-E0606] input.paco:16:70: cannot move `a` while it is borrowed
+  note at input.paco:16:58: first borrow is here
+error[PACO-E0606] input.paco:17:70: cannot move `a` while it is borrowed
+  note at input.paco:17:60: first borrow is here
+error[PACO-E0606] input.paco:20:62: cannot move `a` while it is borrowed
+  note at input.paco:19:52: first borrow is here
+error[PACO-E0606] input.paco:22:72: cannot move `a` while it is borrowed
+  note at input.paco:22:58: first borrow is here
+error[PACO-E0606] input.paco:23:70: cannot move `a` while it is borrowed
+  note at input.paco:23:57: first borrow is here
+error[PACO-E0604] input.paco:24:79: cannot borrow `v` as mutable because it is already borrowed by a temporary value
+  note at input.paco:24:73: first borrow is here
+error[PACO-E0607] input.paco:27:18: cannot assign to `a` while it is borrowed
+  note at input.paco:27:11: first borrow is here
+error[PACO-E0501] input.paco:29:51: use of moved value `a`
+  note at input.paco:29:64: value moved here
+error[PACO-E0501] input.paco:30:60: use of moved value `a`
+  note at input.paco:30:73: value moved here
+

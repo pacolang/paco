@@ -1,0 +1,47 @@
+module main;
+
+// The right side of `&&` and `||` may not run, so what it does to a variable
+// may not have happened.
+
+use stdlib::string;
+
+fn make() -> string { "ab" + "cd" }
+fn taken(text: string) -> bool { text.len() == 4 }
+
+fn another_value_maybe() {
+    let mut text = make(); let other = make(); let mut view = &text;
+    let _ = other.len() == 9 && { view = &other; true };
+    text = make(); print(view.clone());
+}
+fn another_value_maybe_or() {
+    let mut text = make(); let other = make(); let mut view = &text;
+    let _ = other.len() == 4 || { view = &other; true };
+    text = make(); print(view.clone());
+}
+fn moved_maybe(b: bool) {
+    let text = make();
+    let _ = b && taken(text);
+    print(text);
+}
+fn given_back_maybe(b: bool) {
+    let mut text = make(); print(taken(text));
+    let _ = b && { text = make(); true };
+    print(text);
+}
+fn lent_maybe(b: bool) {
+    let mut text = make(); let mut view = &"none";
+    let _ = b && { view = &text; true };
+    text = make(); print(view.clone());
+}
+
+fn allowed(b: bool) -> bool {
+    let mut text = make(); let mut view = &text;
+    print(view.clone());
+    let same = b && { view = &"other"; true };
+    let first = make();
+    let _ = b && taken(first);
+    let again = b || { return false; };
+    text = make(); print(text.len());
+    same && again
+}
+fn main() {}

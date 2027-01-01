@@ -75,6 +75,7 @@ impl OwnershipState {
 pub(super) fn holder_name(holder: &str) -> String {
     match holder {
         SCOPE_TASKS => "a task of this `scope`".to_string(),
+        TEMPORARY_BORROW_OWNER => "a temporary value".to_string(),
         // The iterator a `for` keeps has no name in the source.
         holder if holder.starts_with('$') => "the `for` loop".to_string(),
         holder => format!("`{holder}`"),

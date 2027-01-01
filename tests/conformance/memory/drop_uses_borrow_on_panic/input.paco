@@ -1,0 +1,100 @@
+module main;
+
+use stdlib::string;
+
+struct Log {
+    text: &string,
+
+    fn drop(&mut self) { print("drop " + self.text.clone()); }
+    fn read(&mut self, text: &string) { self.text = text; }
+}
+
+fn yes() -> bool { true }
+fn read(log: &mut Log, text: &string) { log.read(text); }
+fn forget(log: Log) {}
+
+fn in_a_block(text: string) {
+    let mut log = Log { text: &text };
+    if yes() {
+        let inner = "in" + "ner";
+        log = Log { text: &inner };
+        if yes() { panic("stop"); }
+        log = Log { text: &text };
+    }
+}
+
+fn in_the_same_block(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    log = Log { text: &later };
+    if yes() { panic("stop"); }
+    log = Log { text: &text };
+}
+
+fn in_a_field(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    log.text = &later;
+    log.text = &text;
+}
+
+fn by_a_method(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    log.read(&later);
+    log.read(&text);
+}
+
+fn by_a_call(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    read(&mut log, &later);
+    read(&mut log, &text);
+}
+
+fn in_a_closure(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    let mut store = || { log = Log { text: &later }; };
+    store();
+}
+
+fn in_an_iteration(text: string) {
+    let mut log = Log { text: &text };
+    for n in 0..2 {
+        let inner = "in" + "ner";
+        log = Log { text: &inner };
+        log = Log { text: &text };
+    }
+}
+
+fn moved_out(text: string) {
+    let mut log = Log { text: &text };
+    let later = "la" + "ter";
+    log = Log { text: &later };
+    forget(log);
+}
+
+fn valid(text: string) {
+    let first = "fir" + "st";
+    let mut log = Log { text: &text };
+    if yes() {
+        let inner = "in" + "ner";
+        let mut own = Log { text: &inner };
+        own = Log { text: &first };
+        log = Log { text: &first };
+    }
+    log.read(&text);
+    let mut plain = &text;
+    if yes() {
+        let inner = "in" + "ner";
+        plain = &inner;
+        print(plain);
+        plain = &text;
+    }
+    print(plain);
+}
+
+fn main() {
+    valid("ab" + "cd");
+}

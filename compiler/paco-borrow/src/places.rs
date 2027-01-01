@@ -7,6 +7,11 @@ use super::{
 };
 
 /// The expression a place expression goes through next: `a.b` in `a.b.c`.
+/// Whether `expr` names a place, or is a constant, so reading it makes no value.
+pub(super) fn is_place(expr: &Expr) -> bool {
+    matches!(expr, Expr::Ident(..) | Expr::Literal(..)) || place_base(expr).is_some()
+}
+
 fn place_base(expr: &Expr) -> Option<&Expr> {
     match expr {
         Expr::Field { base, .. } | Expr::Index { base, .. } => Some(base),

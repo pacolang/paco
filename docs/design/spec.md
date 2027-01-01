@@ -170,14 +170,19 @@ is evaluated: `f(x, bump(&mut x))` passes the value `x` had before `bump` ran.
    `v[i] += grow(&mut v)` behave the same way.
 7. If evaluation panics, the values already produced are dropped in reverse
    order of creation. A temporary lives until the end of the statement that
-   created it; a condition temporary is dropped before the body runs, and a
-   `match` scrutinee temporary lives until the end of the `match`, and one in
-   the header of a `for` until the end of the loop. The last expression of a
+   created it, one in the scrutinee of a `match` included; a condition
+   temporary is dropped before the body runs, and one in the header of a `for`
+   at the end of the loop. The last expression of a
    block and the body of an arm are a statement of that block or arm: their
    temporaries are dropped when it ends, before its locals, which they may borrow.
    `return`, `break`, `continue` and `?` drop in the same order.
 8. A borrow that stays live while a later operand runs is the ordinary borrow
-   conflict (`PACO-E0604`).
+   conflict (`PACO-E0604`). The operands of a tuple, an array or a struct literal
+   keep their borrows until the value is made, as a call's arguments do until it
+   starts, and a left operand keeps its own until the operator runs. The indices
+   of `a[i]` run before the local `a` is read, so they may change it, but not
+   move it; an element or a call's result that is indexed stays borrowed while
+   they run.
 
 ---
 
@@ -441,7 +446,9 @@ struct Lexer {
   one that can reach a borrow, in the value or in a value inside it, the borrow
   is live until the drop: to the end of the scope, or until the value is moved on
   every path. Locals are dropped last declared first, so such a value can't
-  borrow a local declared after it (`PACO-E0602`):
+  borrow a local declared after it, in the same block or in an inner one
+  (`PACO-E0602`). Storing that borrow is the error, even if the value has another
+  one before the block ends, because a panic in between drops both:
 
   ```paco
   fn read() -> i64 {
@@ -450,6 +457,15 @@ struct Lexer {
       n                                 // error: `guard` is dropped after this
   }
   ```
+
+  A temporary is dropped at the end of its statement, and keeps its borrows until
+  then: in `log(&text).size() + take(text)`, `text` can't be moved if what `log`
+  returns has such a `drop` (`PACO-E0606`). The temporaries of an `if` or `while`
+  condition are dropped before the body runs. The part of a value that a pattern
+  or a move of one field leaves behind, as `_` and a field it doesn't name do,
+  keeps them until it is dropped too: at the end of the statement for a temporary,
+  at the end of its scope for a variable. A temporary can't store a borrow of one made after it, which is dropped
+  first (`PACO-E0602`).
 
   A value whose drop runs no such method keeps its borrows only while it is used.
 - A borrow taken through another borrow is of what that one points to, not of the
