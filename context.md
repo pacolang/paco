@@ -71,6 +71,7 @@
 | A type or a `methods` block reaches a module through its imports and what those import, never from the rest of the program. | [§6](docs/design/spec.md#6-traits-and-implicit-interfaces) | [#366](https://github.com/pacolang/paco/issues/366) |
 | Integer types are `i8`..`i64` and `u8`..`u64`: no `int`, `uint`, `byte` or pointer-sized type. Identifiers are ASCII. | [§9](docs/design/spec.md#9-ergonomics--performance), [§18](docs/design/spec.md#18-foreign-function-interface), [`tokens.md`](docs/grammar/tokens.md) | [#302](https://github.com/pacolang/paco/issues/302) |
 | Integer `/` rounds toward zero, `%` has the sign of its left operand and is C `fmod` on floats, and `as` never panics. Only a `u8` converts to `char`. | [§9](docs/design/spec.md#9-ergonomics--performance) | [#301](https://github.com/pacolang/paco/issues/301) |
+| Paco installs with one command per system, into `~/.paco/<version>`, and `paco update` runs the same script. It updates no other installation, and nothing looks for a new version on its own. | [§13](docs/design/spec.md#13-modules-visibility-and-tooling) | [#637](https://github.com/pacolang/paco/issues/637) |
 
 ## Open
 

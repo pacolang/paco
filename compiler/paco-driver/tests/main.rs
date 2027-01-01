@@ -38,6 +38,7 @@ mod generic_enum_variant_layout_inference;
 mod guide;
 mod http_server_example;
 mod incremental;
+mod install;
 mod iterator_protocol;
 mod iterator_protocol_compiled;
 #[cfg(target_os = "linux")]

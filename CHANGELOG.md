@@ -104,6 +104,10 @@ prints it.
 
 ### Added
 
+- An install script for Linux and macOS and one for Windows. One command puts the latest
+  release in `~/.paco`, after checking it against `SHA256SUMS`, with no `sudo`, and
+  `paco update` installs the releases after that; `paco update --check` only says whether
+  there is one ([#637](https://github.com/pacolang/paco/issues/637)).
 - `task::with_stack(bytes, move || work())` starts a task with a stack of the size the
   program chooses, for work that recurses deeper than the 1 MiB of the others. An overflow
   of the stack of `main` prints a message, where it was a bare segmentation fault

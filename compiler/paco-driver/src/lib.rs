@@ -28,6 +28,7 @@ pub mod safetensors;
 mod scratch;
 mod type_names;
 mod unstable;
+mod update;
 
 pub use deep_stack::with_deep_stack;
 pub use json::{RUN_HAS_NO_JSON, run_json, usage_error};
@@ -184,6 +185,13 @@ pub enum Commands {
     Mod {
         #[command(subcommand)]
         command: ModCommands,
+    },
+    /// Installs the latest release of Paco over one that Paco's install
+    /// script installed.
+    Update {
+        /// Only says whether there is a newer version.
+        #[arg(long)]
+        check: bool,
     },
     /// Makes the fixes that `paco check` calls mechanical, until none is left.
     Fix {
@@ -625,6 +633,7 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
         Commands::Mod { command: ModCommands::Tidy { path } } => run_mod_tidy(path),
         Commands::Mod { command: ModCommands::Migrate { path } } => run_migrate(path),
         Commands::Fix { path, dry_run } => fixes::run(&path, dry_run),
+        Commands::Update { check } => update::update(check),
     }
 }
 

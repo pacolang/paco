@@ -3021,6 +3021,14 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
 - `--deny-warnings` — `paco check`, `build`, `run` and `test` print the warnings and
   fail when there is one, without making or running a program.
 - `paco --version` — the version the compiler, runtime and stdlib share.
+- `paco update` — for a Paco that the install script (`scripts/install.sh`,
+  `scripts/install.ps1`) installed: installs the latest release, which while there is
+  no final release is the latest release candidate, and removes the one it replaces.
+  `PACO_VERSION` picks a version, an older one included. `--check` installs nothing:
+  it says whether there is a newer release or, with `PACO_VERSION`, whether the
+  version picked is another one. The archive is checked against `SHA256SUMS` and the
+  version changes in one step, so a failed update leaves the one in use. Any other
+  installation is left as it is, and `paco` never looks for a new version on its own.
 - **Decentralized dependencies**: a dependency is the URL of its source repository
   pinned to a version-control tag (semantic versioning). There is no central
   registry. The manifest is `paco.mod` with a lock file; external modules are
