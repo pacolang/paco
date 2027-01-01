@@ -6466,9 +6466,7 @@ fn match_subject(
     {
         return scrutinee_ty;
     }
-    // What a closure captures it only reads here, unless a `&mut` leads to the place.
-    let mutable = is_mutable_place(scrutinee, program, context)
-        && (!starts_from_capture(scrutinee, program, context) || behind_mutable_borrow(scrutinee, program, context));
+    let mutable = is_mutable_place(scrutinee, program, context);
     program.borrowed_matches.borrow_mut().insert(scrutinee, mutable);
     Type::Borrow { mutable, ty: Box::new(scrutinee_ty) }
 }
@@ -6507,25 +6505,6 @@ fn boxed_place(expr: &Expr, program: &Program, context: &FunctionContext<'_>) ->
     let borrowed = lookup(program, &context.scopes, expr).map(|binding| binding.ty);
     let ty = borrowed.or_else(|| program.types.borrow().get(expr).cloned());
     ty.is_some_and(|ty| program.boxed(&ty).is_some())
-}
-
-/// Whether the place `expr` is behind a `&mut` borrow or a `*mut` pointer, so
-/// that a closure that captures it binds its parts as code outside one does.
-fn behind_mutable_borrow(expr: &Expr, program: &Program, context: &FunctionContext<'_>) -> bool {
-    let is_mutable =
-        |ty: &Type| matches!(ty, Type::Borrow { mutable: true, .. } | Type::RawPointer { mutable: true, .. });
-    let leads = |base: &Expr| {
-        program.types.borrow().get(base).is_some_and(is_mutable) || behind_mutable_borrow(base, program, context)
-    };
-    match expr {
-        Expr::Ident(name, _) => lookup(program, &context.scopes, expr).is_some_and(|binding| {
-            // The `self` of a `&mut self` method has its referent's type.
-            is_mutable(&binding.ty) || name == "self" && context.borrows_self && binding.mutable
-        }),
-        Expr::Field { base, .. } | Expr::Index { base, .. } => leads(base),
-        Expr::Unary { op: UnaryOp::Deref, expr: pointer, .. } => leads(pointer),
-        _ => false,
-    }
 }
 
 /// Whether the place `expr` belongs to a local the closure being checked

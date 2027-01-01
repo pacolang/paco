@@ -1,0 +1,18 @@
+module main;
+
+enum Shape {
+    Circle(i64),
+    Named(string),
+}
+
+fn main() {
+    let mut shape = Shape::Named("a");
+    let show = || {
+        match shape {
+            Shape::Circle(radius) => print(radius),
+            Shape::Named(name) => print(name),
+        }
+    };
+    let other = &shape;
+    show();
+}
