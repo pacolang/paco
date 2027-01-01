@@ -144,11 +144,12 @@ impl ScriptFile {
         let path =
             std::env::temp_dir().join(format!("paco-update-{}-{}.{extension}", std::process::id(), stamp.as_nanos()));
         // `create_new` refuses a file or link that someone else put there.
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| format!("cannot write `{}`: {error}", path.display()))?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // A shell runs it: nobody else may write to it in the meantime.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let mut file = options.open(&path).map_err(|error| format!("cannot write `{}`: {error}", path.display()))?;
         let script = Self(path);
         std::io::Write::write_all(&mut file, SCRIPT.as_bytes())
             .map_err(|error| format!("cannot write `{}`: {error}", script.0.display()))?;
