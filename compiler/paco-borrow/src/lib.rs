@@ -1613,9 +1613,11 @@ fn check_value(expr: &Expr, program: &Program, state: &mut OwnershipState, repor
             None => check_expr(base, program, state, reporter),
         },
         Expr::Index { base, index, .. } => {
-            check_expr(base, program, state, reporter);
-            for index_expr in index {
-                check_expr(index_expr, program, state, reporter);
+            let read_late =
+                place_root(base).filter(|root| state.get(root).is_some_and(|binding| binding.moved_at.is_none()));
+            check_index(base, index, program, state, reporter);
+            if let Some(root) = read_late {
+                check_ident_use(root, state, reporter);
             }
         }
         Expr::Return(value, _) => check_return(expr, value.as_deref(), program, state, reporter),
@@ -1649,25 +1651,12 @@ fn check_value(expr: &Expr, program: &Program, state: &mut OwnershipState, repor
             check_return_drops(expr, program, state, reporter);
         }
         Expr::StructLiteral { fields, .. } => {
-            consume_parts(fields.iter().map(|(_, value)| value), program, state, reporter)
+            check_in_order(fields.iter().map(|(_, value)| value), consume_expr, program, state, reporter);
         }
-        Expr::Tuple(items, _) | Expr::Array(items, _) => consume_parts(items.iter(), program, state, reporter),
+        Expr::Tuple(items, _) | Expr::Array(items, _) => {
+            check_in_order(items, consume_expr, program, state, reporter);
+        }
         Expr::ArrayRepeat { value, .. } => consume_expr(value, program, state, reporter),
-    }
-}
-
-/// The parts of a literal run in order, and each holds what it borrows while the
-/// later ones run, as the arguments of a call do.
-fn consume_parts<'e>(
-    parts: impl Iterator<Item = &'e Expr>,
-    program: &Program,
-    state: &mut OwnershipState,
-    reporter: &mut Reporter,
-) {
-    let mut held = Vec::new();
-    for part in parts {
-        consume_expr_with_temporary_borrows(part, &held, program, state, reporter);
-        held.extend(borrow_origins_from_expr(part, program, state));
     }
 }
 
@@ -1688,10 +1677,87 @@ fn check_borrow(
 
 fn check_operands(left: &Expr, right: &Expr, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
     check_expr(left, program, state, reporter);
-    // A left operand that does not copy (a string) is read in place once the
-    // right one has run, so it stays borrowed until then.
-    let held = if typed_copy(left, program, state) == Some(false) { held_place(left, state) } else { None };
-    check_expr_with_temporary_borrows(right, held.as_slice(), program, state, reporter);
+    let held_from = state.temporary_borrows.len();
+    let held = read_after_siblings(left, program, state);
+    push_temporary_borrows(state, &held);
+    check_expr(right, program, state, reporter);
+    state.temporary_borrows.truncate(held_from);
+}
+
+/// Checks `base[index]`. A local that it names, as in `v[i]`, is read once the
+/// indices have run. An element or what a call gave is found before them, so it
+/// stays borrowed while they run.
+fn check_index(base: &Expr, index: &[Expr], program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
+    check_expr(base, program, state, reporter);
+    let mut root = base;
+    loop {
+        root = match root {
+            Expr::Field { base, .. } => base,
+            Expr::Unary { op: UnaryOp::Deref, expr, .. } => expr,
+            _ => break,
+        };
+    }
+    let held_from = state.temporary_borrows.len();
+    if !matches!(root, Expr::Ident(..) | Expr::Literal(..)) {
+        let mut held = read_after_siblings(base, program, state);
+        held.extend(carried_borrows(root, program, state));
+        push_temporary_borrows(state, &held);
+    }
+    check_in_order(index, check_expr, program, state, reporter);
+    state.temporary_borrows.truncate(held_from);
+}
+
+/// Checks the place that a method is called on. The call itself reads its root
+/// again, after the indices.
+fn check_receiver_place(expr: &Expr, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
+    match expr {
+        Expr::Field { base, .. } if root_place_name(base).is_none() => {
+            check_receiver_place(base, program, state, reporter);
+        }
+        Expr::Index { base, index, .. } => check_index(base, index, program, state, reporter),
+        _ => check_expr(expr, program, state, reporter),
+    }
+}
+
+/// Checks the operands of a literal or an index, left to right. The value is
+/// made once all have run, so what each one borrows stays borrowed until then.
+fn check_in_order<'e>(
+    operands: impl IntoIterator<Item = &'e Expr>,
+    check: fn(&Expr, &Program, &mut OwnershipState, &mut Reporter),
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let held_from = state.temporary_borrows.len();
+    let mut operands = operands.into_iter().peekable();
+    while let Some(operand) = operands.next() {
+        check(operand, program, state, reporter);
+        if operands.peek().is_some() {
+            let carried = carried_borrows(operand, program, state);
+            push_temporary_borrows(state, &carried);
+        }
+    }
+    state.temporary_borrows.truncate(held_from);
+}
+
+/// The borrows that the value of an operand holds.
+fn carried_borrows(operand: &Expr, program: &Program, state: &OwnershipState) -> Vec<BorrowOrigin> {
+    let may_hold = program
+        .expr_types
+        .get(operand)
+        .is_none_or(|ty| matches!(ty, Type::Borrow { .. } | Type::Unknown) || program.type_may_hold(ty));
+    if may_hold { borrow_origins_from_expr(operand, program, state) } else { Vec::new() }
+}
+
+/// What stays borrowed for an operand that is used only after its later
+/// siblings have run: what its value holds, and, when it does not copy (a
+/// string), the place that it is read from.
+fn read_after_siblings(operand: &Expr, program: &Program, state: &OwnershipState) -> Vec<BorrowOrigin> {
+    let mut held = carried_borrows(operand, program, state);
+    if typed_copy(operand, program, state) == Some(false) {
+        held.extend(held_place(operand, state));
+    }
+    held
 }
 
 fn check_while(
@@ -2448,7 +2514,7 @@ fn check_method_call(
     // what it borrows then is what the arguments have to leave alone.
     let runs_first = is_read_only && receiver_root.is_some() && place_has_index(receiver);
     if runs_first && let Some(root) = receiver_root {
-        check_expr(receiver, program, state, reporter);
+        check_receiver_place(receiver, program, state, reporter);
         // A `&mut` receiver is checked when the call starts.
         if lends != Some(true) {
             check_ident_use(root, state, reporter);

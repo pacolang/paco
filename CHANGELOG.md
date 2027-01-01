@@ -186,6 +186,11 @@ prints it.
 
 ### Fixed
 
+- An element of a tuple, an array or a struct literal keeps what it borrows while the ones
+  after it run, and so does the left side of a comparison: `(name_of(&user), take(user))`
+  and `items(&all)[{ all.push(1); 0 }]` read freed memory and are now rejected. So is an
+  index that moves the local it indexes, `list[{ take(list); 0 }]`
+  ([#836](https://github.com/pacolang/paco/issues/836)).
 - A call can borrow two temporary values, one of them as `&mut`:
   `fill(&make(), &mut Log::new())` was `PACO-E0605`, as if they were one value
   ([#819](https://github.com/pacolang/paco/issues/819)).

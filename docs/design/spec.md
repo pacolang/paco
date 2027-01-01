@@ -177,7 +177,12 @@ is evaluated: `f(x, bump(&mut x))` passes the value `x` had before `bump` ran.
    temporaries are dropped when it ends, before its locals, which they may borrow.
    `return`, `break`, `continue` and `?` drop in the same order.
 8. A borrow that stays live while a later operand runs is the ordinary borrow
-   conflict (`PACO-E0604`).
+   conflict (`PACO-E0604`). The operands of a tuple, an array or a struct literal
+   keep their borrows until the value is made, as a call's arguments do until it
+   starts, and a left operand keeps its own until the operator runs. The indices
+   of `a[i]` run before the local `a` is read, so they may change it, but not
+   move it; an element or a call's result that is indexed stays borrowed while
+   they run.
 
 ---
 
