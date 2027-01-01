@@ -58,5 +58,5 @@ installed new hello > /dev/null
 cd hello
 [ "$(installed run | tr -d '\r')" = "Hello, world!" ]
 installed build --release
-[ "$("./main$exe" | tr -d '\r')" = "Hello, world!" ]
+[ "$("./hello$exe" | tr -d '\r')" = "Hello, world!" ]
 echo "install OK: paco $version"
