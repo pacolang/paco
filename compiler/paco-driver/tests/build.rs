@@ -56,6 +56,19 @@ fn build_and_clean_never_touch_the_file_they_are_given() {
 }
 
 #[test]
+fn build_does_not_write_over_the_source_through_a_directory_it_has_to_create() {
+    const SOURCE: &str = "fn main() {}\n";
+    let dir = crate::scratch::dir("source_behind_a_new_directory");
+    let source = dir.join("main.paco");
+    std::fs::write(&source, SOURCE).unwrap();
+    let output = dir.join("new").join("..").join("main.paco");
+    let args = ["paco", "build", source.to_str().unwrap(), "-o", output.to_str().unwrap()];
+    let error = run(paco_driver::Cli::try_parse_from(args).unwrap()).expect_err("the output is the source");
+    assert!(error.contains("main.paco"), "{error}");
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), SOURCE);
+}
+
+#[test]
 fn build_fails_on_a_program_that_fails_checking_and_produces_no_binary() {
     let file = write_temp_paco("ill_typed", "fn main() -> i64 { true }");
     let cli = paco_driver::Cli::try_parse_from(["paco", "build", file.to_str().unwrap()]).unwrap();

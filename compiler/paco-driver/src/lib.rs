@@ -2312,6 +2312,10 @@ fn build_file(file: PathBuf, output: Option<PathBuf>, options: BuildOptions) -> 
             file.display()
         ));
     }
+    // Before the checks below: `new/../main.paco` names the source only once `new` exists.
+    if let Some(dir) = output.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|error| format!("failed to create `{}`: {error}", dir.display()))?;
+    }
     if build_outputs(&output).iter().any(|path| is_same_file(path, &file)) {
         return Err(format!(
             "`paco build` would write over the source `{}`; rename it to end in `.paco`, \
@@ -2333,9 +2337,6 @@ fn build_file(file: PathBuf, output: Option<PathBuf>, options: BuildOptions) -> 
             "`{}` {what}, so `paco build` does not write over it; choose another executable with `-o`",
             output.display()
         ));
-    }
-    if let Some(dir) = output.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        fs::create_dir_all(dir).map_err(|error| format!("failed to create `{}`: {error}", dir.display()))?;
     }
     let key = build_key(&options);
     let plan_key = key.clone();
