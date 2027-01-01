@@ -397,3 +397,20 @@ fn fix_is_idempotent() {
     assert_eq!(fixed_once, fixed_twice);
     assert_eq!(manifest_once, manifest_twice);
 }
+
+#[test]
+fn what_migrate_reads_to_type_check_is_not_reported() {
+    let project = tempfile::tempdir().expect("a scratch directory");
+    let write = |name: &str, text: &str| fs::write(project.path().join(name), text).expect("written");
+    write("paco.mod", "module = \"app\"\n");
+    write("main.paco", "module main;\nuse absent;\nuse cycle;\nfn main() {}\n");
+    write("cycle.paco", "module cycle;\nuse cycle;\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_paco"))
+        .args(["mod", "migrate", "--json"])
+        .current_dir(project.path())
+        .output()
+        .expect("paco should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    assert!(!stdout.contains("PACO-E1012"), "{stdout}");
+}

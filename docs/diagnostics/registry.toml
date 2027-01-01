@@ -946,6 +946,30 @@ introduced_in = "directory-modules"
 status = "active"
 lint = false
 
+[E1012]
+message_template = "cannot find module `{path}`"
+severity = "error"
+explanation = """
+A `use` names a module: a file or a directory of the project, a module of the standard library, or one of a dependency that `paco.mod` declares and `paco get` has fetched. This one names none of them. The message says what was expected."""
+cause = "The path of a `use` is misspelled, the module's file is missing, or its dependency is not declared or not fetched."
+fix = "Correct the path, write the module, or add the dependency to `[dependencies]` in `paco.mod` and run `paco get`."
+spec_ref = "docs/design/spec.md#imports-bind-whole-modules"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
+[E1013]
+message_template = "circular `use` involving `{file}`"
+severity = "error"
+explanation = """
+Two modules use each other, directly or through others, so neither can be read first. The note follows the chain of `use`s back to where it started."""
+cause = "A module uses, directly or through others, a module that uses it."
+fix = "Move what both need into a module that uses neither, or join the two modules."
+spec_ref = "docs/design/spec.md#imports-bind-whole-modules"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
 [E1006]
 message_template = "`{name}` already names another imported module"
 severity = "error"

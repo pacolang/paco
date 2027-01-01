@@ -2808,7 +2808,10 @@ ambiguity when reading a fragment of code out of context.
 
 A file binds each name to one module: two imports that would bind the same name,
 such as `use a::util` and `use b::util`, are an error (`PACO-E1006`), and `as`
-gives one of them another name.
+gives one of them another name. An import that names no module is `PACO-E1012`;
+one of a module that moved out of the standard library is `PACO-E0901` or
+`PACO-E0902`. Two modules can't use each other, directly or through others: the
+`use` that closes such a cycle is `PACO-E1013`.
 
 ### The prelude
 
