@@ -125,33 +125,25 @@ mod platform {
     }
 
     /// The stack ends where the limit of the process lets it grow to, below
-    /// its top. What the C library reports as its size may be only what is
-    /// mapped so far.
+    /// its top, which is where the kernel put the name of the executable.
+    /// `pthread_getattr_np` would read `/proc/self/maps`: there may be no
+    /// `/proc`, and `qemu-x86_64` on an ARM host faults on that read.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     fn main_stack() -> Option<MainStack> {
-        // SAFETY: a zeroed `pthread_attr_t` and a zeroed `rlimit` are valid
-        // out-parameters, and the attributes are read and destroyed only once
-        // `pthread_getattr_np` has filled them.
-        unsafe {
-            let mut attributes: libc::pthread_attr_t = std::mem::zeroed();
+        // SAFETY: `getauxval` only reads what the kernel gave the process, and
+        // a zeroed `rlimit` is a valid out-parameter.
+        let (name, read, rlimit) = unsafe {
             let mut rlimit: libc::rlimit = std::mem::zeroed();
-            if libc::pthread_getattr_np(libc::pthread_self(), &mut attributes) != 0 {
-                return None;
-            }
-            let (mut lowest, mut mapped) = (std::ptr::null_mut(), 0);
-            let read = libc::pthread_attr_getstack(&attributes, &mut lowest, &mut mapped);
-            libc::pthread_attr_destroy(&mut attributes);
-            if read != 0 || libc::getrlimit(libc::RLIMIT_STACK, &mut rlimit) != 0 {
-                return None;
-            }
-            // Without a limit, the stack ends only when memory does.
-            if rlimit.rlim_cur == libc::RLIM_INFINITY {
-                return None;
-            }
-            let size = usize::try_from(rlimit.rlim_cur).ok()?;
-            let limit = (lowest as usize).checked_add(mapped)?.checked_sub(size)?;
-            Some(MainStack { limit, size })
+            let read = libc::getrlimit(libc::RLIMIT_STACK, &mut rlimit);
+            (libc::getauxval(libc::AT_EXECFN) as usize, read, rlimit)
+        };
+        // Without a limit, the stack ends only when memory does.
+        if name == 0 || read != 0 || rlimit.rlim_cur == libc::RLIM_INFINITY {
+            return None;
         }
+        let size = usize::try_from(rlimit.rlim_cur).ok()?;
+        let top = name.checked_next_multiple_of(page_size())?;
+        Some(MainStack { limit: top.checked_sub(size)?, size })
     }
 
     #[cfg(target_vendor = "apple")]
@@ -273,6 +265,19 @@ mod platform {
         unsafe {
             let default: libc::sigaction = std::mem::zeroed();
             libc::sigaction(signal, PREVIOUS[index].get().unwrap_or(&default), std::ptr::null_mut());
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    mod tests {
+        #[test]
+        fn the_main_stack_ends_where_the_kernel_mapped_it() {
+            let Some(main) = super::main_stack() else { return };
+            let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+            let stack = maps.lines().find(|line| line.ends_with("[stack]")).unwrap();
+            let end = usize::from_str_radix(stack.split([' ', '-']).nth(1).unwrap(), 16).unwrap();
+            let top = main.limit + main.size;
+            assert!(top.abs_diff(end) <= super::page_size(), "top {top:#x}, mapped to {end:#x}");
         }
     }
 }
