@@ -168,6 +168,12 @@ impl IoDriver {
         // below runs before the call returns; if `add` fails, nothing was
         // registered.
         let added = unsafe { self.poller.add(source, event_for(key)) };
+        // On Windows `polling` queues a registration made while the poller isn't
+        // waiting, for the next wait to submit. A wait that starts between that
+        // check and the queueing misses it, and sleeps until something else
+        // wakes it, which may be never.
+        #[cfg(windows)]
+        let _ = self.poller.notify();
         let wake = added.map(|()| {
             let timer = deadline.map(|at| self.add_timer(at, notify.clone()));
             let wake = if let Err(Cancelled) = notify.park() {
