@@ -56,7 +56,10 @@ grep -q "already downloaded" <<< "$again"
 cd "$tmp"
 installed new hello > /dev/null
 cd hello
-[ "$(installed run | tr -d '\r')" = "Hello, world!" ]
+# Assigned first, so that a program that prints the text and then fails is a failure.
+out="$(installed run | tr -d '\r')"
+[ "$out" = "Hello, world!" ]
 installed build --release
-[ "$("./hello$exe" | tr -d '\r')" = "Hello, world!" ]
+out="$("./hello$exe" | tr -d '\r')"
+[ "$out" = "Hello, world!" ]
 echo "install OK: paco $version"
