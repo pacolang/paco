@@ -2814,6 +2814,39 @@ fn check_match(
     check_match_with(scrutinee, arms, check_expr, program, state, reporter);
 }
 
+/// Takes the borrow of a `match` that keeps parts of its place, once reading
+/// the place said what it had to, from the `reported`th diagnostic on. A
+/// conflict both find is told once, as the borrow the `match` takes.
+fn borrow_for_match(
+    scrutinee: &Expr,
+    mutable: bool,
+    reported: usize,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let span = expr_span(scrutinee);
+    let mut taken = Reporter::new();
+    for borrow in temporary_borrow_bindings(mutable, scrutinee, span, state) {
+        check_borrow_conflict(span, &borrow, state, &mut taken);
+    }
+    let same = |found: &Diagnostic| {
+        taken
+            .diagnostics()
+            .iter()
+            .any(|other| other.code() == found.code() && other.primary().span == found.primary().span)
+    };
+    let read = &reporter.diagnostics()[reported..];
+    // A place that can't be read for another reason was reported already.
+    if read.is_empty() || read.iter().any(same) {
+        let mut seen = 0;
+        reporter.retain(|found| {
+            seen += 1;
+            seen <= reported || !same(found)
+        });
+        taken.diagnostics().iter().for_each(|found| reporter.push(found.clone()));
+    }
+}
+
 /// Checks a `match`, each arm's body with `check_body`: `check_expr` when the
 /// value is read, `consume_expr` when it moves.
 fn check_match_with(
@@ -2832,16 +2865,10 @@ fn check_match_with(
     } else {
         consume_expr(scrutinee, program, state, reporter);
     }
-    // A place that can't be read was reported already: the borrow the `match`
-    // takes of it would say the same again.
     if let Some(mutable) = borrowed
-        && reporter.diagnostics().len() == reported
         && arms.iter().any(|arm| pattern_names_value(&arm.pattern, program))
     {
-        let span = expr_span(scrutinee);
-        for borrow in temporary_borrow_bindings(mutable, scrutinee, span, state) {
-            check_borrow_conflict(span, &borrow, state, reporter);
-        }
+        borrow_for_match(scrutinee, mutable, reported, state, reporter);
     }
     let moved = borrowed.is_none() && !expr_is_copy(scrutinee, program, state);
     let scrutinee_ty = expr_ty(scrutinee, program, state).filter(|_| moved && !matches_referent(scrutinee, program));

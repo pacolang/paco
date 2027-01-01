@@ -233,7 +233,7 @@ prints it.
   ([#852](https://github.com/pacolang/paco/issues/852)).
 - A `match` in a closure on a captured `let mut` variable, or a field or element of one,
   binds `&mut`, as the spec says. A closure that only reads the variable this way now
-  borrows it exclusively
+  borrows it exclusively. A `Copy` value is still copied
   ([#854](https://github.com/pacolang/paco/issues/854)).
 - A `#[test]` or `#[bench]` function with the wrong signature is reported at the function, in
   its own file. The error pointed into `<paco test main>`, a file the compiler makes
