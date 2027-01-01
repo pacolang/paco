@@ -294,6 +294,9 @@ prints it.
   ([#735](https://github.com/pacolang/paco/issues/735)).
 - `T::Nope` is an error (`PACO-E0349`) when no bound of `T` has an associated type `Nope`. The
   parameter took a value of any type ([#729](https://github.com/pacolang/paco/issues/729)).
+- On Windows, a program could stop forever while it waited for a socket with no deadline, in
+  an `accept`, a read or a write. The wait could be lost as it was being asked for
+  ([#857](https://github.com/pacolang/paco/issues/857)).
 - A limit on address space, such as `ulimit -v`, no longer gives an internal compiler
   error: `paco` says how much it needs, and a release build of it needs 128 MiB of stack
   in place of 1 GiB ([#748](https://github.com/pacolang/paco/issues/748)).
