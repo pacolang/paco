@@ -272,7 +272,9 @@ impl Lexer<'_, '_, '_> {
             '/' => self.push(TokenKind::Slash, start),
             '"' => self.string(start),
             '\'' if self.looks_like_char_literal() => self.char_literal(start),
-            '\'' if self.peek().is_some_and(is_identifier_start) => self.lifetime(start),
+            '\'' if self.peek().is_some_and(|next| next == '\'' || is_identifier_start(next)) => {
+                self.lifetime_or_invalid_char_literal(start);
+            }
             ch if ch.is_ascii_whitespace() => {}
             ch if ch.is_ascii_digit() => self.number(start),
             ch if is_identifier_start(ch) => self.identifier(start),
@@ -489,11 +491,21 @@ impl Lexer<'_, '_, '_> {
         self.push(kind, start);
     }
 
-    fn lifetime(&mut self, start: usize) {
+    fn lifetime_or_invalid_char_literal(&mut self, start: usize) {
         while matches!(self.peek(), Some(ch) if is_identifier_continue(ch)) {
             self.advance();
         }
-        self.push(TokenKind::Lifetime, start);
+        // A later quote can open another lifetime. Consume only an adjacent one.
+        if self.match_char('\'') {
+            let span = Span::new(self.file_id, start, self.offset);
+            self.push(TokenKind::Error, start);
+            self.reporter.push(
+                Diagnostic::error("PACO-E0100", span, "invalid character literal")
+                    .with_note("a `char` holds one character. Use double quotes for a string."),
+            );
+        } else {
+            self.push(TokenKind::Lifetime, start);
+        }
     }
 
     /// Disambiguates `'a'` (a char literal) from `'a` (a lifetime, e.g.

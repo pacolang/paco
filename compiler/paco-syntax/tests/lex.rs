@@ -1,5 +1,5 @@
 use paco_diag::Reporter;
-use paco_span::{FileId, SourceMap};
+use paco_span::{FileId, SourceMap, Span};
 use paco_syntax::lex::{TokenKind, lex, lex_around};
 
 #[test]
@@ -179,20 +179,54 @@ fn lexer_tokenizes_pattern_matching_tokens() {
 }
 
 #[test]
+fn lexer_reports_an_empty_char_literal_as_one_error() {
+    assert_invalid_char_literal("''");
+}
+
+#[test]
+fn lexer_reports_a_multi_character_literal_as_one_error() {
+    assert_invalid_char_literal("'ab'");
+}
+
+fn assert_invalid_char_literal(literal: &str) {
+    let mut sources = SourceMap::new();
+    let file = sources.add_file("main.paco", format!("{literal};"));
+    let mut reporter = Reporter::new();
+
+    let tokens = lex(sources.source(file).expect("registered test source"), file, &mut reporter);
+
+    let [diagnostic] = reporter.diagnostics() else {
+        panic!("expected one diagnostic for {literal}, got {reporter:?}");
+    };
+    let span = Span::new(file, 0, literal.len());
+    assert_eq!(diagnostic.code(), "PACO-E0100");
+    assert_eq!(diagnostic.primary().span, span);
+    assert_eq!(diagnostic.notes(), &["a `char` holds one character. Use double quotes for a string."]);
+
+    let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+    assert_eq!(kinds, [TokenKind::Error, TokenKind::Semicolon, TokenKind::Eof]);
+    assert_eq!(tokens[0].lexeme, literal);
+    assert_eq!(tokens[0].span, span);
+}
+
+#[test]
 fn lexer_distinguishes_char_literals_from_lifetimes() {
     let mut sources = SourceMap::new();
-    let file = sources.add_file("main.paco", "fn f(x: &'a i64) { let c = 'a'; let n = '\\n'; let q = '\\''; }");
+    let file = sources.add_file(
+        "main.paco",
+        r"fn f<'a, 'b>(x: &'a string) { let c = 'a'; let n = '\n'; let q = '\''; let u = '\u{e9}'; }",
+    );
     let mut reporter = Reporter::new();
 
     let tokens = lex(sources.source(file).unwrap(), file, &mut reporter);
 
     assert!(!reporter.has_errors(), "{reporter:?}");
-    let lifetime =
-        tokens.iter().find(|token| token.kind == TokenKind::Lifetime).expect("expected a lifetime token for `&'a i64`");
-    assert_eq!(lifetime.lexeme, "'a");
+    let lifetimes: Vec<_> =
+        tokens.iter().filter(|token| token.kind == TokenKind::Lifetime).map(|token| token.lexeme.as_str()).collect();
+    assert_eq!(lifetimes, ["'a", "'b", "'a"]);
     let chars: Vec<_> =
         tokens.iter().filter(|token| token.kind == TokenKind::Char).map(|token| token.lexeme.as_str()).collect();
-    assert_eq!(chars, vec!["'a'", "'\\n'", "'\\''"]);
+    assert_eq!(chars, ["'a'", r"'\n'", r"'\''", r"'\u{e9}'"]);
 }
 
 #[test]
