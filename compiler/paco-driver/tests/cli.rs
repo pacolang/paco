@@ -17,6 +17,26 @@ fn cli_exposes_core_subcommands() {
 }
 
 #[test]
+fn core_commands_have_help_summaries() {
+    let command = Cli::command();
+    for name in ["build", "check", "test", "fmt"] {
+        let subcommand = command.find_subcommand(name).unwrap();
+        assert!(
+            subcommand.get_about().is_some_and(|summary| !summary.to_string().trim().is_empty()),
+            "missing help summary for {name}"
+        );
+    }
+}
+
+#[test]
+fn fmt_write_has_help_text() {
+    let command = Cli::command();
+    let fmt = command.find_subcommand("fmt").unwrap();
+    let write = fmt.get_arguments().find(|arg| arg.get_long() == Some("write")).unwrap();
+    assert!(write.get_help().is_some_and(|help| !help.to_string().trim().is_empty()));
+}
+
+#[test]
 fn usage_names_paco_whatever_binary_parses_the_arguments() {
     let error = Cli::try_parse_from(["paco-compile", "frobnicate"]).unwrap_err().to_string();
     assert!(error.contains("Usage: paco [OPTIONS] <COMMAND>"), "{error}");
