@@ -178,7 +178,7 @@ struct Parser {
         let params = self.parameter_list()?;
         self.consume(lex::TokenKind::RightParen, "expected `)` after parameters")?;
         let return_ty = if self.matches(lex::TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         let body = self.block()?;
         let span = self.span_between(start, max(body.span.end(), self.previous().span.end()));
         let Modifiers { is_comptime, is_unsafe, is_iter, extern_abi } = modifiers;
@@ -363,7 +363,7 @@ struct Parser {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected struct name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(lex::TokenKind::LeftBrace, "expected `{` before struct body")?;
         let mut fields: Vec<ast::FieldDecl> = Vec::new();
         let mut members = no_members();
@@ -434,7 +434,7 @@ struct Parser {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected enum name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(lex::TokenKind::LeftBrace, "expected `{` before enum body")?;
         let mut variants: Vec<ast::EnumVariant> = Vec::new();
         let mut members = no_members();
@@ -483,7 +483,7 @@ struct Parser {
             }
         }
         let trait_ref = if self.matches(lex::TokenKind::Colon) { Some(self.ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(lex::TokenKind::LeftBrace, "expected `{` before methods body")?;
         let mut members = no_members();
         let in_trait = trait_ref.is_some();
@@ -587,7 +587,7 @@ struct Parser {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected trait name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(lex::TokenKind::LeftBrace, "expected `{` before trait body")?;
         let mut fns: Vec<ast::FnSignature> = Vec::new();
         let mut consts: Vec<ast::ConstDecl> = Vec::new();
@@ -619,7 +619,7 @@ struct Parser {
         let params = self.parameter_list()?;
         self.consume(lex::TokenKind::RightParen, "expected `)` after parameters")?;
         let return_ty = if self.matches(lex::TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, true)?;
         let body = if self.matches(lex::TokenKind::Semicolon) { None } else { Some(self.block()?) };
         let span = self.span_from(start);
         Ok(ast::FnSignature { name, generics, params, return_ty, body, attrs: Vec::new(), span })
@@ -733,7 +733,11 @@ struct Parser {
     /// clause naming a parameter not declared in `generics` is an error.
     /// `where T::Item: A` has no parameter to fold into, and adds a
     /// `GenericParamKind::Projection`.
-    fn where_clause(&mut self, generics: &mut Vec<ast::GenericParam>) -> Result<(), ParseError> {
+    fn where_clause(
+        &mut self,
+        generics: &mut Vec<ast::GenericParam>,
+        of_trait_method: bool,
+    ) -> Result<(), ParseError> {
         if !self.matches(lex::TokenKind::Where) {
             return Ok(());
         }
@@ -754,6 +758,9 @@ struct Parser {
                 generics.push(ast::GenericParam { name, kind: ast::GenericParamKind::Projection, bounds, span });
             } else if projection.is_none() && index >= 0 {
                 generics[index].bounds.extend(bounds);
+            } else if projection.is_none() && name == "Self" && of_trait_method {
+                // What the type that has a trait's method must also satisfy.
+                generics.push(ast::GenericParam { name, kind: ast::GenericParamKind::Projection, bounds, span });
             } else {
                 let message = "`where` names `" + name + "`, which is not a declared generic parameter";
                 self.reporter.push(diag::Diagnostic::error("PACO-E0114", name_span, message));

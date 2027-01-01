@@ -1,0 +1,56 @@
+module main;
+
+// `as_ref` and `as_mut` lend what an `Option` or a `Result` holds, and
+// `cloned` owns a copy of what an `Option` borrows.
+
+fn find(tag: Option<&string>) -> i64 {
+    match tag {
+        Some(_) => 1,
+        None => 0,
+    }
+}
+
+fn main() {
+    let tag = Some("wo" + "rk");
+    print(find(tag.as_ref()));
+    print(tag);
+
+    let words = ["a" + "1", "b" + "2"];
+    print(words.first().cloned().unwrap_or("none"));
+
+    let mut seen = Map::new();
+    seen.insert("k" + "1", "v" + "1");
+    let found = seen.get(&"k1").cloned();
+    seen.insert("k" + "1", "v" + "2");
+    print(found);
+    print(seen.get(&"k2").cloned());
+
+    let mut count = Some(1);
+    if let Some(n) = count.as_mut() {
+        *n += 1;
+    }
+    print(count);
+
+    let none: Option<string> = None;
+    print(find(none.as_ref()));
+
+    let mut answer: Result<string, string> = Ok("o" + "k");
+    match answer.as_ref() {
+        Ok(text) => print(text),
+        Err(error) => print(error),
+    }
+    match answer.as_mut() {
+        Ok(text) => *text = "chan" + "ged",
+        Err(error) => print(error),
+    }
+    print(answer);
+
+    let mut failed: Result<i64, string> = Err("n" + "o");
+    if let Err(error) = failed.as_mut() {
+        *error = "still " + "no";
+    }
+    match failed.as_ref() {
+        Ok(n) => print(n),
+        Err(error) => print(error),
+    }
+}

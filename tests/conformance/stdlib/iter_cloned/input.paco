@@ -1,0 +1,53 @@
+module main;
+
+// `cloned` gives a copy of each item of an iterator over borrows.
+
+use stdlib::string;
+
+struct Words {
+    all: &Vec<string>,
+    at: i64,
+
+    type Item = &string;
+
+    fn next(&mut self) -> Option<&string> {
+        if self.at == self.all.len() {
+            return None;
+        }
+        self.at += 1;
+        Some(&self.all[self.at - 1])
+    }
+}
+
+#[derive(Clone)]
+struct Token {
+    text: string,
+}
+
+fn owned<I: Iter<Item = &string>>(it: I) -> Vec<string> {
+    it.cloned().collect<Vec<string>>()
+}
+
+fn main() {
+    let mut words = Vec::new();
+    words.push("x" + "x");
+    words.push("y");
+    let copy = words.iter().cloned().collect<Vec<string>>();
+    words.push("z");
+    print(copy);
+    print(words);
+    print(owned(words.iter()));
+
+    let mine = Words { all: &words, at: 0 };
+    print(mine.cloned().collect<Vec<string>>());
+
+    for word in words.iter().cloned().map(|word| word + "!") {
+        print(word);
+    }
+    print(words.iter().cloned().filter(|word| word.len() > 1).count());
+
+    let tokens = [Token { text: "to" + "ken" }];
+    for token in tokens.iter().cloned() {
+        print(token.text);
+    }
+}

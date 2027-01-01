@@ -9265,6 +9265,8 @@ fn infer_associated_call(
             return infer_owned_call(call, ty, target_ty, function, default, args, span, program, context, reporter);
         }
         let mut substitutions = call_substitutions(&signature.generics);
+        // What the method's `where Self: Bound` is checked against.
+        substitutions.insert("Self".to_string(), target_ty.clone());
         let bounds = program.method_bounds(name, &bound, function, context);
         check_bound_args(
             call,

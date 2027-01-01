@@ -125,6 +125,10 @@ prints it.
   program chooses, for work that recurses deeper than the 1 MiB of the others. An overflow
   of the stack of `main` prints a message, where it was a bare segmentation fault
   ([#650](https://github.com/pacolang/paco/issues/650)).
+- `Option` and `Result` have `as_ref` and `as_mut`, an `Option` of a borrow has `cloned`, and
+  so does an iterator of borrows: `words.iter().cloned().collect<Vec<string>>()`. A trait's
+  method may say what `Self` must be, `where Self: Iter<Item = &T>`
+  ([#732](https://github.com/pacolang/paco/issues/732)).
 - `string`, `Map`, `Set` and `StringBuf` have `is_empty`, and `Map` and `Set` have `clear`
   ([#622](https://github.com/pacolang/paco/issues/622)).
 - Everyday methods: `filter_map`, `take_while`, `skip_while` and `sum` on every iterator;

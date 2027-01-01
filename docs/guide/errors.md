@@ -106,8 +106,11 @@ Without the block, `?` is `PACO-E0324`. For a single use, `map_err` is shorter:
 | `filter(\|value\| bool)`, `is_some_and(\|value\| bool)` | |
 | `ok_or(error)`, `ok_or_else(\|\| error)` | `map_err(\|error\| ..)`, `ok()`, `err()` |
 | `take()` moves it out of a `&mut` place and leaves `None` | |
+| `as_ref()`, `as_mut()` lend what is inside | `as_ref()`, `as_mut()` |
+| `cloned()` makes an `Option<&T>` into an `Option<T>` | |
 
-They consume the value. To look inside without consuming, `match` on a borrow.
+`as_ref` and `as_mut` leave the value where it is, and `take` leaves `None` in its place; the others consume it.
+A lookup gives a borrow, and `map.get(&key).cloned()` owns a copy of what it found.
 
 ## Panics
 

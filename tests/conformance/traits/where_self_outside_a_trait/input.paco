@@ -1,0 +1,13 @@
+module main;
+
+// Only a trait's method says what `Self` must be.
+
+struct Held {
+    n: i64,
+
+    fn show(&self) where Self: Display {}
+}
+
+fn free<T>(x: T) where Self: Display {}
+
+fn main() {}

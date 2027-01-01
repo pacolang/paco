@@ -1,0 +1,16 @@
+module main;
+
+struct Token {
+    n: i64,
+}
+
+fn values() {
+    let numbers: Vec<i64> = (0..3).cloned().collect<Vec<i64>>();
+}
+
+fn not_clone(tokens: Vec<Token>, one: Option<&Token>) {
+    let count: i64 = tokens.iter().cloned().count();
+    let copy: Option<Token> = one.cloned();
+}
+
+fn main() {}
