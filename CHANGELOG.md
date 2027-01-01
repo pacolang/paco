@@ -258,6 +258,8 @@ prints it.
 - When a program and a module it imports have a type of the same name, a method of the
   imported one can't return a borrow unseen: the program compiled and read freed memory
   ([#812](https://github.com/pacolang/paco/issues/812)).
+- A `match` on a place that a closure holds is one `PACO-E0604`, not two
+  ([#855](https://github.com/pacolang/paco/issues/855)).
 - `T::name()`, a call of a static method through a type parameter, is accepted where a type
   is expected, as in the tail of a function that returns `i64`. It was `PACO-E0340`
   ([#845](https://github.com/pacolang/paco/issues/845)).

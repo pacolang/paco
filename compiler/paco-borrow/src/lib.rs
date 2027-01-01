@@ -2826,12 +2826,16 @@ fn check_match_with(
 ) {
     let borrowed = program.borrowed_matches.get(scrutinee).copied();
     let scrutinee_origins = match_origins(scrutinee, program, state);
+    let reported = reporter.diagnostics().len();
     if borrowed.is_some() || expr_is_copy(scrutinee, program, state) || matches_referent(scrutinee, program) {
         check_expr(scrutinee, program, state, reporter);
     } else {
         consume_expr(scrutinee, program, state, reporter);
     }
+    // A place that can't be read was reported already: the borrow the `match`
+    // takes of it would say the same again.
     if let Some(mutable) = borrowed
+        && reporter.diagnostics().len() == reported
         && arms.iter().any(|arm| pattern_names_value(&arm.pattern, program))
     {
         let span = expr_span(scrutinee);
