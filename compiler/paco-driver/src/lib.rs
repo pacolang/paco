@@ -1502,6 +1502,11 @@ fn discover_used_files(
     let mut resolved: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut on_stack: Vec<OpenFile> = Vec::new();
     let ctx = DiscoveryContext { entry_dir, project, untrusted: Default::default() };
+    // The entry is being read too: a `use` of it closes a cycle.
+    let name = sources.file_name(entry_module.span.file_id()).and_then(|name| std::path::Path::new(name).file_name());
+    if let Some(name) = name {
+        on_stack.push(OpenFile { path: entry_dir.join(name), dependency: None });
+    }
 
     let uses = discover_uses(entry_module, &ctx, &mut discovered, &mut resolved, &mut on_stack, sources, reporter)?;
     for (dependency, span) in ctx.untrusted.into_inner() {

@@ -465,6 +465,20 @@ fn every_wrong_import_is_a_json_diagnostic() {
 }
 
 #[test]
+fn a_cycle_through_the_entry_is_reported_at_the_use_of_it() {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let dir = scratch.path();
+    std::fs::write(dir.join("main.paco"), "module main;\nuse absent;\nuse other;\nfn main() {}\n").expect("main");
+    std::fs::write(dir.join("other.paco"), "module other;\nuse main;\n").expect("other");
+    let (objects, result) = paco_json(dir, &["check", "main.paco"], 1);
+    assert_eq!(result["errors"], 2);
+    let found: Vec<_> = objects.iter().map(|object| (&object["code"], &object["file"], &object["line"])).collect();
+    let (missing, cycle) = (serde_json::json!("PACO-E1012"), serde_json::json!("PACO-E1013"));
+    let (main, other, second) = (serde_json::json!("main.paco"), serde_json::json!("other.paco"), serde_json::json!(2));
+    assert_eq!(found, [(&missing, &main, &second), (&cycle, &other, &second)]);
+}
+
+#[test]
 fn a_circular_import_keeps_the_wrong_import_before_it() {
     let scratch = tempfile::tempdir().expect("a scratch directory");
     let dir = scratch.path();
