@@ -11,7 +11,7 @@ fn cli_exposes_core_subcommands() {
         names,
         vec![
             "new", "build", "check", "run", "test", "fmt", "clean", "explain", "guide", "lsp", "query", "rename",
-            "shapes", "get", "mod", "fix"
+            "shapes", "get", "mod", "update", "fix"
         ]
     );
 }

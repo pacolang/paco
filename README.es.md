@@ -38,10 +38,42 @@ https://github.com/user-attachments/assets/0223c01c-d31e-4775-989f-f757ada706f9
 
 ## Primeros pasos
 
-[Descarga Paco](https://pacolang.org/#install) para tu plataforma. Verifica el archivo con `SHA256SUMS`, descomprímelo y añade el directorio `bin` al `PATH`. Conserva la estructura de los directorios extraídos.
+Instala Paco en Linux o macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | sh
+```
+
+En Windows, en PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1 | iex
+```
+
+El script verifica la descarga con `SHA256SUMS`, instala en `~/.paco` sin `sudo` y muestra la línea que añade Paco al `PATH`: abra una terminal nueva después de añadirla. A partir de la 0.1.0-rc.2, `paco update` instala las versiones nuevas sobre lo que instaló el script; una instalación manual se actualiza a mano. Para que el script modifique el `PATH`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | sh -s -- --modify-path
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1))) -ModifyPath
+```
+
+Para instalar una versión determinada:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.sh | PACO_VERSION=v0.1.0-rc.1 sh
+```
+
+```powershell
+$env:PACO_VERSION = 'v0.1.0-rc.1'
+irm https://raw.githubusercontent.com/pacolang/paco/main/scripts/install.ps1 | iex
+Remove-Item Env:PACO_VERSION
+```
 
 <details>
-<summary>Requisitos y archivos por plataforma</summary>
+<summary>Requisitos, archivos por plataforma e instalación manual</summary>
 
 | Plataforma | Sufijo del archivo | Requisitos |
 | --- | --- | --- |
@@ -52,6 +84,8 @@ https://github.com/user-attachments/assets/0223c01c-d31e-4775-989f-f757ada706f9
 | Windows x86-64 | `x86_64-pc-windows-msvc.zip` | Visual Studio Build Tools con la carga de trabajo Desarrollo para el escritorio con C++ y el SDK de Windows |
 
 La distribución para Linux incluye el enlazador y los entornos de ejecución de ambas arquitecturas. En x86-64, usa `paco build --target aarch64-unknown-linux` para generar un binario para Arm64.
+
+Para instalar a mano, [descarga Paco](https://pacolang.org/#install) para tu plataforma, verifica el archivo con `SHA256SUMS`, descomprímelo y añade el directorio `bin` al `PATH`. Conserva la estructura de los directorios extraídos.
 
 [Todas las versiones y sumas de verificación](https://github.com/pacolang/paco/releases)
 

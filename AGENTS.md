@@ -65,6 +65,7 @@ paco rename <symbol> <name> [--write]  rename in the whole project, checked befo
 paco lsp                    language server over stdin/stdout, started by an editor
 paco clean [file]           wipe build artifacts
 paco clean --cache          empty the build cache
+paco update [--check]       install the latest release (--check only says), over a script install
 paco --version              print the version (compiler, runtime and stdlib share it)
 ```
 
