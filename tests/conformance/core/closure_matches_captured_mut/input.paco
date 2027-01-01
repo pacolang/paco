@@ -1,0 +1,34 @@
+module main;
+
+enum Shape {
+    Circle(i64),
+    Named(string),
+}
+
+struct Holder {
+    shape: Shape,
+    shapes: Vec<Shape>,
+}
+
+fn show(shape: &Shape) {
+    match shape {
+        Shape::Circle(radius) => print(radius),
+        Shape::Named(name) => print(name),
+    }
+}
+
+fn main() {
+    let mut local = Shape::Circle(1);
+    let mut grow = || { match local { Shape::Circle(radius) => { *radius += 1; } Shape::Named(_) => {} } };
+    grow();
+    grow();
+    show(&local);
+    let mut holder = Holder { shape: Shape::Named("a"), shapes: Vec::new() };
+    holder.shapes.push(Shape::Named("b"));
+    let mut field = || { match holder.shape { Shape::Named(name) => { *name = *name + " field"; } Shape::Circle(_) => {} } };
+    field();
+    let mut element = || { match holder.shapes[0] { Shape::Named(name) => { *name = *name + " element"; } Shape::Circle(_) => {} } };
+    element();
+    show(&holder.shape);
+    show(&holder.shapes[0]);
+}
