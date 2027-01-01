@@ -38,15 +38,4 @@ jobs:
             code=0; qemu-x86_64 -L "$sysroot" /tmp/input || code=$?
             echo "RESULT $1: exit $code"
           }
-          attempt main
-          if true; then
-            qemu-x86_64 -strace -L "$sysroot" /tmp/input 2>&1 | tail -60 || true
-            qemu-x86_64 -g 1234 -L "$sysroot" /tmp/input &
-            sleep 2
-            timeout 120 gdb-multiarch -batch -ex "set sysroot $sysroot" -ex 'target remote :1234' -ex c -ex bt -ex 'info registers' -ex 'x/6i $pc' /tmp/input || true
-            kill %1 2>/dev/null || true
-          fi
-          sed -i 's/^    paco_runtime::watch_main_thread();/    \/\/ paco_runtime::watch_main_thread();/' runtime/paco-runtime-ffi/src/helpers.rs
-          attempt without-watch-main-thread
-          git checkout -q 72dc62ce -- runtime
-          attempt runtime-of-72dc62ce
+          attempt fixed
