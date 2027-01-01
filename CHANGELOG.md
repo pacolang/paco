@@ -208,6 +208,14 @@ prints it.
 
 ### Fixed
 
+- A `&mut` to a temporary carried inside a struct, tuple or array, as in
+  `fill((Carry { r: &mut log(&t) }).r, &make())`, no longer lets the call store a borrow that
+  the temporary's `drop` reads after it was freed. It is now `PACO-E0602`
+  ([#872](https://github.com/pacolang/paco/issues/872)).
+- A method call checks what one argument may store in another, as a plain call does.
+  `sink.fill(&mut log(&t), &make())`, and `sink.fill(&mut log, &short)` with a local that
+  dies before `log`, read freed memory and are now `PACO-E0602`
+  ([#872](https://github.com/pacolang/paco/issues/872)).
 - An element of a tuple, an array or a struct literal keeps what it borrows while the ones
   after it run, and so does the left side of a comparison: `(name_of(&user), take(user))`
   and `items(&all)[{ all.push(1); 0 }]` read freed memory and are now rejected. So is an

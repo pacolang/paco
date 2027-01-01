@@ -468,7 +468,7 @@ pub(super) fn check_value_call(
         check_argument(arg, params.get(index), &temporaries, program, state, reporter);
     }
     state.called.truncate(called);
-    store_argument_borrows(args, params, program, state, reporter);
+    store_argument_borrows(None, args, params, program, state, reporter);
 }
 
 /// What the result of calling a function value may borrow: what its arguments

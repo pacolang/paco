@@ -1,0 +1,62 @@
+module main;
+
+// A `&mut` to a temporary can be reached through a value that carries it. What
+// a call stores through it must outlive the temporary's `drop`. The calls that
+// can't store anything there are accepted.
+
+use stdlib::string;
+
+struct Log { text: &string,
+    pub fn put(&mut self, text: &string) -> i64 { self.text = text; 1 }
+    fn drop(&mut self) { print("drop " + self.text.clone()); }
+}
+struct Carry<T> { r: T }
+struct Held<T> { r: T,
+    pub fn get(&mut self) -> &mut T { &mut self.r }
+}
+
+fn log(text: &string) -> Log { Log { text: text } }
+fn make() -> string { "ab" + "cd" }
+fn fill(log: &mut Log, text: &string) -> i64 { log.put(text) }
+fn unwrap_carry<T>(carry: Carry<T>) -> T { carry.r }
+fn store(carry: Carry<&mut Log>, text: &string) { carry.r.put(text); }
+fn store_any<T>(target: T, text: &string) {}
+fn observe(log: &Log, text: &string) {}
+fn inspect(carry: Carry<&mut Log>, n: &i64) {}
+fn number() -> i64 { 1 }
+struct Sink { n: i64,
+    fn fill(&self, log: &mut Log, text: &string) { log.put(text); }
+    fn take(&self, carry: Carry<&mut Log>, text: &string) { carry.r.put(text); }
+}
+struct Owner<'a> { r: &'a mut Log,
+    fn store(self, text: &string) { self.r.put(text); }
+}
+struct Counted { text: &string, count: &mut i64,
+    fn drop(&mut self) { print(self.text.clone()); }
+}
+fn consume(value: Counted, text: &string) {}
+
+fn main() {
+    let t = make();
+    print(fill((Carry { r: &mut log(&t) }).r, &make()));
+    print(fill((Carry { r: Carry { r: &mut log(&t) } }).r.r, &make()));
+    print(fill([&mut log(&t)][0], &make()));
+    print(fill(unwrap_carry(Carry { r: &mut log(&t) }), &make()));
+    print((Carry { r: &mut log(&t) }).r.put(&make()));
+    print(fill(Held { r: log(&t) }.get(), &make()));
+    store(Carry { r: &mut log(&t) }, &make());
+    store_any(&mut log(&t), &make());
+    observe((Carry { r: &log(&t) }).r, &make());
+    inspect(Carry { r: &mut log(&t) }, &number());
+    let mut n: i64 = 0;
+    consume(Counted { text: &t, count: &mut n }, &make());
+    let sink = Sink { n: 0 };
+    sink.fill(&mut log(&t), &make());
+    sink.take(Carry { r: &mut log(&t) }, &make());
+    (Owner { r: &mut log(&t) }).store(&make());
+    let mut kept = log(&t);
+    {
+        let short = make();
+        sink.fill(&mut kept, &short);
+    }
+}
