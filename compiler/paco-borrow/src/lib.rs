@@ -789,6 +789,13 @@ impl OwnershipState {
             .and_then(|(index, _)| self.scope_spans.get(index).copied())
     }
 
+    /// The place of `id` in the order of declaration, which drops follow
+    /// backwards: its scope, and its place in it.
+    fn declared_at(&self, id: OwnerId) -> Option<(usize, usize)> {
+        let scope = self.scopes.iter().rposition(|scope| scope.contains_key(&id))?;
+        Some((scope, self.scope_order[scope].iter().position(|declared| *declared == id).unwrap_or(0)))
+    }
+
     fn get(&self, expr: &Expr) -> Option<&BindingState> {
         self.binding_by_id(self.id(expr))
     }
@@ -960,7 +967,6 @@ fn check_jump_escapes(depth: usize, after: Option<&Rc<Uses>>, state: &OwnershipS
     for dying in depth..state.scopes.len() {
         let outer = &state.scopes[first..dying];
         check_escapes(&state.scopes[dying], outer, after, &state.read_late, state.scope_spans[dying], reporter);
-        check_drop_order(dying, state, reporter);
     }
 }
 
@@ -985,14 +991,9 @@ fn check_escapes(
             }) else {
                 continue;
             };
-            let used_after = match binding.drop_uses {
-                Some(_) => !binding.is_released(usize::MAX),
-                None => {
-                    after.is_some_and(|uses| uses.variable(binding.id).is_some())
-                        || read_late.iter().any(|(id, _)| *id == binding.id)
-                }
-            };
-            if used_after {
+            if after.is_some_and(|uses| uses.variable(binding.id).is_some())
+                || read_late.iter().any(|(id, _)| *id == binding.id)
+            {
                 if borrow.owner.is_env() {
                     reporter.push(escaped_env(borrow.created_at, borrow.created_at));
                     continue;
@@ -1110,34 +1111,37 @@ fn keep_until_drop(pattern: &Pat, end: Span, program: &Program, state: &mut Owne
     }
 }
 
-/// Reports a local whose drop uses a borrow of a local declared after it in the
-/// same scope, which is dropped first.
-fn check_drop_order(scope: usize, state: &OwnershipState, reporter: &mut Reporter) {
-    let (scope, order) = (&state.scopes[scope], &state.scope_order[scope]);
-    let position = |id: OwnerId| order.iter().position(|declared| *declared == id);
-    for (index, id) in order.iter().enumerate() {
-        let Some(holder) = scope.get(id).filter(|holder| holder.drop_uses.is_some() && !holder.is_released(usize::MAX))
-        else {
-            continue;
-        };
-        let dropped_first = holder.borrows.iter().find(|borrow| {
-            !borrow.owner.is_referent() && borrow.owner.id.and_then(position).is_some_and(|owner| owner > index)
-        });
-        let Some(borrow) = dropped_first else { continue };
-        let (owner, holder) = (&borrow.owner.name, &holder.name);
-        push_once(
-            reporter,
-            Diagnostic::error(
-                "PACO-E0602",
-                borrow.created_at,
-                format!("borrow of local `{owner}` is stored in `{holder}`, which is dropped after it"),
-            )
-            .with_note(format!(
-                "the `drop` of `{holder}` may use the borrow, and locals are dropped last declared first; \
-                 declare `{owner}` before `{holder}`"
-            )),
-        );
+/// Reports a borrow that the value of `holder` has now, when its drop may use it
+/// and the local it is of is dropped first. It is an error where the borrow is
+/// stored, because what runs next may panic, and a panic drops every local.
+fn check_dropped_before(holder: Option<OwnerId>, state: &mut OwnershipState, reporter: &mut Reporter) {
+    let Some(binding) = state.binding_by_id(holder).filter(|binding| binding.drop_uses.is_some()) else { return };
+    let Some(declared) = state.declared_at(binding.id) else { return };
+    let dropped_first = |borrow: &BorrowOrigin| {
+        !borrow.owner.is_referent()
+            && borrow.owner.id.and_then(|id| state.declared_at(id)).is_some_and(|owner| owner > declared)
+    };
+    let (gone, kept): (Vec<_>, Vec<_>) = binding.borrows.iter().cloned().partition(dropped_first);
+    let Some(borrow) = gone.first() else { return };
+    push_once(reporter, stored_past_drop(borrow, &binding.name));
+    if let Some(binding) = state.binding_by_id_mut(holder) {
+        binding.borrows = kept;
     }
+}
+
+fn stored_past_drop(borrow: &BorrowOrigin, holder: &str) -> Diagnostic {
+    if borrow.owner.is_env() {
+        return escaped_env(borrow.created_at, borrow.created_at);
+    }
+    let reason = format!("the `drop` of `{holder}` may use the borrow, and locals are dropped last declared first");
+    let owner = &borrow.owner.name;
+    let (what, note) = if borrow.owner.is_unnamed() {
+        ("temporary value".to_string(), reason)
+    } else {
+        (format!("local `{owner}`"), format!("{reason}; declare `{owner}` before `{holder}`"))
+    };
+    let message = format!("borrow of {what} is stored in `{holder}`, which is dropped after it");
+    Diagnostic::error("PACO-E0602", borrow.created_at, message).with_note(note)
 }
 
 fn store_borrows(
@@ -1244,6 +1248,7 @@ fn store_borrows(
                 field_path: None,
             }));
         }
+        check_dropped_before(holder.id, state, reporter);
     }
 }
 
@@ -1498,7 +1503,6 @@ fn check_block_with(
     state.kept.truncate(kept_before);
     if state.reachable {
         check_scope_end_escapes(block, block.span, state, reporter);
-        check_drop_order(state.scopes.len() - 1, state, reporter);
         let drops = droppable_locals_from_scope(
             state.scopes.last().expect("check_block pushed this scope"),
             state.scope_order.last().expect("check_block pushed this scope"),
@@ -1877,6 +1881,7 @@ fn check_assign(
                 reporter.push(escaped_borrow(TEMPORARY_BORROW_OWNER, *span, None));
             }
             give_value(target, assigned_borrows.unwrap_or_default(), state);
+            check_dropped_before(state.id(target), state, reporter);
         }
         Expr::Field { .. } => {
             if let Some(root) = root_place_name(target) {
@@ -1891,6 +1896,7 @@ fn check_assign(
                         binding.borrows.retain(|borrow| !borrow_field_path_starts_with(borrow, &field_path));
                         binding.borrows.extend(field_borrows);
                     }
+                    check_dropped_before(state.id(root), state, reporter);
                 }
             }
             check_expr(target, program, state, reporter);

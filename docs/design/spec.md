@@ -441,7 +441,9 @@ struct Lexer {
   one that can reach a borrow, in the value or in a value inside it, the borrow
   is live until the drop: to the end of the scope, or until the value is moved on
   every path. Locals are dropped last declared first, so such a value can't
-  borrow a local declared after it (`PACO-E0602`):
+  borrow a local declared after it, in the same block or in an inner one
+  (`PACO-E0602`). Storing that borrow is the error, even if the value has another
+  one before the block ends, because a panic in between drops both:
 
   ```paco
   fn read() -> i64 {

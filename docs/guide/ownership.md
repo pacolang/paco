@@ -79,7 +79,8 @@ returns may move the value, even if the borrow is used below the branch. A `drop
 is a use too: a value that has one keeps what it borrows until it is dropped. So does a
 temporary value, which is dropped at the end of its statement: what its `drop` can use
 can't be moved or changed before that. The temporaries of an `if` or `while` condition are
-dropped before the body runs, so the body may.
+dropped before the body runs, so the body may. Such a value can't borrow a local that is
+dropped before it either, not even until its next assignment.
 
 The rule is about places. `self.input` and `self.output` can be borrowed at the same
 time, but `self.method()` borrows all of `self`, and `v[i]` all of `v`.

@@ -35,6 +35,10 @@ prints it.
   temporaries. `show({ let s = make(); s.name() })` read freed memory and is now
   `PACO-E0601`; only a `let` or a `return` of such a value was an error before
   ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a variable whose `drop` can use a borrow can't borrow a local declared after
+  it, not even until its next assignment. A panic in between ran the `drop` with a local
+  that was gone. It is `PACO-E0602` where the borrow is stored
+  ([#820](https://github.com/pacolang/paco/issues/820)).
 - The temporaries of the last expression of a block, and those of a `return` or a `break`,
   are dropped before the locals of the block. Their `drop` could read a local that was
   gone ([#821](https://github.com/pacolang/paco/issues/821)).
