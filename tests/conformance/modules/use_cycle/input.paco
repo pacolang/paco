@@ -1,0 +1,6 @@
+module main;
+use a;
+
+fn main() {
+    print(a::one());
+}

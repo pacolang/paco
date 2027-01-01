@@ -1,0 +1,4 @@
+module a;
+use b;
+
+pub fn one() -> i64 { 1 }

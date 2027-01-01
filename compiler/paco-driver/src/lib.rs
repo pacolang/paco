@@ -1583,6 +1583,17 @@ fn discover_uses(
     Ok(uses)
 }
 
+/// The error for a `use` of `file`, which `cycle` starts with and is reading.
+fn circular_use(cycle: &[OpenFile], file: &std::path::Path, span: Span) -> Diagnostic {
+    let name = |path: &std::path::Path| format!("`{}`", path.display());
+    let uses: Vec<String> = cycle.iter().skip(1).map(|open| name(&open.path)).chain([name(file)]).collect();
+    let chain = match uses.as_slice() {
+        [only] if cycle.len() == 1 => format!("{only} uses itself"),
+        _ => format!("{} uses {}", name(file), uses.join(", which uses ")),
+    };
+    Diagnostic::error("PACO-E1013", span, format!("circular `use` involving {}", name(file))).with_note(chain)
+}
+
 /// The path of a `use` line as its file writes it, such as `github.com/pacolang/tensor`.
 fn written_use_path(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> String {
     let text = sources.source(decl.span.file_id()).and_then(|text| text.get(decl.span.start()..decl.span.end()));
@@ -1630,6 +1641,14 @@ fn stops_reading(reporter: &Reporter) -> bool {
     reporter.diagnostics().iter().any(is_fatal)
 }
 
+/// The span of the path that `decl` writes, or of the whole of it.
+fn written_path_span(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> Span {
+    let (file, start, end) = (decl.span.file_id(), decl.span.start(), decl.span.end());
+    let written = written_use_path(decl, sources);
+    let at = sources.source(file).and_then(|text| text.get(start..end)).map(|line| line.len() - after_use(line).len());
+    at.map_or(decl.span, |at| Span::new(file, start + at, start + at + written.len()))
+}
+
 /// Reports that `decl` names no module, at the path it writes, and returns the
 /// path that stands for none.
 fn no_such_module(
@@ -1638,11 +1657,7 @@ fn no_such_module(
     reporter: &mut Reporter,
     message: String,
 ) -> PathBuf {
-    let (file, start, end) = (decl.span.file_id(), decl.span.start(), decl.span.end());
-    let written = written_use_path(decl, sources);
-    let at = sources.source(file).and_then(|text| text.get(start..end)).map(|line| line.len() - after_use(line).len());
-    let span = at.map_or(decl.span, |at| Span::new(file, start + at, start + at + written.len()));
-    reporter.push(Diagnostic::error(NO_MODULE, span, message));
+    reporter.push(Diagnostic::error(NO_MODULE, written_path_span(decl, sources), message));
     PathBuf::new()
 }
 
@@ -1708,12 +1723,10 @@ fn discover_one(
     if resolved.contains(&file_path) {
         return Ok(file_path);
     }
-    if on_stack.iter().any(|open| open.path == file_path) {
-        // This error is not a diagnostic: what was reported before it goes out
-        // with it. A running analysis reads the reporter itself.
-        let before =
-            if reporter.has_errors() && !analysis::is_running() { emit(reporter, sources) } else { String::new() };
-        return Err(format!("{before}circular `use` involving `{}`", file_path.display()));
+    if let Some(start) = on_stack.iter().position(|open| open.path == file_path) {
+        reporter.push(circular_use(&on_stack[start..], &file_path, written_path_span(decl, sources)));
+        // A running analysis reads the reporter itself.
+        return Err(if analysis::is_running() { String::new() } else { emit(reporter, sources) });
     }
     if !(if module_dir.is_some() { file_path.is_dir() } else { file_path.exists() }) {
         let name = suggested_use_path(decl, ctx);

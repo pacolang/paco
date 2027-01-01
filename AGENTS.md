@@ -194,6 +194,7 @@ Type, pattern and module errors:
   `as`.
 - `PACO-E1012` — a `use` that names no module: a misspelled path, a missing file, or
   a dependency that isn't declared or fetched.
+- `PACO-E1013` — modules that use each other; move what both need into a third.
 - `PACO-E1011` — a `todo()` in a release build; write the code.
 - `PACO-E1010` — a dependency that uses `extern` or `unsafe` and isn't in the `ffi`
   list of `paco.mod`.

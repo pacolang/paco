@@ -470,7 +470,10 @@ fn a_circular_import_keeps_the_wrong_import_before_it() {
     std::fs::write(dir.join("main.paco"), "module main;\nuse absent;\nuse cycle;\nfn main() {}\n").expect("main");
     std::fs::write(dir.join("cycle.paco"), "module cycle;\nuse cycle;\n").expect("cycle");
     let (objects, result) = paco_json(dir, &["check", "main.paco"], 1);
-    assert_eq!(result["errors"], 1);
-    assert!(objects.iter().any(|object| object["code"] == "PACO-E1012"), "{objects:?}");
-    assert!(objects.iter().any(|object| object.to_string().contains("circular")), "{objects:?}");
+    assert_eq!(result["errors"], 2);
+    let found: Vec<_> = objects.iter().map(|object| (&object["code"], &object["file"], &object["line"])).collect();
+    let (missing, cycle) = (serde_json::json!("PACO-E1012"), serde_json::json!("PACO-E1013"));
+    let (main, looped, second) =
+        (serde_json::json!("main.paco"), serde_json::json!("cycle.paco"), serde_json::json!(2));
+    assert_eq!(found, [(&missing, &main, &second), (&cycle, &looped, &second)]);
 }
