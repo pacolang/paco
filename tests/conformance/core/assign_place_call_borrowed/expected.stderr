@@ -1,7 +1,7 @@
-error[PACO-E0604] input.paco:15:32: cannot borrow `values` as mutable because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:15:32: cannot borrow `values` as mutable because it is already borrowed by a temporary value
   note at input.paco:15:12: first borrow is here
-error[PACO-E0604] input.paco:16:33: cannot borrow `values` as mutable because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:16:33: cannot borrow `values` as mutable because it is already borrowed by a temporary value
   note at input.paco:16:12: first borrow is here
-error[PACO-E0604] input.paco:18:38: cannot borrow `counts` as shared because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:18:38: cannot borrow `counts` as shared because it is already borrowed by a temporary value
   note at input.paco:18:6: first borrow is here
 

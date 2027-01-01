@@ -38,6 +38,12 @@ prints it.
 - The temporaries of the last expression of a block, and those of a `return` or a `break`,
   are dropped before the locals of the block. Their `drop` could read a local that was
   gone ([#821](https://github.com/pacolang/paco/issues/821)).
+- **Breaking:** a temporary value whose `drop` can use a borrow keeps it until the end of
+  the statement, when it is dropped. `log(&text).size() + take(text)` and
+  `match log(&text) { _ => take(text) }` read freed memory in that `drop` and are now
+  `PACO-E0606`; read what you need from the value in a statement of its own. What a `_`
+  pattern or a move of one field leaves behind keeps it until it is dropped, too
+  ([#819](https://github.com/pacolang/paco/issues/819)).
 - After an edit in the body of a function, `paco build` and `paco run` check and compile
   only that function and the ones that share its machine code file. With 4,000
   functions, a build takes about 210 ms instead of 780
@@ -176,6 +182,9 @@ prints it.
 
 ### Fixed
 
+- A call can borrow two temporary values, one of them as `&mut`:
+  `fill(&make(), &mut Log::new())` was `PACO-E0605`, as if they were one value
+  ([#819](https://github.com/pacolang/paco/issues/819)).
 - The right side of `&&` and `||` doesn't always run, and the borrow checker knows it. An
   assignment there hid what the variable still borrowed, and the program read freed
   memory. A value moved there is dropped when the side doesn't run

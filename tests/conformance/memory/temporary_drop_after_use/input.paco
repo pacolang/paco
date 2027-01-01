@@ -1,0 +1,65 @@
+module main;
+
+// The `drop` of a temporary runs at the end of its statement, and what it
+// borrows is free from there on.
+
+use stdlib::string;
+
+struct Log { text: &string, n: i64,
+    pub fn size(&self) -> i64 { self.n }
+    pub fn name(&self) -> string { self.text.clone() }
+    pub fn put(&mut self, text: &string) -> i64 { self.text = text; 1 }
+    fn drop(&mut self) { print("drop " + self.text.clone()); }
+}
+struct Two { a: Log, b: Log, c: string }
+struct Bump { n: &mut i64,
+    pub fn add(&mut self) -> i64 { *self.n += 1; *self.n }
+    fn drop(&mut self) { *self.n += 10; }
+}
+enum Kind { One(Log), Num(i64), Pair(Log, i64), Nothing }
+
+fn log(text: &string) -> Log { Log { text: text, n: 1 } }
+fn two(a: &string, b: &string) -> Two { Two { a: log(a), b: log(b), c: make() } }
+fn maybe(text: &string, b: bool) -> Option<Log> { if b { Some(log(text)) } else { None } }
+fn kind(text: &string, n: i64) -> Kind {
+    match n { 1 => Kind::One(log(text)), 2 => Kind::Num(2), 3 => Kind::Pair(log(text), 3), _ => Kind::Nothing }
+}
+fn bump(n: &mut i64) -> Bump { Bump { n: n } }
+fn fill(text: &string, log: &mut Log) -> i64 { log.put(text) }
+fn fill_first(log: &mut Log, text: &string) -> i64 { log.put(text) }
+fn take(text: string) -> i64 { print("taken"); 1 }
+fn make() -> string { "ab" + "cd" }
+
+fn none() { let t = make(); match maybe(&t, false) { None => print(take(t)), Some(l) => print(l.size()) } }
+fn variant_without_log() {
+    let t = make();
+    match kind(&t, 2) { Kind::Num(n) => print(take(t) + n), Kind::One(l) => print(l.size()), _ => print(0) }
+}
+fn bound_in_arm() {
+    let t = make();
+    match kind(&t, 3) { Kind::Pair(l, n) => print(l.size() + n), _ => print(0) }
+    print(take(t));
+}
+fn guard() { let t = make(); match 5 { 5 if log(&t).size() == 1 => print(take(t)), _ => print(0) } }
+fn condition() { let t = make(); if log(&t).size() == 1 && log(&t).n == 1 { print(take(t)); } }
+fn loop_condition() { let mut t = make(); let mut i = 0; while i < log(&t).size() { i += 1; t = make(); } print(i); }
+fn next_statement() { let mut t = make(); let name = log(&t).name(); t = name; print(t); }
+fn in_an_argument() { let t = make(); print(take(log(&t).name())); print(take(t)); }
+fn in_a_branch() { let t = make(); let n = if t.len() == 4 { log(&t).size() } else { 0 } + take(t); print(n); }
+fn in_a_closure() { let t = make(); let f = || log(&t).size(); print(f() + f()); print(take(t)); }
+fn reads() { let t = make(); print(log(&t).size() + t.len() + log(&t).size()); }
+fn changed_between() { let mut n = 1; print(bump(&mut n).add()); print(n); }
+fn variable_bound() { let t = make(); let p = (log(&t), 1); let (l, n) = p; print(l.size() + n); }
+fn one_field() { let t = make(); let u = make(); let p = two(&t, &u); let c = p.c; print(c); }
+fn stored() { let t = make(); let u = make(); print(log(&t).put(&u)); print(take(u)); }
+fn stored_older_temporary() { let t = make(); print(fill(&make(), &mut log(&t))); }
+
+fn right_side_returns(b: bool) { let t = make(); print((b && (log(&t).size() == { return; 0 }), take(t))); }
+fn left_by_break() { let t = make(); print(loop { break log(&t).size(); } + take(t)); }
+
+fn main() {
+    right_side_returns(false); right_side_returns(true); left_by_break();
+    none(); variant_without_log(); bound_in_arm(); guard(); condition(); loop_condition(); next_statement();
+    in_an_argument(); in_a_branch(); in_a_closure(); reads(); changed_between(); variable_bound(); one_field();
+    stored(); stored_older_temporary();
+}

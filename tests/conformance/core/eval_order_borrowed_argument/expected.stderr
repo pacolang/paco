@@ -1,5 +1,5 @@
-error[PACO-E0604] input.paco:13:28: cannot borrow `v` as mutable because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:13:28: cannot borrow `v` as mutable because it is already borrowed by a temporary value
   note at input.paco:13:16: first borrow is here
-error[PACO-E0604] input.paco:15:41: cannot borrow `m` as shared because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:15:41: cannot borrow `m` as shared because it is already borrowed by a temporary value
   note at input.paco:15:5: first borrow is here
 

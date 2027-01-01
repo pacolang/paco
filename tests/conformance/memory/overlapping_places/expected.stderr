@@ -1,7 +1,7 @@
 error[PACO-E0604] input.paco:26:5: cannot borrow `s.items` as mutable because it is already borrowed by `item`
   note at input.paco:25:16: first borrow is here
   note at input.paco:27:12: borrow is still used here
-error[PACO-E0604] input.paco:31:30: cannot borrow `s.items` as shared because it is already borrowed by `<temporary>`
+error[PACO-E0604] input.paco:31:30: cannot borrow `s.items` as shared because it is already borrowed by a temporary value
   note at input.paco:31:16: first borrow is here
 error[PACO-E0605] input.paco:31:30: cannot borrow `s.items` because another call argument already borrows it
   note at input.paco:31:16: first borrow is here
