@@ -6,7 +6,17 @@
 hello/
   paco.mod         module = "hello"
   main.paco        module hello;
+  .gitignore       keeps what `paco build` writes out of git
+  AGENTS.md        sends a coding agent to `paco guide`
 ```
+
+`paco build` writes the executable next to `paco.mod`, named after the last part of the
+module path: `hello`, also for `module = "example.com/team/hello"`. Outside a project,
+and for a program in a subdirectory, it has the name of the file. `-o <path>` chooses
+another, which can't end in `.o` or `.dwarf`, the endings of the files a build writes
+beside it. The `.gitignore` names only the executable of the root module, as `paco new`
+called it, and its `.dwarf` file of backtrace lines: add the same rules for a program in a
+subdirectory or one named with `-o`, and edit them when you rename the module.
 
 A directory is a module, and all its `.paco` files share one namespace. Every file
 starts with `module <directory>`, then its `use` lines, then its items. The root

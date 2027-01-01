@@ -86,7 +86,7 @@ fn build(flags: &[&str]) -> Scratch {
         .output()
         .expect("paco binary should run");
     assert!(output.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&output.stderr));
-    project.child("main")
+    project.child(&format!("pacoc{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// How `pacoc <command> <file>` differs from the Rust front end, if it does.

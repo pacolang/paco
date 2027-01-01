@@ -63,7 +63,7 @@ cd hello
 paco run
 ```
 
-Você verá `Hello, world!`. O arquivo `paco.mod` define o módulo e `main.paco` contém seu primeiro programa.
+Você verá `Hello, world!`. O arquivo `paco.mod` define o módulo e `main.paco` contém seu primeiro programa. `paco build --release` grava o executável `hello` (`hello.exe` no Windows) ao lado deles.
 
 ## De onde veio o 14?
 

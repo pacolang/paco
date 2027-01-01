@@ -2943,7 +2943,13 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
   refuses to write output whose re-lexed comments differ from the input's.
 - `paco test` — built-in test runner; `paco test --bench` runs the benchmarks.
 - `paco build` — single binary; `--release` optimizes it and drops its symbols,
-  which `--symbols` keeps (§11). A development build reuses the machine code of
+  which `--symbols` keeps (§11). The executable of a project's root module, the
+  files next to `paco.mod`, takes the last part of the module path; any other
+  program takes the name of its file. `-o <path>` names another. It
+  can't end in `.o` or `.dwarf`, in either case of letters, the endings of the
+  files a build writes beside it. Neither
+  `paco build` nor `paco clean` writes over or deletes a file that has the
+  executable's name and isn't an executable, unless it is empty. A development build reuses the machine code of
   what didn't change from the cache of `paco run`, and gives the same binary as a
   build without it.
 - `paco check` and `paco build` print what they printed before, and do nothing else,
@@ -2951,8 +2957,11 @@ cannot declare them (`PACO-E0379`). They remain free after a dot or a path.
 - `paco run [file] [-- args]` — build (cached) and run; same binary as
   `paco build`. The cache is `PACO_CACHE`, else
   `$XDG_CACHE_HOME/paco`, else `~/.cache/paco`.
-- `paco clean [file]` — remove build outputs; `paco clean --cache` empties the
-  build cache.
+- `paco clean [file]` — remove what a build without `-o` writes; it doesn't
+  know where `-o` wrote. `paco clean --cache` empties the build cache.
+- `paco new <name>` — a new project, with a `.gitignore` for the executable of
+  its root module. A program in a subdirectory, or one named with `-o`, needs a
+  rule of its own.
 - `paco guide [topic]` — how to write Paco, for people and coding agents: an overview,
   or one topic. The text (`docs/guide/`) is part of the compiler, so it always
   describes the version that prints it. `paco new` writes an `AGENTS.md` that points

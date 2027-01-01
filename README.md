@@ -63,7 +63,7 @@ cd hello
 paco run
 ```
 
-You should see `Hello, world!`. The project contains a module definition in `paco.mod` and your first program in `main.paco`.
+You should see `Hello, world!`. The project contains a module definition in `paco.mod` and your first program in `main.paco`. `paco build --release` writes the executable `hello` (`hello.exe` on Windows) next to them.
 
 ## Where did the 14 come from?
 

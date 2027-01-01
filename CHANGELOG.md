@@ -10,6 +10,10 @@ prints it.
 
 ### Changed
 
+- **Breaking:** in a project, `paco build` names the executable after the last part of the
+  module path in `paco.mod`, not after the file: `todo` in place of `main`. It no longer
+  writes over a file that has that name and isn't an executable
+  ([#634](https://github.com/pacolang/paco/issues/634)).
 - **Breaking:** `Hash` is `fn hash(&self, seed: u64) -> u64`. A type that writes its own
   passes the seed on: `(self.a.hash(seed), self.b.hash(seed)).hash(seed)`. `Map` and `Set`
   use a seed that is different in each run, so nobody can send keys that make them slow,
@@ -99,6 +103,9 @@ prints it.
 
 ### Added
 
+- `paco build -o <path>` writes the executable where it says, to a name that doesn't end
+  in `.o` or `.dwarf`, and `paco new` writes a `.gitignore` for what `paco build` leaves in the project
+  ([#634](https://github.com/pacolang/paco/issues/634)).
 - `string`, `Map`, `Set` and `StringBuf` have `is_empty`, and `Map` and `Set` have `clear`
   ([#622](https://github.com/pacolang/paco/issues/622)).
 - Everyday methods: `filter_map`, `take_while`, `skip_while` and `sum` on every iterator;
