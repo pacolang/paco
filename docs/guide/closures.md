@@ -89,8 +89,9 @@ fn main() {
   `let mut` variable, or what a `&mut` leads to, such as `self` in a `&mut self` method.
   The closure then borrows the value exclusively, even when it only reads it: using it
   elsewhere before the closure's last use is `PACO-E0604`. A variable, field or element
-  of a `Copy` type is still copied: its parts are values, and the closure copies the
-  variable instead of borrowing it.
+  of a `Copy` type is still copied, so its parts are values. The closure copies the
+  variable only when the variable itself is `Copy`; otherwise it borrows the whole
+  variable.
 
 ```paco
 module main;
