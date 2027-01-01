@@ -10,8 +10,8 @@ use paco_resolve::{LocalId, Locals};
 use paco_diag::{Applicability, Diagnostic, Edit, Reporter};
 use paco_span::{Node, NodeId, NodeMap, NodeSet, Span};
 use paco_syntax::ast::{
-    self, Block, ClosureParam, Expr, FnDecl, Item, LetStmt, Literal, MatchArm, Module, Pat, QuoteBody, SelectArm,
-    SelectOperation, Stmt, Ty, UnaryOp, Visit, walk_expr,
+    self, BinaryOp, Block, ClosureParam, Expr, FnDecl, Item, LetStmt, Literal, MatchArm, Module, Pat, QuoteBody,
+    SelectArm, SelectOperation, Stmt, Ty, UnaryOp, Visit, walk_expr,
 };
 use paco_syntax::generators::{GENERATOR, LENDING_GENERATOR};
 use paco_types::{FunctionSig, Type, TypedModule};
@@ -1443,6 +1443,31 @@ fn check_yield(item: &Expr, program: &Program, state: &mut OwnershipState, repor
     }
 }
 
+/// Checks a binary operation: an overloaded one as the call it is, and the others
+/// as their operands. The right side of `&&` and `||` may not run.
+fn check_binary(
+    op: BinaryOp,
+    left: &Expr,
+    right: &Expr,
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    if let Some(method) = operator_method(op).or_else(|| ordering_method(op)).or_else(|| equality_method(op))
+        && method_signature(left, method, program, state).is_some()
+    {
+        check_method_call(left, method, std::slice::from_ref(right), program, state, reporter);
+    } else if matches!(op, BinaryOp::And | BinaryOp::Or) {
+        check_expr(left, program, state, reporter);
+        let before = state.clone();
+        check_expr(right, program, state, reporter);
+        let after = state.clone();
+        merge_branch_states(&before, &before, &after, state);
+    } else {
+        check_operands(left, right, program, state, reporter);
+    }
+}
+
 fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, reporter: &mut Reporter) {
     match expr {
         Expr::Literal(_, _) => {}
@@ -1475,14 +1500,7 @@ fn check_expr(expr: &Expr, program: &Program, state: &mut OwnershipState, report
         Expr::AssociatedCall { ty, function, args, .. } => {
             check_associated_call(ty, function, args, program, state, reporter)
         }
-        Expr::Binary { op, left, right, .. }
-            if let Some(method) =
-                operator_method(*op).or_else(|| ordering_method(*op)).or_else(|| equality_method(*op))
-                && method_signature(left, method, program, state).is_some() =>
-        {
-            check_method_call(left, method, std::slice::from_ref(right.as_ref()), program, state, reporter);
-        }
-        Expr::Binary { left, right, .. } => check_operands(left, right, program, state, reporter),
+        Expr::Binary { op, left, right, .. } => check_binary(*op, left, right, program, state, reporter),
         Expr::Unary { expr, .. } | Expr::Cast { expr, .. } => check_expr(expr, program, state, reporter),
         Expr::Assign { target, value, op, span } => {
             check_assign(target, value, op.is_some(), *span, program, state, reporter)
@@ -1692,7 +1710,7 @@ fn check_assign(
     // The call that gives the place runs before `value`, and its borrow lasts until the store.
     let held = place_source(target).map_or_else(Vec::new, |source| borrow_origins_from_expr(source, program, state));
     let held_from = state.temporary_borrows.len();
-    let native = |op: paco_syntax::ast::BinaryOp, left: &Expr| {
+    let native = |op: BinaryOp, left: &Expr| {
         operator_method(op).is_none_or(|method| method_signature(left, method, program, state).is_none())
     };
     match value {
@@ -3429,7 +3447,7 @@ fn try_origins(expr: &Expr, inner: &Expr, program: &Program, state: &OwnershipSt
 /// An overloaded operator gives what its method returns.
 fn operator_origins(
     expr: &Expr,
-    op: paco_syntax::ast::BinaryOp,
+    op: BinaryOp,
     left: &Expr,
     right: &Expr,
     program: &Program,
@@ -4100,18 +4118,15 @@ fn borrow_ty(ty: Type, mutable: bool) -> Type {
     Type::Borrow { mutable, ty: Box::new(ty) }
 }
 
-fn equality_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {
-    use paco_syntax::ast::BinaryOp;
+fn equality_method(op: BinaryOp) -> Option<&'static str> {
     matches!(op, BinaryOp::Eq | BinaryOp::Ne).then_some("eq")
 }
 
-fn ordering_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {
-    use paco_syntax::ast::BinaryOp;
+fn ordering_method(op: BinaryOp) -> Option<&'static str> {
     matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge).then_some("cmp")
 }
 
-fn operator_method(op: paco_syntax::ast::BinaryOp) -> Option<&'static str> {
-    use paco_syntax::ast::BinaryOp;
+fn operator_method(op: BinaryOp) -> Option<&'static str> {
     match op {
         BinaryOp::Add => Some("add"),
         BinaryOp::Sub => Some("sub"),

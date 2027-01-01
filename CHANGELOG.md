@@ -176,6 +176,10 @@ prints it.
 
 ### Fixed
 
+- The right side of `&&` and `||` doesn't always run, and the borrow checker knows it. An
+  assignment there hid what the variable still borrowed, and the program read freed
+  memory. A value moved there is dropped when the side doesn't run
+  ([#818](https://github.com/pacolang/paco/issues/818)).
 - A value can be moved or changed in a branch that returns, breaks or continues, when no
   path from there reaches a use of a borrow of it. It was `PACO-E0606` or `PACO-E0607`
   ([#573](https://github.com/pacolang/paco/issues/573)).
