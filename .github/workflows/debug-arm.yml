@@ -1,0 +1,52 @@
+name: Debug arm cross crash
+
+# Temporary: finds why a program cross-built for x86_64 dies under qemu on arm. Not to be merged.
+on:
+  push:
+    branches: [test/650]
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 40
+      - run: rustup show && rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: false
+          shared-key: ''
+          workspaces: |
+            compiler -> target
+            runtime -> target
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-user gdb-multiarch clang libblas-dev
+      - name: Build paco and reproduce
+        run: |
+          set -x
+          sysroot="$(scripts/fetch-sysroot.sh x86_64)"
+          printf 'extern "C" {\n    fn cos(x: float) -> float;\n}\n\nfn main() {\n    unsafe {\n        print(cos(0.0));\n        print(cos(3.0) < 0.0)\n    }\n}\n' > /tmp/input.paco
+          while IFS= read -r setting; do export "$setting"; done <<< "$(scripts/runtime-env.sh x86_64-unknown-linux-gnu)"
+          cargo build --release --quiet --manifest-path compiler/Cargo.toml -p paco-driver --no-default-features
+          attempt() {
+            cargo build --release --quiet --manifest-path runtime/Cargo.toml -p paco-runtime-ffi --target x86_64-unknown-linux-gnu
+            (cd /tmp && rm -f input && "$GITHUB_WORKSPACE/compiler/target/release/paco" build --target x86_64-unknown-linux --sysroot "$sysroot" input.paco)
+            code=0; qemu-x86_64 -L "$sysroot" /tmp/input || code=$?
+            echo "RESULT $1: exit $code"
+          }
+          attempt main
+          if true; then
+            qemu-x86_64 -strace -L "$sysroot" /tmp/input 2>&1 | tail -60 || true
+            qemu-x86_64 -g 1234 -L "$sysroot" /tmp/input &
+            sleep 2
+            timeout 120 gdb-multiarch -batch -ex "set sysroot $sysroot" -ex 'target remote :1234' -ex c -ex bt -ex 'info registers' -ex 'x/6i $pc' /tmp/input || true
+            kill %1 2>/dev/null || true
+          fi
+          sed -i 's/^    paco_runtime::watch_main_thread();/    \/\/ paco_runtime::watch_main_thread();/' runtime/paco-runtime-ffi/src/helpers.rs
+          attempt without-watch-main-thread
+          git checkout -q 72dc62ce -- runtime
+          attempt runtime-of-72dc62ce
