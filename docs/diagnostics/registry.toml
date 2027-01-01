@@ -958,6 +958,18 @@ introduced_in = "1.0.0"
 status = "active"
 lint = false
 
+[E1013]
+message_template = "circular `use` involving `{file}`"
+severity = "error"
+explanation = """
+Two modules use each other, directly or through others, so neither can be read first. The note follows the chain of `use`s back to where it started."""
+cause = "A module uses, directly or through others, a module that uses it."
+fix = "Move what both need into a module that uses neither, or join the two modules."
+spec_ref = "docs/design/spec.md#imports-bind-whole-modules"
+introduced_in = "1.0.0"
+status = "active"
+lint = false
+
 [E1006]
 message_template = "`{name}` already names another imported module"
 severity = "error"
