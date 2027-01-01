@@ -1,2 +1,2 @@
-error[PACO-E1012] input.paco:3:27: cannot find module `absent::thing`: expected a file at `absent/thing.paco`
+error[PACO-E1012] input.paco:3:27: cannot find module `absent`: expected a file at `absent.paco`
 

@@ -1,5 +1,5 @@
 module main;
 
-use /* not written yet */ absent :: thing as t;
+use /* not written yet */ absent as t;
 
 fn main() {}
