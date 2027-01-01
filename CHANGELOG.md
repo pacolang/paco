@@ -55,7 +55,9 @@ prints it.
   the statement, when it is dropped. `log(&text).size() + take(text)` and
   `match log(&text) { _ => take(text) }` read freed memory in that `drop` and are now
   `PACO-E0606`; read what you need from the value in a statement of its own. What a `_`
-  pattern or a move of one field leaves behind keeps it until it is dropped, too
+  pattern or a move of one field leaves behind keeps it until it is dropped, too; after a
+  field moved out, all the borrows of the value are kept, the ones that field took with it
+  included
   ([#819](https://github.com/pacolang/paco/issues/819)).
 - After an edit in the body of a function, `paco build` and `paco run` check and compile
   only that function and the ones that share its machine code file. With 4,000
