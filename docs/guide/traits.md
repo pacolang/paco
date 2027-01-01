@@ -167,7 +167,7 @@ fields. A type that can be ordered compares with `a < b`, not only with `cmp`.
 
 ## Iterators
 
-A type with `next` gets the methods of every iterator. `map`, `filter`,
+A type with `next` gets the methods of every iterator. `map`, `filter`, `cloned`,
 `filter_map`, `take`, `take_while`, `skip`, `skip_while`, `enumerate`, `zip` and `chain`
 do nothing until something walks them. `collect`, `fold`, `sum`, `count`, `find`,
 `position`, `any`, `all`, `min`, `max`, `nth` and `last` walk them.
@@ -200,7 +200,8 @@ fn main() {
 ```
 
 `v.iter()` gives `&T`, so the closure of `filter` and `find` receives a `&&T`. Fields
-and methods see through it, and a comparison needs `**x`.
+and methods see through it, and a comparison needs `**x`. `v.iter().cloned()` gives a
+copy of each item instead.
 
 `iter fn` writes an iterator as a function that pauses at each `yield`:
 

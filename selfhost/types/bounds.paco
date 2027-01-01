@@ -26,9 +26,12 @@ pub methods Program {
     /// names no trait is left out: `check_bounds_declared` reports it.
     pub fn resolve_bounds(&self, params: &Vec<&ast::GenericParam>, scope: &Scope) -> Vec<(string, Vec<Bound>)> {
         let mut out: Vec<(string, Vec<Bound>)> = Vec::new();
+        // A name can appear twice: a default method's `where Self: Bound` adds
+        // to the bound its block has for `Self`.
         for param in params {
             if !param.bounds.is_empty() {
-                out.push((param.name.clone(), self.resolve_bound_list(&param.bounds, scope)));
+                let bounds = self.resolve_bound_list(&param.bounds, scope);
+                self.add_bounds(&mut out, param.name.clone(), bounds);
             }
         }
         let mut of_traits: Vec<(string, Vec<Bound>)> = Vec::new();
@@ -38,21 +41,26 @@ pub methods Program {
             }
         }
         for (name, bounds) in of_traits {
-            let mut found = out.len();
-            for index in 0..out.len() {
-                let (param, _) = &out[index];
-                if found == out.len() && *param == name {
-                    found = index;
-                }
-            }
-            if found == out.len() {
-                out.push((name, bounds));
-            } else {
-                let (_, own) = &mut out[found];
-                self.add_missing(own, bounds);
-            }
+            self.add_bounds(&mut out, name, bounds);
         }
         out
+    }
+
+    /// Adds `bounds` to those that `out` has for `name`.
+    fn add_bounds(&self, out: &mut Vec<(string, Vec<Bound>)>, name: string, bounds: Vec<Bound>) {
+        let mut found = out.len();
+        for index in 0..out.len() {
+            let (param, _) = &out[index];
+            if found == out.len() && *param == name {
+                found = index;
+            }
+        }
+        if found == out.len() {
+            out.push((name, bounds));
+        } else {
+            let (_, own) = &mut out[found];
+            self.add_missing(own, bounds);
+        }
     }
 
     /// Adds to `own` each of `bounds` that it did not have.

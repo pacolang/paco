@@ -30,6 +30,22 @@ pub enum Result<T, E> {
         !self.is_ok()
     }
 
+    /// The value or the error, lent.
+    pub fn as_ref(&self) -> Result<&T, &E> {
+        match self {
+            Result::Ok(value) => Result::Ok(value),
+            Result::Err(error) => Result::Err(error),
+        }
+    }
+
+    /// The value or the error, lent to be changed.
+    pub fn as_mut(&mut self) -> Result<&mut T, &mut E> {
+        match self {
+            Result::Ok(value) => Result::Ok(value),
+            Result::Err(error) => Result::Err(error),
+        }
+    }
+
     /// The value, or `default` on an error, which is dropped. `default` is
     /// evaluated even when unused; see `unwrap_or_else`.
     pub fn unwrap_or(self, default: T) -> T {

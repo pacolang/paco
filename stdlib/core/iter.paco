@@ -13,6 +13,18 @@ pub struct MappedIter<I: Iter<Item = T>, T, U> {
     }
 }
 
+/// What `Iter::cloned` returns.
+pub struct ClonedIter<I: Iter<Item = &T>, T: Clone> {
+    source: I,
+
+    pub fn next(&mut self) -> Option<T> {
+        match self.source.next() {
+            Option::Some(item) => Option::Some(item.clone()),
+            Option::None => Option::None,
+        }
+    }
+}
+
 /// What `Iter::filter` returns.
 pub struct FilterIter<I: Iter<Item = T>, T> {
     source: I,

@@ -259,7 +259,7 @@ impl Parser<'_, '_> {
         let params = self.parameter_list()?;
         self.consume(TokenKind::RightParen, "expected `)` after parameters")?;
         let return_ty = if self.matches(TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         let is_unread = self.matches(TokenKind::Body);
         let body = if is_unread { unread_body(self.previous().span) } else { self.block()? };
         let span = Span::new(self.previous().span.file_id(), start, body.span.end().max(self.previous().span.end()));
@@ -453,7 +453,7 @@ impl Parser<'_, '_> {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected struct name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(TokenKind::LeftBrace, "expected `{` before struct body")?;
         let mut fields = Vec::new();
         let mut members = Members::default();
@@ -525,7 +525,7 @@ impl Parser<'_, '_> {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected enum name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(TokenKind::LeftBrace, "expected `{` before enum body")?;
         let mut variants = Vec::new();
         let mut members = Members::default();
@@ -606,7 +606,7 @@ impl Parser<'_, '_> {
             self.reporter.push(Diagnostic::error("PACO-E0310", *span, message));
         }
         let trait_ref = if self.matches(TokenKind::Colon) { Some(self.ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(TokenKind::LeftBrace, "expected `{` before methods body")?;
         let mut members = Members::default();
 
@@ -752,7 +752,7 @@ impl Parser<'_, '_> {
         let start = self.previous().span.start();
         let name = self.consume_identifier("expected trait name")?;
         let mut generics = self.generic_params()?;
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, false)?;
         self.consume(TokenKind::LeftBrace, "expected `{` before trait body")?;
         let mut methods = Vec::new();
         let mut consts = Vec::new();
@@ -792,7 +792,7 @@ impl Parser<'_, '_> {
         let params = self.parameter_list()?;
         self.consume(TokenKind::RightParen, "expected `)` after parameters")?;
         let return_ty = if self.matches(TokenKind::Arrow) { Some(self.existential_ty()?) } else { None };
-        self.where_clause(&mut generics)?;
+        self.where_clause(&mut generics, true)?;
         let body = if self.matches(TokenKind::Semicolon) { None } else { Some(self.block()?) };
         Ok(FnSignature {
             name,
@@ -936,7 +936,7 @@ impl Parser<'_, '_> {
     /// clause naming a parameter not declared in `generics` is an error.
     /// `where T::Item: A` has no parameter to fold into, and adds a
     /// `GenericParamKind::Projection`.
-    fn where_clause(&mut self, generics: &mut Vec<GenericParam>) -> ParseResult<()> {
+    fn where_clause(&mut self, generics: &mut Vec<GenericParam>, of_trait_method: bool) -> ParseResult<()> {
         if !self.matches(TokenKind::Where) {
             return Ok(());
         }
@@ -959,6 +959,10 @@ impl Parser<'_, '_> {
                     span,
                 }),
                 (Some(param), None) => param.bounds.extend(bounds),
+                // What the type that has a trait's method must also satisfy.
+                (None, None) if name == "Self" && of_trait_method => {
+                    generics.push(GenericParam { name, kind: GenericParamKind::Projection, bounds, span });
+                }
                 _ => self.reporter.push(Diagnostic::error(
                     "PACO-E0114",
                     name_span,

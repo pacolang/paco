@@ -1,0 +1,2 @@
+error[PACO-E0340] input.paco:18:5: `T` does not satisfy `Clone`, required by `Self` in `made`
+

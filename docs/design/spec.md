@@ -1043,7 +1043,8 @@ what the function owns, as `return` does.
 Both types carry their combinators in the prelude, written in Paco
 (`stdlib/core/option.paco`, `stdlib/core/result.paco`). Each takes `self`
 except `clone` and `eq`, which take `&self` and need the contents to be `Clone`
-and `Eq`; the closures are plain `fn(..) -> ..` parameters:
+and `Eq`, and `as_ref` and `as_mut`, which lend what is inside; the closures are
+plain `fn(..) -> ..` parameters:
 
 | `Option<T>` | `Result<T, E>` |
 |---|---|
@@ -1059,6 +1060,8 @@ and `Eq`; the closures are plain `fn(..) -> ..` parameters:
 | `or_else(f: fn() -> Option<T>) -> Option<T>` | `or_else(f: fn(E) -> Result<T, F>) -> Result<T, F>` |
 | `filter(f: fn(&T) -> bool) -> Option<T>` | |
 | `is_some_and(f: fn(T) -> bool) -> bool` | |
+| `as_ref(&self) -> Option<&T>`, `as_mut(&mut self) -> Option<&mut T>` | `as_ref(&self) -> Result<&T, &E>`, `as_mut(&mut self) -> Result<&mut T, &mut E>` |
+| `cloned() -> Option<T>` on an `Option<&T>` (`T: Clone`) | |
 
 ```paco
 let port = env_var("PORT").and_then(|s| s.parse_int()).unwrap_or(8080);
@@ -1427,6 +1430,9 @@ no method of that name in its own block or in its block for the trait.
    (`PACO-E0340`). A method that another module adds replaces nothing.
 4. A `where` clause on a default method is checked at each call: `max` of `Iter`, with
    `where Self::Item: Ord`, does not keep an iterator of other items from being an `Iter`.
+   A trait's method may also say what `Self` must be besides: `cloned` of `Iter` has
+   `where Self: Iter<Item = &T>`, which is how it names what the items borrow. Anywhere
+   else, `Self` in a `where` clause is `PACO-E0114`.
 5. `&mut it` is an iterator when `it` is, so a default method that takes `self` can take
    the borrow instead: `(&mut it).take(2)` leaves `it` where the adaptor stopped.
 
@@ -1445,6 +1451,7 @@ takes the iterator and gives another; a consumer walks it.
 | `enumerate(self)` | `EnumerateIter<Self>` | `(i64, Self::Item)`, from 0 |
 | `zip<B: Iter>(self, other: B)` | `ZipIter<Self, B>` | `(Self::Item, B::Item)`; ends with the shorter |
 | `chain<B: Iter<Item = Self::Item>>(self, other: B)` | `ChainIter<Self, B>` | `Self::Item` |
+| `cloned<T: Clone>(self)`, where `Self: Iter<Item = &T>` | `ClonedIter<Self, T>` | `T`, a copy of each item |
 
 | Consumer | Returns |
 |---|---|

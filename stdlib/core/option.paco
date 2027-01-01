@@ -30,6 +30,22 @@ pub enum Option<T> {
         !self.is_some()
     }
 
+    /// The value, lent: `Option<string>` as `Option<&string>`.
+    pub fn as_ref(&self) -> Option<&T> {
+        match self {
+            Option::Some(value) => Option::Some(value),
+            Option::None => Option::None,
+        }
+    }
+
+    /// The value, lent to be changed.
+    pub fn as_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Option::Some(value) => Option::Some(value),
+            Option::None => Option::None,
+        }
+    }
+
     /// Takes the value out, leaving `None` in its place: how to move a value
     /// out of a field reached through `&mut`.
     pub fn take(&mut self) -> Option<T> {
@@ -127,6 +143,17 @@ pub enum Option<T> {
 pub methods<T: Clone> Option<T> {
     /// A copy of the option and of its value, if it has one.
     pub fn clone(&self) -> Option<T> {
+        match self {
+            Option::Some(value) => Option::Some(value.clone()),
+            Option::None => Option::None,
+        }
+    }
+}
+
+pub methods<T: Clone> Option<&T> {
+    /// A copy of the value lent, which the option then owns:
+    /// `map.get(&key).cloned()`.
+    pub fn cloned(self) -> Option<T> {
         match self {
             Option::Some(value) => Option::Some(value.clone()),
             Option::None => Option::None,
