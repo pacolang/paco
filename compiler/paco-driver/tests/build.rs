@@ -25,11 +25,12 @@ fn build_and_clean_never_touch_the_file_they_are_given() {
     let dir = crate::scratch::dir("source_is_an_output");
     // Each name is one of the paths a build of it writes.
     let program = format!("script{}", std::env::consts::EXE_SUFFIX);
-    for name in [program.as_str(), "script.o", "script.llvm.o", "script.dwarf"] {
-        // On Windows the debug file is `script.exe.dwarf`, which `script.dwarf` is not.
-        if cfg!(windows) && name == "script.dwarf" {
-            continue;
-        }
+    // Where an executable has an extension, a default build of `x.o` writes none of its
+    // files over `x.o`: `-o` below reaches those paths on every system.
+    let suffixes: &[&str] = if cfg!(windows) { &[""] } else { &["", ".o", ".llvm.o", ".dwarf"] };
+    for suffix in suffixes {
+        let name = format!("{program}{suffix}");
+        let name = name.as_str();
         let source = dir.join(name);
         std::fs::write(&source, SOURCE).unwrap();
         for command in ["build", "clean"] {
@@ -40,6 +41,17 @@ fn build_and_clean_never_touch_the_file_they_are_given() {
         }
         std::fs::remove_file(&source).unwrap();
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{name} left a build output");
+    }
+    // `.0.o` is the object of a group of functions: there are as many as the program needs.
+    for suffix in [".o", ".llvm.o", ".0.o", ".dwarf"] {
+        let name = format!("{program}{suffix}");
+        let (source, output) = (dir.join(&name), dir.join(&program));
+        std::fs::write(&source, SOURCE).unwrap();
+        let args = ["paco", "build", source.to_str().unwrap(), "-o", output.to_str().unwrap()];
+        let error = run(paco_driver::Cli::try_parse_from(args).unwrap()).expect_err(&name);
+        assert!(error.contains(&name), "{name}: {error}");
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), SOURCE, "{name}");
+        std::fs::remove_file(&source).unwrap();
     }
 }
 

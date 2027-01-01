@@ -9,8 +9,8 @@
 
 compiler/target/
 runtime/target/
-/selfhost/main
-/selfhost/main.exe
+/selfhost/pacoc
+/selfhost/pacoc.exe
 dist/
 
 .idea/

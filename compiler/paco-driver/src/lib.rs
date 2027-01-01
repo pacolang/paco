@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fs,
+    io::Read,
     path::{Component, PathBuf},
 };
 
@@ -92,6 +93,10 @@ pub enum Commands {
         /// Does the work again even when the build cache has the result.
         #[arg(long)]
         no_cache: bool,
+        /// Where to write the executable. In a project its name is the last
+        /// part of the module path in `paco.mod`; elsewhere it is the file's.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
     Check {
         file: PathBuf,
@@ -569,7 +574,17 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
             }
         }
         Commands::Build {
-            path, release, symbols, target, backend, link, sysroot, search_dir, extra_objects, ..
+            path,
+            release,
+            symbols,
+            target,
+            backend,
+            link,
+            sysroot,
+            search_dir,
+            extra_objects,
+            output,
+            ..
         } => {
             // Without the LLVM backend a plain `--release` builds with Cranelift; an explicit `--backend llvm` fails.
             let cranelift_release = release && backend.is_none() && !cfg!(feature = "llvm");
@@ -579,8 +594,9 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
                 BackendChoice::Cranelift
             });
             let sysroot = sysroot.or_else(|| std::env::var_os("PACO_SYSROOT").map(PathBuf::from));
-            let mut output = build_file(
+            let mut built = build_file(
                 path.unwrap_or_else(|| PathBuf::from("main.paco")),
+                output,
                 BuildOptions {
                     release,
                     symbols,
@@ -593,9 +609,9 @@ fn run_command(cli: Cli) -> Result<DriverOutput, String> {
                 },
             )?;
             if cranelift_release {
-                output.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
+                built.stderr.insert_str(0, CRANELIFT_RELEASE_NOTE);
             }
-            Ok(output)
+            Ok(built)
         }
         Commands::Check { file, .. } => check_file(file),
         Commands::Explain { code } => {
@@ -2132,9 +2148,65 @@ fn load_prelude_from(std_root: &std::path::Path, sources: &mut SourceMap) -> Res
     Ok(Some(Module { name: None, items: merged_items, span: paco_span::Span::new_root(0, 0) }))
 }
 
+/// `binary` with `.<suffix>` after its whole name, so that no file a build
+/// writes next to it is the executable or a file that only shares its stem.
+fn beside(binary: &std::path::Path, suffix: &str) -> PathBuf {
+    let mut path = binary.as_os_str().to_owned();
+    path.push(".");
+    path.push(suffix);
+    PathBuf::from(path)
+}
+
 /// Every path `paco build` writes for the executable `binary`, the last of them.
 fn build_outputs(binary: &std::path::Path) -> [PathBuf; 4] {
-    [binary.with_extension("o"), binary.with_extension("llvm.o"), cache::debug_file(binary), binary.to_path_buf()]
+    [beside(binary, "o"), beside(binary, "llvm.o"), cache::debug_file(binary), binary.to_path_buf()]
+}
+
+/// Whether `path` ends as the files that a build writes beside an executable do,
+/// so that a build could take it for one of them. Some filesystems take `tool.O`
+/// for `tool.o`.
+fn ends_as_a_sidecar(path: &std::path::Path) -> bool {
+    path.extension().is_some_and(|extension| ["o", "dwarf"].iter().any(|ending| extension.eq_ignore_ascii_case(ending)))
+}
+
+/// The executable of `file` when `-o` names none. The files next to a
+/// `paco.mod` are one program, which its module names; any other program is
+/// named by its file.
+fn default_executable(file: &std::path::Path) -> PathBuf {
+    let manifest = file.parent().unwrap_or(std::path::Path::new("")).join("paco.mod");
+    // A broken `paco.mod` is the build's to report.
+    let name = manifest::Manifest::read(&manifest)
+        .ok()
+        .and_then(|manifest| manifest.module.rsplit('/').next().map(str::to_string))
+        // What `paco mod init` takes, so a name can't leave the directory.
+        .filter(|name| name.split('.').all(is_identifier));
+    match name {
+        Some(name) => file.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)),
+        None => file.with_extension(std::env::consts::EXE_EXTENSION),
+    }
+}
+
+/// Whether `path` is there and is not something a build made, so `paco build`
+/// must not replace it and `paco clean` must not delete it.
+fn is_not_an_executable(path: &std::path::Path) -> bool {
+    // ELF, the two Mach-O forms a target of ours has, a universal binary and PE.
+    const STARTS: [&[u8]; 5] =
+        [b"\x7fELF", &[0xcf, 0xfa, 0xed, 0xfe], &[0xce, 0xfa, 0xed, 0xfe], &[0xca, 0xfe, 0xba, 0xbe], b"MZ"];
+    let Ok(metadata) = fs::metadata(path) else { return false };
+    // A directory, a pipe or a device is no program, and opening a pipe waits for a writer.
+    if !metadata.is_file() {
+        return true;
+    }
+    let mut start = Vec::new();
+    // A file that can't be read may be anything, and an empty one has nothing to lose.
+    match fs::File::open(path).and_then(|file| file.take(64).read_to_end(&mut start)) {
+        Ok(_) => {
+            // The header of a program has zero bytes, which text that begins the same way doesn't.
+            let program = start.contains(&0) && STARTS.iter().any(|magic| start.starts_with(magic));
+            !start.is_empty() && !program
+        }
+        Err(_) => true,
+    }
 }
 
 /// Whether both paths reach one existing file, whatever they are spelled like.
@@ -2142,19 +2214,51 @@ fn is_same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-fn build_file(file: PathBuf, options: BuildOptions) -> Result<DriverOutput, String> {
-    let output = file.with_extension(std::env::consts::EXE_EXTENSION);
-    if build_outputs(&output).iter().any(|path| is_same_file(path, &file)) {
+fn build_file(file: PathBuf, output: Option<PathBuf>, options: BuildOptions) -> Result<DriverOutput, String> {
+    let output = output.unwrap_or_else(|| default_executable(&file));
+    // The objects of a build end in `.o`, and how many there are is only known later.
+    if file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("o")) {
         return Err(format!(
-            "`paco build` would write over the source `{}`; rename it to end in `.paco`",
+            "`paco build` writes objects ending in `.o`, and could write over the source `{}`; \
+             rename it to end in `.paco`",
             file.display()
         ));
+    }
+    if build_outputs(&output).iter().any(|path| is_same_file(path, &file)) {
+        return Err(format!(
+            "`paco build` would write over the source `{}`; rename it to end in `.paco`, \
+             or choose another executable with `-o`",
+            file.display()
+        ));
+    }
+    // A later build of another name would replace or delete an executable named like that.
+    if ends_as_a_sidecar(&output) {
+        return Err(format!(
+            "`paco build` writes files ending in `.o` and `.dwarf` beside an executable, so the executable \
+             can't end in either: `{}`; choose another name with `-o`",
+            output.display()
+        ));
+    }
+    if is_not_an_executable(&output) {
+        let what = if output.is_dir() { "is a directory" } else { "is not an executable" };
+        return Err(format!(
+            "`{}` {what}, so `paco build` does not write over it; choose another executable with `-o`",
+            output.display()
+        ));
+    }
+    if let Some(dir) = output.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        fs::create_dir_all(dir).map_err(|error| format!("failed to create `{}`: {error}", dir.display()))?;
     }
     let key = build_key(&options);
     let plan_key = key.clone();
     let built = reported(
         &file,
-        || key,
+        || {
+            // The same build to another file still has that file to write.
+            let mut key = key;
+            key.settings.push(format!("output {:?}", absolute(&output)));
+            key
+        },
         || {
             let compiled = compile_again(&file, &options, &output, build_cache().as_ref(), &plan_key);
             let Compilation { stdout, stderr, mut inputs, links_more } = match compiled {
@@ -2671,7 +2775,7 @@ fn write_object_files<'a>(
     }
     let object = llvm_object(externs.to_vec(), program.layouts, program.sources, program.bodies, program.target);
     let mut files = ObjectFiles::default();
-    files.write(program.output.with_extension("o"), &object.map_err(|error| format!("codegen error: {error}"))?)?;
+    files.write(beside(program.output, "o"), &object.map_err(|error| format!("codegen error: {error}"))?)?;
     Ok(files)
 }
 
@@ -2751,11 +2855,11 @@ fn write_groups<'a>(
     for (group, (object, _)) in functions {
         match object {
             GroupObject::Cached(path) => files.all.push(path),
-            GroupObject::New(bytes) => files.write(output.with_extension(format!("{group}.o")), &bytes)?,
+            GroupObject::New(bytes) => files.write(beside(output, &format!("{group}.o")), &bytes)?,
         }
     }
     let (positions, lines) = positions.map_err(failed)?;
-    files.write(output.with_extension("o"), &positions)?;
+    files.write(beside(output, "o"), &positions)?;
     files.lines = lines;
     if let Some(cache) = &cache
         && generated > 0
@@ -3879,7 +3983,8 @@ fn clean(path: Option<PathBuf>, cache: bool) -> Result<DriverOutput, String> {
         }
     } else {
         let source = path.unwrap_or_else(|| PathBuf::from("main.paco"));
-        let outputs = build_outputs(&source.with_extension(std::env::consts::EXE_EXTENSION));
+        let binary = default_executable(&source);
+        let outputs = build_outputs(&binary);
         if outputs.iter().any(|output| is_same_file(output, &source)) {
             return Err(format!(
                 "`paco clean` would delete `{}` itself; give it the source file, such as `main.paco`",
@@ -3887,6 +3992,11 @@ fn clean(path: Option<PathBuf>, cache: bool) -> Result<DriverOutput, String> {
             ));
         }
         for output in outputs {
+            // A file of the user's that has the name of the program stays, and so
+            // does one with a name that no build gives an executable.
+            if output == binary && (ends_as_a_sidecar(&output) || is_not_an_executable(&output)) {
+                continue;
+            }
             match fs::remove_file(&output) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
                     return Err(format!("failed to remove `{}`: {error}", output.display()));
@@ -3966,8 +4076,8 @@ fn push_dependency(module: &str, version: Option<&str>, action: &str) {
 }
 
 /// `paco new`: `<name>/` with the `paco.mod` `paco mod init <name>` writes
-/// a `main.paco` declaring `module <name>` (AGENTS.md's file layout), and an
-/// `AGENTS.md` that sends a coding agent to `paco guide`.
+/// a `main.paco` declaring `module <name>` (AGENTS.md's file layout), a
+/// `.gitignore`, and an `AGENTS.md` that sends a coding agent to `paco guide`.
 fn run_new(name: &str) -> Result<DriverOutput, String> {
     if !is_identifier(name) {
         return Err(format!(
@@ -3986,6 +4096,9 @@ fn run_new(name: &str) -> Result<DriverOutput, String> {
     let main_path = dir.join("main.paco");
     fs::write(&main_path, format!("module {name};\n\nfn main() {{\n    print(\"Hello, world!\")\n}}\n"))
         .map_err(|error| format!("failed to write `{}`: {error}", main_path.display()))?;
+    let ignored_path = dir.join(".gitignore");
+    fs::write(&ignored_path, ignored_files(name))
+        .map_err(|error| format!("failed to write `{}`: {error}", ignored_path.display()))?;
     let agents_path = dir.join("AGENTS.md");
     fs::write(&agents_path, guide::PROJECT_AGENTS)
         .map_err(|error| format!("failed to write `{}`: {error}", agents_path.display()))?;
@@ -3993,6 +4106,12 @@ fn run_new(name: &str) -> Result<DriverOutput, String> {
         stdout: format!("created `{name}`; run it with `cd {name}` and `paco run`\n"),
         stderr: String::new(),
     })
+}
+
+/// The `.gitignore` of a new project: what `paco build` writes there.
+fn ignored_files(name: &str) -> String {
+    // A module in a directory of the same name is source, not the executable.
+    format!("# What `paco build` writes.\n/{name}\n!/{name}/\n/{name}.exe\n*.o\n/{name}.dwarf\n/{name}.exe.dwarf\n")
 }
 
 /// `paco mod init`: `paco.mod` in the current directory, never over an existing one.

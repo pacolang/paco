@@ -47,10 +47,11 @@ every `paco` block in it.
 ## 3. Project commands
  
 ```
-paco new <name>             create <name>/ with paco.mod, main.paco and an AGENTS.md
+paco new <name>             create <name>/ with paco.mod, main.paco, .gitignore and AGENTS.md
 paco guide [topic]          how to write Paco, as text built into the compiler
 paco run [file] [-- args]   build (cached) + run; same binary as `paco build`
-paco build                  build (dev backend) -> single binary
+paco build [file] [-o path] build (dev backend) -> single binary. Files next to
+                            paco.mod build <module>; any other file, <file>
 paco build --release        build (optimizing backend, no symbols; --symbols keeps them)
 paco build --target=<triple>  cross-compilation
 paco check <file>           parse + types + borrow check, no codegen
