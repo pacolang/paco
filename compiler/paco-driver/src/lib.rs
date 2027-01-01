@@ -1502,9 +1502,14 @@ fn discover_used_files(
     let mut resolved: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     let mut on_stack: Vec<OpenFile> = Vec::new();
     let ctx = DiscoveryContext { entry_dir, project, untrusted: Default::default() };
-    // The entry is being read too: a `use` of it closes a cycle.
-    let name = sources.file_name(entry_module.span.file_id()).and_then(|name| std::path::Path::new(name).file_name());
-    if let Some(name) = name {
+    // The entry is being read too: a `use` of it closes a cycle. Only a file of
+    // the directory that `use` looks in can be named by one, and `paco mod
+    // migrate` reads the files below it as well.
+    let entry = sources.file_name(entry_module.span.file_id()).map(std::path::Path::new);
+    if let Some(entry) = entry
+        && let Some(name) = entry.file_name()
+        && is_same_directory(entry.parent().unwrap_or(entry_dir), entry_dir)
+    {
         on_stack.push(OpenFile { path: entry_dir.join(name), dependency: None });
     }
 
@@ -1521,6 +1526,13 @@ fn discover_used_files(
     }
     check_unstable(entry_module, &discovered, project, sources, reporter);
     Ok((discovered, uses))
+}
+
+fn is_same_directory(left: &std::path::Path, right: &std::path::Path) -> bool {
+    let real = |path: &std::path::Path| {
+        fs::canonicalize(if path.as_os_str().is_empty() { std::path::Path::new(".") } else { path }).ok()
+    };
+    real(left).is_some_and(|left| Some(left) == real(right))
 }
 
 /// `discover_used_files`, and what can be wrong in the files before any name
