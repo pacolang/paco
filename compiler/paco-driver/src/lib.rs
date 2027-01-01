@@ -1280,7 +1280,7 @@ fn parse_module_dir(
         merged.items.extend(module.items);
         heads.extend(file_heads);
     }
-    if reporter.has_errors() && !analysis::is_running() {
+    if stops_reading(reporter) && !analysis::is_running() {
         return Err(emit(reporter, sources));
     }
     Ok((merged, heads))
@@ -1401,7 +1401,7 @@ fn parse_source(
     let (tokens, comments, bodies) = bodies::lex(path, source_ref, file_id, reporter);
     let is_unreadable = reporter.diagnostics().len() > errors_before;
     let recovers = analysis::is_running();
-    if reporter.has_errors() && !recovers {
+    if stops_reading(reporter) && !recovers {
         return Err(emit(reporter, sources));
     }
     let mut module = if recovers {
@@ -1418,7 +1418,7 @@ fn parse_source(
             "a `///` comment must document an item, field, variant or method",
         ));
     }
-    if reporter.has_errors() && !recovers {
+    if stops_reading(reporter) && !recovers {
         return Err(emit(reporter, sources));
     }
     let heads = qualified_heads(&tokens, &module);
@@ -1566,6 +1566,11 @@ fn discover_uses(
             }
             Err(message) => return Err(message),
         };
+        // An import that names no module binds nothing.
+        if path.as_os_str().is_empty() {
+            uses.push(path);
+            continue;
+        }
         let name = module_names::bound_name(decl);
         if bound.insert(name, path.clone()).is_some_and(|other| other != path) {
             reporter.push(
@@ -1581,8 +1586,13 @@ fn discover_uses(
 /// The path of a `use` line as its file writes it, such as `github.com/pacolang/tensor`.
 fn written_use_path(decl: &paco_syntax::ast::UseDecl, sources: &SourceMap) -> String {
     let text = sources.source(decl.span.file_id()).and_then(|text| text.get(decl.span.start()..decl.span.end()));
-    let written = text.unwrap_or("").trim_start_matches("use").trim_start();
+    let written = after_use(text.unwrap_or(""));
     written.split(|c: char| c.is_whitespace() || c == ';').next().unwrap_or("").to_string()
+}
+
+/// What a `use` line writes after its keyword.
+fn after_use(line: &str) -> &str {
+    line.trim_start_matches("use").trim_start()
 }
 
 /// The `use` path to print in a fix suggestion, written the way the user must
@@ -1608,6 +1618,32 @@ fn suggested_use_path(decl: &paco_syntax::ast::UseDecl, ctx: &DiscoveryContext<'
         }
     }
     decl.path.join("/")
+}
+
+/// The code of an import that names no module.
+const NO_MODULE: &str = "PACO-E1012";
+
+/// Whether what was found so far ends the reading of the program's files. An
+/// import that names no module doesn't: the ones after it are read too.
+fn stops_reading(reporter: &Reporter) -> bool {
+    let is_fatal = |found: &Diagnostic| found.severity() == Severity::Error && found.code() != NO_MODULE;
+    reporter.diagnostics().iter().any(is_fatal)
+}
+
+/// Reports that `decl` names no module, at the path it writes, and returns the
+/// path that stands for none.
+fn no_such_module(
+    decl: &paco_syntax::ast::UseDecl,
+    sources: &SourceMap,
+    reporter: &mut Reporter,
+    message: String,
+) -> PathBuf {
+    let (file, start, end) = (decl.span.file_id(), decl.span.start(), decl.span.end());
+    let written = written_use_path(decl, sources);
+    let at = sources.source(file).and_then(|text| text.get(start..end)).map(|line| line.len() - after_use(line).len());
+    let span = at.map_or(decl.span, |at| Span::new(file, start + at, start + at + written.len()));
+    reporter.push(Diagnostic::error(NO_MODULE, span, message));
+    PathBuf::new()
 }
 
 fn discover_one(
@@ -1641,6 +1677,11 @@ fn discover_one(
         });
         return Ok(core_dir);
     }
+    let is_std = decl.kind == UsePathKind::Plain && use_path[0] == "stdlib";
+    if is_std && use_path.len() == 1 {
+        let message = "cannot find module `stdlib`: name a module of the standard library, such as `stdlib::io`";
+        return Ok(no_such_module(decl, sources, reporter, message.to_string()));
+    }
 
     let module_dir = match decl.kind {
         UsePathKind::Domain => project_module_dir(ctx.project, use_path),
@@ -1658,23 +1699,31 @@ fn discover_one(
         (None, UsePathKind::Domain) => {
             let importer = on_stack.last().and_then(|open| open.dependency.as_deref());
             let written = written_use_path(decl, sources);
-            let (file, dependency) = resolve_domain_use_path(ctx.project, importer, use_path, &written)?;
-            (file, Some(dependency))
+            match resolve_domain_use_path(ctx.project, importer, use_path, &written) {
+                Ok((file, dependency)) => (file, Some(dependency)),
+                Err(message) => return Ok(no_such_module(decl, sources, reporter, message)),
+            }
         }
     };
     if resolved.contains(&file_path) {
         return Ok(file_path);
     }
     if on_stack.iter().any(|open| open.path == file_path) {
-        return Err(format!("circular `use` involving `{}`", file_path.display()));
+        // This error is not a diagnostic: what was reported before it goes out
+        // with it. A running analysis reads the reporter itself.
+        let before =
+            if reporter.has_errors() && !analysis::is_running() { emit(reporter, sources) } else { String::new() };
+        return Err(format!("{before}circular `use` involving `{}`", file_path.display()));
     }
     if !(if module_dir.is_some() { file_path.is_dir() } else { file_path.exists() }) {
-        return Err(format!(
-            "cannot find module `{}`: expected {} at `{}`",
-            suggested_use_path(decl, ctx),
-            if module_dir.is_some() { "a directory" } else { "a file" },
-            file_path.display()
-        ));
+        let name = suggested_use_path(decl, ctx);
+        let expected = if is_std {
+            "the standard library has no such module".to_string()
+        } else {
+            let kind = if module_dir.is_some() { "a directory" } else { "a file" };
+            format!("expected {kind} at `{}`", file_path.display())
+        };
+        return Ok(no_such_module(decl, sources, reporter, format!("cannot find module `{name}`: {expected}")));
     }
 
     on_stack.push(OpenFile { path: file_path.clone(), dependency: dependency.clone() });
@@ -1694,7 +1743,6 @@ fn discover_one(
 
     resolved.insert(file_path.clone());
     let qualifier = use_path.last().expect("use path is never empty").clone();
-    let is_std = decl.kind == UsePathKind::Plain && use_path[0] == "stdlib";
     if is_std || dependency.is_some() {
         reporter.ignore_lints_in(module.span.file_id());
     }
@@ -4357,11 +4405,15 @@ fn fix_tensor_calls(
     sources.place(place_module(&mut module));
     let prelude = load_prelude(&mut sources).ok().flatten();
     let Some(loaded_project) = project else { return Ok(false) };
-    let Ok((discovered, _)) =
-        discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut Reporter::new())
-    else {
+    let mut found = Reporter::new();
+    // A probe: what is wrong with the program is for `paco check` to say.
+    let said = json::mark();
+    let read = discover_used_files(entry_dir, &module, Some(loaded_project), &mut sources, &mut found);
+    json::rewind(said);
+    let Ok((discovered, _)) = read else { return Ok(false) };
+    if found.diagnostics().iter().any(|diagnostic| diagnostic.code() == NO_MODULE) {
         return Ok(false);
-    };
+    }
     let mut imports = visible_imports(&module, &discovered);
     if let Some(prelude_module) = &prelude {
         imports.push((String::new(), prelude_module));

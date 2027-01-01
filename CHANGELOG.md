@@ -179,6 +179,10 @@ prints it.
   was a type mismatch ([#805](https://github.com/pacolang/paco/issues/805)).
 - `let x;` is a syntax error. `paco check` accepted it and `paco run` stopped with an internal
   error ([#736](https://github.com/pacolang/paco/issues/736)).
+- A `use` that names no module is the diagnostic `PACO-E1012`, at the path of the import,
+  and each such import of a file is reported. It had no code and no place, showed only the first
+  one, and `--json` counted no error. `use stdlib;` crashed the compiler
+  ([#838](https://github.com/pacolang/paco/issues/838)).
 - A method of a block such as `methods<dim N> Holder<(Cells<N>, f32)>` gets the value of
   `N`. It got `-1` when `N` was only known at run time
   ([#796](https://github.com/pacolang/paco/issues/796)).

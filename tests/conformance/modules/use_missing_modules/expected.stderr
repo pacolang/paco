@@ -1,0 +1,5 @@
+error[PACO-E1012] input.paco:2:5: cannot find module `stdlib`: name a module of the standard library, such as `stdlib::io`
+error[PACO-E1012] input.paco:3:5: cannot find module `stdlib::strng`: the standard library has no such module
+error[PACO-E1012] input.paco:4:5: cannot find module `helprs`: expected a file at `helprs.paco`
+error[PACO-E1012] shapes.paco:2:5: cannot find module `stdlib::io::nope`: the standard library has no such module
+

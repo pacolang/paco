@@ -441,3 +441,36 @@ fn run_leaves_stdout_to_the_program() {
     let (_, _, stderr) = paco(dir.path(), &["run", "--json", "x.paco"]);
     assert!(stderr.starts_with("paco run has no --json: its stdout is the program's."), "{stderr}");
 }
+
+#[test]
+fn every_wrong_import_is_a_json_diagnostic() {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let dir = scratch.path();
+    // `u` is also a letter of `use`: the column is still the path's.
+    let source = "module main;\nuse stdlib::strng;\nuse helprs;\nuse u;\nfn main() { print(\"a\") }\n";
+    std::fs::write(dir.join("main.paco"), source).expect("write the program");
+    let (objects, result) = paco_json(dir, &["check", "main.paco"], 1);
+    assert_eq!(result["errors"], 3);
+    let found: Vec<_> =
+        objects.iter().map(|object| (&object["code"], &object["file"], &object["line"], &object["column"])).collect();
+    let (code, file) = (serde_json::json!("PACO-E1012"), serde_json::json!("main.paco"));
+    let (second, third, fourth) = (serde_json::json!(2), serde_json::json!(3), serde_json::json!(4));
+    let fifth = serde_json::json!(5);
+    assert_eq!(found, [second, third, fourth].each_ref().map(|line| (&code, &file, line, &fifth)));
+    let standard = objects[0]["message"].as_str().expect("a message");
+    assert_eq!(standard, "cannot find module `stdlib::strng`: the standard library has no such module");
+    let own = objects[1]["message"].as_str().expect("a message");
+    assert_eq!(own, "cannot find module `helprs`: expected a file at `helprs.paco`");
+}
+
+#[test]
+fn a_circular_import_keeps_the_wrong_import_before_it() {
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let dir = scratch.path();
+    std::fs::write(dir.join("main.paco"), "module main;\nuse absent;\nuse cycle;\nfn main() {}\n").expect("main");
+    std::fs::write(dir.join("cycle.paco"), "module cycle;\nuse cycle;\n").expect("cycle");
+    let (objects, result) = paco_json(dir, &["check", "main.paco"], 1);
+    assert_eq!(result["errors"], 1);
+    assert!(objects.iter().any(|object| object["code"] == "PACO-E1012"), "{objects:?}");
+    assert!(objects.iter().any(|object| object.to_string().contains("circular")), "{objects:?}");
+}

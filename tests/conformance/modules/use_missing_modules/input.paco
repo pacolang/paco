@@ -1,0 +1,9 @@
+module main;
+use stdlib;
+use stdlib::strng;
+use helprs;
+use shapes;
+
+fn main() {
+    print("a");
+}
