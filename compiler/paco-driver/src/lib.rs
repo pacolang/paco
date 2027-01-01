@@ -63,6 +63,7 @@ pub enum Commands {
     New {
         name: String,
     },
+    /// Builds the program into an executable.
     Build {
         path: Option<PathBuf>,
         #[arg(long)]
@@ -95,6 +96,7 @@ pub enum Commands {
         #[arg(long)]
         no_cache: bool,
     },
+    /// Checks a file for errors without generating code.
     Check {
         file: PathBuf,
         /// Fails, and makes nothing, when the program has a warning.
@@ -114,6 +116,7 @@ pub enum Commands {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Runs the project's tests, or its benchmarks with `--bench`.
     Test {
         /// The project directory (or a file within it) to discover
         /// `_test.paco` files under; defaults to the current directory.
@@ -131,8 +134,10 @@ pub enum Commands {
         #[arg(long)]
         deny_warnings: bool,
     },
+    /// Prints the formatted source by default. Only changes the file with `--write`.
     Fmt {
         file: PathBuf,
+        /// Writes the formatted source back to the file instead of printing it.
         #[arg(long)]
         write: bool,
     },
