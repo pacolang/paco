@@ -1,0 +1,25 @@
+error[PACO-E0602] input.paco:41:47: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:42:62: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:43:35: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:44:57: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:45:45: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:46:43: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:47:38: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:48:29: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:54:29: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:55:42: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:56:39: borrow of temporary value is stored in another one, which is dropped after it
+  note: temporaries are dropped last made first, and the `drop` of the first one may use the borrow; give the value a name in an earlier `let`
+error[PACO-E0602] input.paco:60:30: borrow of local `short` is stored in `kept`, which is dropped after it
+  note: the `drop` of `kept` may use the borrow, and locals are dropped last declared first; declare `short` before `kept`
+

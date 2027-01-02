@@ -1157,7 +1157,9 @@ fn store_borrows(
         return;
     }
     let Some(root) = place_root(place) else {
-        store_in_temporary(place_source(place).unwrap_or(place), origins, program, state, reporter);
+        let mut temporaries = Vec::new();
+        temporaries_behind(place_source(place).unwrap_or(place), program, &mut temporaries);
+        store_in_temporary(&temporaries, origins, state, reporter);
         return;
     };
     let Some(root_binding) = state.get(root) else {
@@ -1279,36 +1281,55 @@ fn temporaries_behind<'a>(holder: &'a Expr, program: &Program, found: &mut Vec<&
         Some(ty) if drop_uses_borrow(ty, program) => return found.push(holder),
         _ => {}
     }
-    let is_lent = |arg: &Expr| {
-        matches!(arg, Expr::Borrow { .. }) || matches!(program.expr_types.get(arg), Some(Type::Borrow { .. }))
+    temporaries_within(holder, program, found);
+}
+
+/// `temporaries_behind` without `holder` itself: what is moved into a call is
+/// dropped there, and only what it leads to is still around afterwards.
+fn temporaries_within<'a>(holder: &'a Expr, program: &Program, found: &mut Vec<&'a Expr>) {
+    // What is passed or put in a value can give a `&mut` back: a borrow, or a
+    // value that carries one.
+    let mut follow = |parts: &mut dyn Iterator<Item = &'a Expr>| {
+        parts.filter(|part| may_lend(part, program)).for_each(|part| temporaries_behind(part, program, found));
     };
     match holder {
         Expr::MethodCall { receiver, args, .. } => {
+            follow(&mut args.iter());
             temporaries_behind(receiver, program, found);
-            args.iter().filter(|arg| is_lent(arg)).for_each(|arg| temporaries_behind(arg, program, found));
         }
-        Expr::Call { args, .. } | Expr::AssociatedCall { args, .. } => {
-            args.iter().filter(|arg| is_lent(arg)).for_each(|arg| temporaries_behind(arg, program, found));
-        }
+        Expr::Call { args, .. } | Expr::AssociatedCall { args, .. } => follow(&mut args.iter()),
+        Expr::StructLiteral { fields, .. } => follow(&mut fields.iter().map(|(_, value)| value)),
+        Expr::Tuple(items, _) | Expr::Array(items, _) => follow(&mut items.iter()),
+        Expr::ArrayRepeat { value, .. } => follow(&mut std::iter::once(value.as_ref())),
+        Expr::Binary { left, right, .. } => follow(&mut [left.as_ref(), right.as_ref()].into_iter()),
         Expr::Field { base: inner, .. }
         | Expr::Index { base: inner, .. }
         | Expr::Borrow { expr: inner, .. }
         | Expr::Unary { expr: inner, .. }
+        | Expr::Cast { expr: inner, .. }
         | Expr::Try { expr: inner, .. } => temporaries_behind(inner, program, found),
         _ => {}
     }
 }
 
-/// A call stores `origins` in a temporary, whose `drop` may use them.
+fn may_lend(expr: &Expr, program: &Program) -> bool {
+    matches!(expr, Expr::Borrow { .. })
+        || program.expr_types.get(expr).is_some_and(|ty| {
+            matches!(ty, Type::Borrow { .. })
+                || program
+                    .typed
+                    .task_types()
+                    .reaches(ty, &|ty| matches!(ty, Type::Borrow { mutable: true, .. } | Type::Generic(_)))
+        })
+}
+
+/// A call stores `origins` in one of `temporaries`, whose `drop` may use them.
 fn store_in_temporary(
-    holder: &Expr,
+    temporaries: &[&Expr],
     origins: &[BorrowOrigin],
-    program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
 ) {
-    let mut temporaries = Vec::new();
-    temporaries_behind(holder, program, &mut temporaries);
     let Some(made_at) = temporaries.iter().map(|temporary| expr_span(temporary).start()).min() else {
         return;
     };
@@ -1351,18 +1372,70 @@ fn stored_in_itself(origin: &BorrowOrigin, holder: &str, span: Span) -> Diagnost
         ))
 }
 
+/// What the arguments other than the one at `index` borrow that a value of
+/// type `holder` has room for.
+fn other_origins(
+    args: &[&Expr],
+    index: usize,
+    holder: &Type,
+    program: &Program,
+    state: &OwnershipState,
+) -> Vec<BorrowOrigin> {
+    args.iter()
+        .enumerate()
+        .filter(|(other, _)| *other != index)
+        .filter(|(_, arg)| program.has_room_for(holder, expr_ty(arg, program, state).as_ref()))
+        .flat_map(|(_, arg)| kept_origins(arg, program, state))
+        .collect()
+}
+
+/// The same for a method's arguments. A `self` taken by value is one of them:
+/// it can carry a `&mut` as any other does.
+fn store_method_argument_borrows(
+    receiver: &Expr,
+    signature: &FunctionSig,
+    args: &[Expr],
+    program: &Program,
+    state: &mut OwnershipState,
+    reporter: &mut Reporter,
+) {
+    let params = signature.all_params();
+    let by_value = !matches!(params.first(), Some(Type::Borrow { .. }));
+    let params = params.get(usize::from(!by_value)..).unwrap_or_default();
+    store_argument_borrows(by_value.then_some(receiver), args, params, program, state, reporter);
+}
+
 /// A call may store one argument in another: passed a `&mut H` where `H` can
 /// hold a borrow, every other argument's borrows count as held by the `H`
 /// from the call on.
 fn store_argument_borrows(
+    receiver: Option<&Expr>,
     args: &[Expr],
     params: &[Type],
     program: &Program,
     state: &mut OwnershipState,
     reporter: &mut Reporter,
 ) {
-    for (index, (holder, param)) in args.iter().zip(params).enumerate() {
-        let Type::Borrow { mutable: true, ty: declared } = param else { continue };
+    let args: Vec<&Expr> = receiver.into_iter().chain(args).collect();
+    for (index, (&holder, param)) in args.iter().zip(params).enumerate() {
+        let Type::Borrow { mutable: true, ty: declared } = param else {
+            // A value that carries a `&mut` of a temporary: what the call
+            // stores through it lasts as long as that temporary. A `&`
+            // parameter gives no way to store.
+            if !matches!(param, Type::Borrow { .. })
+                && let Some(holder_ty) = program.expr_types.get(holder)
+                && !matches!(holder_ty, Type::Borrow { mutable: false, .. })
+                && may_lend(holder, program)
+            {
+                let origins = other_origins(&args, index, holder_ty, program, state);
+                if !origins.is_empty() {
+                    let mut temporaries = Vec::new();
+                    temporaries_within(holder, program, &mut temporaries);
+                    store_in_temporary(&temporaries, &origins, state, reporter);
+                }
+            }
+            continue;
+        };
         let place = match holder {
             Expr::Borrow { mutable: true, expr, .. } => expr.as_ref(),
             other => other,
@@ -1372,13 +1445,7 @@ fn store_argument_borrows(
             continue;
         }
         let holder_ty = held.as_ref().unwrap_or(declared);
-        let origins: Vec<BorrowOrigin> = args
-            .iter()
-            .enumerate()
-            .filter(|(other, _)| *other != index)
-            .filter(|(_, arg)| program.has_room_for(holder_ty, expr_ty(arg, program, state).as_ref()))
-            .flat_map(|(_, arg)| kept_origins(arg, program, state))
-            .collect();
+        let origins = other_origins(&args, index, holder_ty, program, state);
         store_borrows(place, &origins, true, expr_span(holder), program, state, reporter);
     }
 }
@@ -1852,7 +1919,7 @@ fn check_associated_call(
         }
     }
     if let Some(params) = params {
-        store_argument_borrows(args, &params, program, state, reporter);
+        store_argument_borrows(None, args, &params, program, state, reporter);
     }
     if function == "new"
         && let Some(cell) = type_name(ty).filter(|name| paco_types::is_mutable_cell(name))
@@ -2436,7 +2503,7 @@ fn check_call(callee: &Expr, args: &[Expr], program: &Program, state: &mut Owner
         }
     }
     if let Some(signature) = signature {
-        store_argument_borrows(args, &signature.all_params(), program, state, reporter);
+        store_argument_borrows(None, args, &signature.all_params(), program, state, reporter);
     }
 }
 
@@ -2583,6 +2650,9 @@ fn check_method_call(
     }
     // The receiver holds the arguments once the call has read them.
     store_borrows(receiver, &stored_origins, true, expr_span(receiver), program, state, reporter);
+    if let Some(signature) = signature {
+        store_method_argument_borrows(receiver, signature, args, program, state, reporter);
+    }
 }
 
 /// What a call of a method that takes `&mut self` may leave in the receiver.
